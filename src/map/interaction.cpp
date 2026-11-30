@@ -235,6 +235,8 @@ bool puzzleExit(const DungeonRoom& room,Direction& direction) {
 bool getCurrentPuzzleExitDirectionAt(int x,int y,Direction& direction) {
     if(gameState!=GAME_DUNGEON||dungeon.currentRoom>=dungeon.roomCount)return false;
     const auto& room=dungeon.rooms[dungeon.currentRoom];if(!puzzleExit(room,direction))return false;
+    if(room.puzzleType==PUZZLE_RIDDLEMAN)
+        return isRiddlemanBossDoorTile(room,x,y,&direction);
     const auto* exit=getRoomConnection(room,direction);return exit->x==x&&exit->y==y;
 }
 bool canAttemptCurrentPuzzleBypass(const Entity& actor,Direction direction) {
@@ -244,9 +246,11 @@ bool canAttemptCurrentPuzzleBypass(const Entity& actor,Direction direction) {
        getActiveMapPlayer()!=&actor)return false;
     Direction expected=DIR_NORTH;const auto& room=dungeon.rooms[dungeon.currentRoom];
     if(!puzzleExit(room,expected)||expected!=direction)return false;
-    const auto* exit=getRoomConnection(room,direction);
-    return exit&&actor.x+directionOffsets[moveDirection].dx==exit->x&&
-        actor.y+directionOffsets[moveDirection].dy==exit->y;
+    const int targetX=actor.x+directionOffsets[moveDirection].dx;
+    const int targetY=actor.y+directionOffsets[moveDirection].dy;
+    Direction targetDirection=DIR_NORTH;
+    return getCurrentPuzzleExitDirectionAt(
+        targetX,targetY,targetDirection)&&targetDirection==direction;
 }
 bool attemptCurrentPuzzleBypass(Entity& actor,Direction direction,int total) {
     if(!canAttemptCurrentPuzzleBypass(actor,direction))return false;

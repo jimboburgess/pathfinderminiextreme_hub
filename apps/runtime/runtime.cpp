@@ -13,6 +13,7 @@
 #include "map/monsteridle.h"
 #include "graphics/elementalvisual.h"
 #include "graphics/actionpose.h"
+#include "graphics/torchflame.h"
 #include "town/town.h"
 #include "audio/audio.h"
 #include "map/mapeffects.h"
@@ -153,7 +154,7 @@ void renderController() {
         backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;needsRedraw=true;
     }
     refreshNativePartyMenu();
-    updateMonsterVisibility();updateElementalVisualEffect();updateEntityActionPoses();updateGameMessage();updateTownRest();
+    updateMonsterVisibility();updateElementalVisualEffect();updateEntityActionPoses();updateGameMessage();updateTownRest();updateEnvironmentalTorchAnimation();
     if(needsRedraw)refreshDisplay();
     if(gameState==GAME_START && !menuState.isOpen)drawStartAnimation();
 }
@@ -355,6 +356,25 @@ bool clearNativeMapEffects() {
         found=true;clearMapEffects();updateCurrentDungeonRoomCompletion(dungeon);
     }
     if(!found)clearMapEffects();
+    bindNativeRoom(dungeon,owner);clearing=false;return true;
+}
+bool clearNativeCombatMapEffects() {
+    static bool clearing=false;
+    if(!multiController || clearing || !isValidController(selected))return false;
+    const auto owner=selected;clearing=true;bool found=false;
+    if(gameState==GAME_FOREST){clearCombatMapEffects();clearing=false;return true;}
+    bool participatingRooms[MAX_ROOMS]{};
+    for(uint8_t index=0;index<combat.combatantCount;++index) {
+        const auto room=nativeEntityRoom(combat.initiativeOrder[index]);
+        if(room<MAX_ROOMS)participatingRooms[room]=true;
+    }
+    const auto ownerRoom=nativeActorRoom(owner);
+    if(ownerRoom<MAX_ROOMS)participatingRooms[ownerRoom]=true;
+    for(uint8_t room=0;room<dungeon.roomCount;++room)
+      if(participatingRooms[room] && bindNativeWorldRoom(dungeon,room)) {
+        found=true;clearCombatMapEffects();updateCurrentDungeonRoomCompletion(dungeon);
+    }
+    if(!found)clearCombatMapEffects();
     bindNativeRoom(dungeon,owner);clearing=false;return true;
 }
 void scanNativeRoomAwareness() {

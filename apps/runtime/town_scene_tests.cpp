@@ -2,6 +2,7 @@
 #include "controller_slots.h"
 #include "data/game.h"
 #include "graphics/messagelog.h"
+#include "graphics/torchflame.h"
 #include "graphics/townscene.h"
 #include "input/menu.h"
 #include "town/town.h"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -96,12 +98,60 @@ uint32_t panelFingerprint()
         }
     return hash;
 }
+
+uint32_t sceneFingerprint()
+{
+    const uint16_t* frame = controllerPixels(0);
+    uint32_t hash = 2166136261u;
+    for (int y = 0; y < TOWN_SCENE_HEIGHT; ++y)
+        for (int x = 0; x < 240; ++x)
+        {
+            hash ^= frame[y * 240 + x];
+            hash *= 16777619u;
+        }
+    return hash;
+}
+
+void waitForNextTorchFrame()
+{
+    const uint8_t before = getCurrentTorchAnimationFrame(0);
+    for (uint8_t step = 0; step < 16; ++step)
+    {
+        wait(10);
+        if (getCurrentTorchAnimationFrame(0) != before) return;
+    }
+    check(false, "torch frame advances within 150 ms");
+}
 }
 
 int main()
 {
     try
     {
+        TorchAnimationClock clock;
+        check(!advanceTorchAnimationClock(clock, 100),
+              "clock initialization does not skip a frame");
+        check(!advanceTorchAnimationClock(clock, 249),
+              "torch frame remains for 149 ms");
+        check(advanceTorchAnimationClock(clock, 250) && clock.frame == 1,
+              "torch frame advances at 150 ms");
+        check(advanceTorchAnimationClock(clock, 700) && clock.frame == 0,
+              "clock catches up without queuing redraws");
+        for (uint8_t phase = 0; phase < TORCH_FLAME_FRAME_COUNT; ++phase)
+            check(getTorchAnimationFrame(clock, phase) == phase,
+                  "phase offsets select distinct frames");
+
+        TorchAnimationClock rolloverClock;
+        const uint32_t nearRollover =
+            std::numeric_limits<uint32_t>::max() - 50u;
+        check(!advanceTorchAnimationClock(rolloverClock, nearRollover),
+              "rollover clock initializes");
+        check(!advanceTorchAnimationClock(rolloverClock, 98u),
+              "rollover-safe elapsed time retains 149 ms frame");
+        check(advanceTorchAnimationClock(rolloverClock, 99u) &&
+              rolloverClock.frame == 1,
+              "rollover-safe clock advances at 150 ms");
+
         initializeControllers(1);
         ControllerState state;
         check(bindController(0, state), "bind controller");
@@ -130,6 +180,43 @@ int main()
 
         check(townSelection == TOWN_STAY_HOME,
               "Town opens focused on the player's house");
+        const uint32_t torchPanel = panelFingerprint();
+        const std::vector<uint16_t> torchStart(
+            controllerPixels(0), controllerPixels(0) + 57600);
+        std::vector<uint32_t> torchFrames = {sceneFingerprint()};
+        waitForNextTorchFrame();
+        const uint16_t* torchNext = controllerPixels(0);
+        size_t changedTorchPixels = 0;
+        for (size_t index = 0; index < torchStart.size(); ++index)
+        {
+            if (torchStart[index] == torchNext[index]) continue;
+            ++changedTorchPixels;
+            check(isTownTorchAnimationPixel(
+                      static_cast<int16_t>(index % 240),
+                      static_cast<int16_t>(index / 240)),
+                  "idle Town redraw changes only flame regions");
+        }
+        check(changedTorchPixels != 0, "Town torches flicker while idle");
+        check(panelFingerprint() == torchPanel,
+              "torch animation leaves information panel untouched");
+        checkSingleHighlight(TOWN_STAY_HOME);
+        torchFrames.push_back(sceneFingerprint());
+        for (uint8_t frame = 2; frame < TORCH_FLAME_FRAME_COUNT; ++frame)
+        {
+            waitForNextTorchFrame();
+            check(std::find(torchFrames.begin(), torchFrames.end(),
+                            sceneFingerprint()) == torchFrames.end(),
+                  "each Town flame frame is visually distinct");
+            torchFrames.push_back(sceneFingerprint());
+            checkSingleHighlight(TOWN_STAY_HOME);
+        }
+        waitForNextTorchFrame();
+        check(std::equal(torchStart.begin(), torchStart.end(),
+                         controllerPixels(0)),
+              "four-frame Town flame cycle restores the original scene");
+        check(panelFingerprint() == torchPanel,
+              "full flame cycle never redraws the information panel");
+
         bool visited[TOWN_OPTION_COUNT] = {};
         uint32_t priorPanel = panelFingerprint();
         for (uint8_t step = 0; step < TOWN_OPTION_COUNT; ++step)
@@ -152,7 +239,10 @@ int main()
             if (!std::equal(incremental.begin(), incremental.end(), cleanFrame))
             {
                 for (size_t index = 0; index < incremental.size(); ++index)
-                    if (incremental[index] != cleanFrame[index])
+                    if (incremental[index] != cleanFrame[index] &&
+                        !isTownTorchAnimationPixel(
+                            static_cast<int16_t>(index % 240),
+                            static_cast<int16_t>(index / 240)))
                     {
                         std::cerr << "redraw mismatch step="
                                   << static_cast<int>(step) << " selected="
@@ -162,7 +252,17 @@ int main()
                                   << " clean=" << cleanFrame[index] << '\n';
                         break;
                     }
-                check(false,
+                bool onlyTorchPixelsDiffer = true;
+                for (size_t index = 0; index < incremental.size(); ++index)
+                    if (incremental[index] != cleanFrame[index] &&
+                        !isTownTorchAnimationPixel(
+                            static_cast<int16_t>(index % 240),
+                            static_cast<int16_t>(index / 240)))
+                    {
+                        onlyTorchPixelsDiffer = false;
+                        break;
+                    }
+                check(onlyTorchPixelsDiffer,
                       "incremental selection redraw matches a clean full scene");
             }
         }

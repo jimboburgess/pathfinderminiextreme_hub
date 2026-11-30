@@ -176,7 +176,7 @@ const Monster monsterDatabase[MONSTER_COUNT] =
     // General Monsters
     //======================================================
     {
-        "Giant Spider",
+        "Large Spider",
         giantspider32x32,
         {13,15,12,0,10,2},
         2,
@@ -370,6 +370,31 @@ const Monster monsterDatabase[MONSTER_COUNT] =
         &spiderQueenWalkSprite,
         &spiderQueenActionSprite,
         &spiderQueenHitSprite
+    },
+
+    {
+        "Medium Spider",
+        mediumSpider16x16,
+        {10,17,10,0,10,2},
+        1,
+        1,
+        13,
+        1,4,0,
+        10,
+        ITEM_SMALL_BITE,
+        ITEM_NATURAL_ARMOR_1,
+        CR_ONE_QUARTER,
+        LOOT_POOR,
+        { ABILITY_MELEE_ATTACK, ABILITY_POISON,
+          ABILITY_NONE, ABILITY_NONE }, SCRIPT_SKIRMISHER,
+        { 10, 2 }, 0, 1, CREATURE_MONSTER, false, 0, 0, 4, 8,
+        IDLE_HIDE,
+        false,
+        0,
+        0,
+        &mediumSpiderWalkSprite,
+        &mediumSpiderActionSprite,
+        &mediumSpiderHitSprite
     },
 };
 

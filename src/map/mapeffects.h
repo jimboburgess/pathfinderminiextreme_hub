@@ -78,6 +78,7 @@ bool hasMapEffectCapacity();
 MapEffect* addMapEffect(const MapEffect& effect);
 bool removeMapEffect(MapEffect& effect);
 void clearMapEffects();
+void clearCombatMapEffects();
 void tickMapEffects();
 
 bool mapEffectAffectsTile(const MapEffect& effect, int x, int y);

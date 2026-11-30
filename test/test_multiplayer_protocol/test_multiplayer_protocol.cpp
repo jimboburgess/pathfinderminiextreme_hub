@@ -316,6 +316,7 @@ void test_combat_action_and_result_round_trip_are_host_authoritative()
     result.round = 1;
     result.movementRemaining = 4;
     result.actionFlags = MULTIPLAYER_COMBAT_MOVE_ACTION_USED;
+    result.removedCombatants = 0x0002;
     result.actor = action.actor;
     result.target = action.target;
     result.actorHP = 20;
@@ -335,6 +336,7 @@ void test_combat_action_and_result_round_trip_are_host_authoritative()
     TEST_ASSERT_EQUAL_UINT8(4, decodedResult.movementRemaining);
     TEST_ASSERT_EQUAL_UINT8(
         MULTIPLAYER_COMBAT_MOVE_ACTION_USED, decodedResult.actionFlags);
+    TEST_ASSERT_EQUAL_UINT16(0x0002, decodedResult.removedCombatants);
     TEST_ASSERT_EQUAL_STRING(result.text, decodedResult.text);
 
     action.action = MultiplayerCombatActionType::DOUBLE_MOVE;

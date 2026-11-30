@@ -39,6 +39,26 @@ bool configureRiddlemanPuzzleRoom(
     RiddleID riddleID,
     const uint8_t shuffleRolls[3]);
 
+// Bertram's boss threshold remains one logical RoomConnection. The adjacent
+// boundary tile is a second visual/physical leaf governed by the same exit
+// direction and puzzle state, so no graph or save data is added.
+bool getRiddlemanBossDoorTiles(
+    const DungeonRoom& room,
+    Direction direction,
+    uint8_t& primaryX,
+    uint8_t& primaryY,
+    uint8_t& secondaryX,
+    uint8_t& secondaryY);
+bool isRiddlemanBossDoorTile(
+    const DungeonRoom& room,
+    int x,
+    int y,
+    Direction* direction = nullptr);
+bool getRiddlemanStudyResidentPosition(
+    Direction direction,
+    uint8_t& x,
+    uint8_t& y);
+
 bool isRiddlemanPuzzleRoom(const DungeonRoom& room);
 bool isRiddlemanExitLocked(const DungeonRoom& room, Direction direction);
 bool handleCurrentBertramRiddleResult(bool correct);

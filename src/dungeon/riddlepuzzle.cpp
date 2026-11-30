@@ -19,6 +19,42 @@ namespace
 constexpr int8_t CARDINAL_X[4] = {1, 0, -1, 0};
 constexpr int8_t CARDINAL_Y[4] = {0, 1, 0, -1};
 
+bool prepareRiddlemanStudyLayout(
+    DungeonRoom& room,
+    Direction lockedDirection)
+{
+    uint8_t primaryX = 0;
+    uint8_t primaryY = 0;
+    uint8_t secondaryX = 0;
+    uint8_t secondaryY = 0;
+    if (!getRiddlemanBossDoorTiles(
+            room, lockedDirection,
+            primaryX, primaryY, secondaryX, secondaryY))
+        return false;
+
+    room.map.tiles[primaryY][primaryX] = TILE_DOOR;
+    room.map.tiles[secondaryY][secondaryX] = TILE_DOOR;
+
+    const int inwardX = lockedDirection == DIR_WEST ? 1
+        : (lockedDirection == DIR_EAST ? -1 : 0);
+    const int inwardY = lockedDirection == DIR_NORTH ? 1
+        : (lockedDirection == DIR_SOUTH ? -1 : 0);
+    for (uint8_t depth = 1; depth <= 5; ++depth)
+    {
+        const int firstX = primaryX + inwardX * depth;
+        const int firstY = primaryY + inwardY * depth;
+        const int secondX = secondaryX + inwardX * depth;
+        const int secondY = secondaryY + inwardY * depth;
+        if (firstX > 0 && firstX < ROOM_WIDTH - 1 &&
+            firstY > 0 && firstY < ROOM_HEIGHT - 1)
+            room.map.tiles[firstY][firstX] = TILE_FLOOR;
+        if (secondX > 0 && secondX < ROOM_WIDTH - 1 &&
+            secondY > 0 && secondY < ROOM_HEIGHT - 1)
+            room.map.tiles[secondY][secondX] = TILE_FLOOR;
+    }
+    return true;
+}
+
 bool isKeyFloorAvailable(const DungeonRoom& room, int x, int y)
 {
     return x > 0 && x < ROOM_WIDTH - 1 && y > 0 && y < ROOM_HEIGHT - 1 &&
@@ -167,6 +203,98 @@ void retireCurrentRiddleCat(DungeonRoom& room)
 }
 }
 
+bool getRiddlemanBossDoorTiles(
+    const DungeonRoom& room,
+    Direction direction,
+    uint8_t& primaryX,
+    uint8_t& primaryY,
+    uint8_t& secondaryX,
+    uint8_t& secondaryY)
+{
+    const RoomConnection* connection = getRoomConnection(room, direction);
+    if (connection == nullptr) return false;
+
+    primaryX = connection->x;
+    primaryY = connection->y;
+    secondaryX = primaryX;
+    secondaryY = primaryY;
+
+    if (direction == DIR_NORTH || direction == DIR_SOUTH)
+    {
+        const int center = (ROOM_WIDTH - 1) / 2;
+        const int offset = primaryX <= center ? 1 : -1;
+        const int candidate = static_cast<int>(primaryX) + offset;
+        if (candidate <= 0 || candidate >= ROOM_WIDTH - 1) return false;
+        secondaryX = static_cast<uint8_t>(candidate);
+    }
+    else if (direction == DIR_WEST || direction == DIR_EAST)
+    {
+        const int center = (ROOM_HEIGHT - 1) / 2;
+        const int offset = primaryY <= center ? 1 : -1;
+        const int candidate = static_cast<int>(primaryY) + offset;
+        if (candidate <= 0 || candidate >= ROOM_HEIGHT - 1) return false;
+        secondaryY = static_cast<uint8_t>(candidate);
+    }
+    else
+        return false;
+
+    return true;
+}
+
+bool isRiddlemanBossDoorTile(
+    const DungeonRoom& room,
+    int x,
+    int y,
+    Direction* direction)
+{
+    if (!isRiddlemanPuzzleRoom(room)) return false;
+    const Direction lockedDirection = static_cast<Direction>(
+        room.npcSpawn.lockedExitDirection);
+    uint8_t primaryX = 0;
+    uint8_t primaryY = 0;
+    uint8_t secondaryX = 0;
+    uint8_t secondaryY = 0;
+    if (!getRiddlemanBossDoorTiles(
+            room, lockedDirection,
+            primaryX, primaryY, secondaryX, secondaryY))
+        return false;
+    if (!((x == primaryX && y == primaryY) ||
+          (x == secondaryX && y == secondaryY)))
+        return false;
+    if (direction != nullptr) *direction = lockedDirection;
+    return true;
+}
+
+bool getRiddlemanStudyResidentPosition(
+    Direction direction,
+    uint8_t& x,
+    uint8_t& y)
+{
+    constexpr uint8_t STUDY_TANGENT = 6;
+    constexpr uint8_t STUDY_DEPTH = 3;
+    switch (direction)
+    {
+        case DIR_NORTH:
+            x = STUDY_TANGENT;
+            y = ROOM_HEIGHT - 1 - STUDY_DEPTH;
+            return true;
+        case DIR_SOUTH:
+            x = STUDY_TANGENT;
+            y = STUDY_DEPTH;
+            return true;
+        case DIR_WEST:
+            x = ROOM_WIDTH - 1 - STUDY_DEPTH;
+            y = STUDY_TANGENT;
+            return true;
+        case DIR_EAST:
+            x = STUDY_DEPTH;
+            y = STUDY_TANGENT;
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool isRiddlemanPuzzleRoom(const DungeonRoom& room)
 {
     return room.type == ROOM_PUZZLE &&
@@ -180,13 +308,16 @@ bool configureRiddlemanPuzzleRoom(DungeonRoom& room, Direction lockedDirection,
     if (room.type != ROOM_PUZZLE || getRoomConnection(room, lockedDirection) == nullptr)
         return false;
 
-    const RoomConnection* exit = getRoomConnection(room, lockedDirection);
     int preferredX = ROOM_WIDTH / 2;
     int preferredY = ROOM_HEIGHT / 2;
-    if (lockedDirection == DIR_NORTH) { preferredX = exit->x; preferredY = 4; }
-    else if (lockedDirection == DIR_SOUTH) { preferredX = exit->x; preferredY = ROOM_HEIGHT - 5; }
-    else if (lockedDirection == DIR_WEST) { preferredX = 4; preferredY = exit->y; }
-    else if (lockedDirection == DIR_EAST) { preferredX = ROOM_WIDTH - 5; preferredY = exit->y; }
+    uint8_t residentX = 0;
+    uint8_t residentY = 0;
+    if (getRiddlemanStudyResidentPosition(
+            lockedDirection, residentX, residentY))
+    {
+        preferredX = residentX;
+        preferredY = residentY;
+    }
 
     for (int distance = 0; distance < ROOM_WIDTH + ROOM_HEIGHT; ++distance)
     {
@@ -197,6 +328,8 @@ bool configureRiddlemanPuzzleRoom(DungeonRoom& room, Direction lockedDirection,
                 if (abs(x - preferredX) + abs(y - preferredY) != distance ||
                     room.map.tiles[y][x] != TILE_FLOOR) continue;
                 DungeonRoom candidate = room;
+                if (!prepareRiddlemanStudyLayout(candidate, lockedDirection))
+                    continue;
                 candidate.puzzleBypassed = false;
                 candidate.puzzleType = PUZZLE_RIDDLEMAN;
                 if (!placeDungeonNPC(candidate, NPC_BERTRAM_RIDDLEMAN, x, y)) continue;
@@ -308,14 +441,7 @@ bool getCurrentRiddlemanExitDirectionAt(int x, int y, Direction& direction)
 {
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
-    if (!isRiddlemanPuzzleRoom(room)) return false;
-    const Direction exitDirection = static_cast<Direction>(
-        room.npcSpawn.lockedExitDirection);
-    const RoomConnection* connection = getRoomConnection(room, exitDirection);
-    if (connection == nullptr || connection->x != x || connection->y != y)
-        return false;
-    direction = exitDirection;
-    return true;
+    return isRiddlemanBossDoorTile(room, x, y, &direction);
 }
 
 bool noteCurrentRiddlemanBypassAttempt()

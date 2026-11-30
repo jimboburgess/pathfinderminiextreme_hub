@@ -13,6 +13,7 @@
 #include "map/monsteridle.h"
 #include "graphics/elementalvisual.h"
 #include "graphics/actionpose.h"
+#include "graphics/torchflame.h"
 #include "map/playermovement.h"
 #include "dungeon/roomdraw.h"
 #include "dungeon/roomgen.h"
@@ -121,6 +122,7 @@ void loop()
     updateCurrentBellVisuals();
     updateGameMessage();
     updateTownRest();
+    updateEnvironmentalTorchAnimation();
 
     updateAudio();
 

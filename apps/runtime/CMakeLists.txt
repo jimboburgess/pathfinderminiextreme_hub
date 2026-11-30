@@ -58,6 +58,15 @@ if(BUILD_TESTING)
         COMMAND pfme_action_economy_runtime_tests)
     set_tests_properties(pfme_action_economy_runtime PROPERTIES TIMEOUT 30)
 
+    add_executable(pfme_combat_completion_tests combat_completion_tests.cpp)
+    target_include_directories(pfme_combat_completion_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_combat_completion_tests PRIVATE
+        pfme_handheld_runtime)
+    target_compile_definitions(pfme_combat_completion_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_combat_completion COMMAND pfme_combat_completion_tests)
+    set_tests_properties(pfme_combat_completion PROPERTIES TIMEOUT 30)
+
     add_executable(pfme_save_slot_tests save_slot_tests.cpp)
     target_include_directories(pfme_save_slot_tests PRIVATE
         host ../browser/host ../browser/third_party/adafruit_gfx)
@@ -111,6 +120,24 @@ if(BUILD_TESTING)
     target_compile_definitions(pfme_action_pose_tests PRIVATE ARDUINO=100)
     add_test(NAME pfme_action_pose COMMAND pfme_action_pose_tests)
     set_tests_properties(pfme_action_pose PROPERTIES TIMEOUT 30)
+
+    add_executable(pfme_torch_animation_tests torch_animation_tests.cpp)
+    target_include_directories(pfme_torch_animation_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_torch_animation_tests PRIVATE
+        pfme_handheld_runtime)
+    target_compile_definitions(pfme_torch_animation_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_torch_animation COMMAND pfme_torch_animation_tests)
+    set_tests_properties(pfme_torch_animation PROPERTIES TIMEOUT 30)
+
+    add_executable(pfme_bertram_room_tests bertram_room_tests.cpp)
+    target_include_directories(pfme_bertram_room_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_bertram_room_tests PRIVATE
+        pfme_handheld_runtime)
+    target_compile_definitions(pfme_bertram_room_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_bertram_room COMMAND pfme_bertram_room_tests)
+    set_tests_properties(pfme_bertram_room PROPERTIES TIMEOUT 30)
 endif()
 
 if(BUILD_TESTING)
@@ -261,4 +288,24 @@ if(BUILD_TESTING)
  target_compile_definitions(pfme_pit_trap_tests PRIVATE ARDUINO=100)
  add_test(NAME pfme_collapsing_pits COMMAND pfme_pit_trap_tests)
  set_tests_properties(pfme_collapsing_pits PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_antidote_tests antidote_tests.cpp)
+ target_include_directories(pfme_antidote_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_antidote_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_antidote_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_antidote_consumable COMMAND pfme_antidote_tests)
+ set_tests_properties(pfme_antidote_consumable PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_spider_redesign_tests spider_redesign_tests.cpp)
+ target_include_directories(pfme_spider_redesign_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_spider_redesign_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_spider_redesign_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_spider_redesign COMMAND pfme_spider_redesign_tests)
+ set_tests_properties(pfme_spider_redesign PROPERTIES TIMEOUT 30)
 endif()

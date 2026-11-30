@@ -58,6 +58,12 @@ const ActionSprite giantSpiderActionSprite =
     { ACTION_SPRITE_NATURAL, 0xFFFF, 0xF800 };
 const ActionSprite giantSpiderHitSprite =
     { HIT_SPRITE_COMPRESS, 0xFFFF, 0xF800 };
+const ActionSprite mediumSpiderWalkSprite =
+    { WALK_SPRITE_SPIDER, 0xFD20, 0xFFE0 };
+const ActionSprite mediumSpiderActionSprite =
+    { ACTION_SPRITE_NATURAL, 0xFD20, 0xFFE0 };
+const ActionSprite mediumSpiderHitSprite =
+    { HIT_SPRITE_COMPRESS, 0xFD20, 0xFFE0 };
 const ActionSprite grayOozeWalkSprite =
     { WALK_SPRITE_OOZE, 0x7DFF, 0x07FF };
 const ActionSprite grayOozeActionSprite =

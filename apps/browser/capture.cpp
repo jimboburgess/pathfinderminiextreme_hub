@@ -1,4 +1,5 @@
 #include "Adafruit_GFX.h"
+#include "core/engine_version.h"
 #include "graphics/sprites.h"
 #include <array>
 #include <fstream>

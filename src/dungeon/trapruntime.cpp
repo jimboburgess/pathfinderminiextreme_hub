@@ -186,6 +186,7 @@ bool isContentMarker(TileType tile)
         case TILE_PLAYER_START:
         case TILE_ENEMY_START:
         case TILE_GIANT_SPIDER_START:
+        case TILE_MEDIUM_SPIDER_START:
         case TILE_SKELETON_MAGE_START:
         case TILE_SKELETON_START:
             return true;

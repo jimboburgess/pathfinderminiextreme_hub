@@ -207,6 +207,8 @@ const Item itemDatabase[] =
 	{ "Scythe", ITEMTYPE_WEAPON, SCYTHE_WEAPON_EFFECT_INDEX, 18, 12, ICON_SWORD, false, false, RARITY_UNCOMMON, THEME_ANY, "A two-handed harvesting blade." },
 	{ "Masterwork Thieves' Tools", ITEMTYPE_ADVENTURING_GEAR, 8, 500, 1, ICON_TOOLS, false, false, RARITY_RARE, THEME_ANY, "Fine tools that aid Disable Device checks." },
 	{ "Scroll of Cure Light Wounds", ITEMTYPE_SCROLL, SCROLL_CURE_LIGHT_WOUNDS, 100, 0, ICON_SCROLL, true, true, RARITY_COMMON, THEME_ANY, "A Divine scroll of Cure Light Wounds." },
+	{ "Antidote", ITEMTYPE_POTION, ANTIDOTE_EFFECT_INDEX, 50, 1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY, "Cures poison and stops its ongoing effects." },
+	{ "Small Bite", ITEMTYPE_WEAPON, SMALL_BITE_WEAPON_EFFECT_INDEX, 0, 0, ICON_NONE, false, false, RARITY_COMMON, THEME_ANY, "A small spider's venomous bite." },
 
 };
 
@@ -316,7 +318,9 @@ const Weapon weaponDatabase[] =
 	// Pseudopod
 	{ WEAPON_MELEE, DAMAGE_BLUDGEONING, 1, 6, 20, 2,   0, WEAPON_PROP_NONE, WEAPON_GROUP_NATURAL },
 	// Scythe
-	{ WEAPON_MELEE, DAMAGE_SLASHING,    2, 4, 20, 4,   0, WEAPON_PROP_TWO_HANDED, WEAPON_GROUP_BLADES }
+	{ WEAPON_MELEE, DAMAGE_SLASHING,    2, 4, 20, 4,   0, WEAPON_PROP_TWO_HANDED, WEAPON_GROUP_BLADES },
+	// Small Bite
+	{ WEAPON_MELEE, DAMAGE_PIERCING,    1, 4, 20, 2,   0, WEAPON_PROP_NONE, WEAPON_GROUP_NATURAL }
 };
 
 const char* getWeaponGroupName(WeaponGroup group)
@@ -834,6 +838,32 @@ ManaPotionUseResult useManaPotion(
 	}
 
 	return MANA_POTION_USE_SUCCESS;
+}
+
+AntidoteUseResult useAntidote(
+    Character& character,
+    const ItemInstance& antidoteItem)
+{
+    const Item* item = getItem(antidoteItem.itemID);
+    if (antidoteItem.itemID != ITEM_ANTIDOTE || item == nullptr ||
+        item->type != ITEMTYPE_POTION || !item->consumable ||
+        !hasItem(character, antidoteItem))
+    {
+        return ANTIDOTE_USE_INVALID_ITEM;
+    }
+
+    if (!hasCondition(character, CONDITION_POISONED) &&
+        !hasCondition(character, CONDITION_SLOWING_VENOM) &&
+        getPoisonAffliction(character) == nullptr)
+    {
+        return ANTIDOTE_USE_NOT_POISONED;
+    }
+
+    if (!removeItem(character, antidoteItem, 1))
+        return ANTIDOTE_USE_INVENTORY_ERROR;
+
+    curePoison(character);
+    return ANTIDOTE_USE_SUCCESS;
 }
 
 RationUseResult useRation(

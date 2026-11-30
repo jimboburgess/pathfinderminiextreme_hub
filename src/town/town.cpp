@@ -161,9 +161,7 @@ void updateTownRest()
 
         // Cure both generic poison and its timed venom affliction before
         // calculating recovery, so poison penalties cannot reduce this rest.
-        removeCondition(player, CONDITION_POISONED);
-        removeCondition(player, CONDITION_SLOWING_VENOM);
-        player.conditions.poison = PoisonAffliction{};
+        curePoison(player);
         const int healing = player.level <= 1 ? player.health.maxHP :
             max(0, int(player.level) + getAbilityModifier(player, ABILITY_CONSTITUTION));
         const int regained = healCharacter(player, healing);

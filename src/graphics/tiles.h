@@ -42,7 +42,10 @@ enum TileType : uint8_t {
     TILE_BELL_HIGH,
     TILE_BELL_LISTEN_RUNE,
     TILE_NUMBER_PUZZLE,
-    TILE_NUMBER_CLUE_PLAQUE
+    TILE_NUMBER_CLUE_PLAQUE,
+
+    // Appended to preserve every existing serialized tile value.
+    TILE_MEDIUM_SPIDER_START
   };
 
 inline bool isDungeonFloorTerrain(TileType tile)

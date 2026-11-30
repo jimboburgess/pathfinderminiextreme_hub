@@ -192,6 +192,7 @@ bool addCondition(Character& character,
                   int rounds);
 
 bool removeCondition(Character& character, ConditionType type);
+bool curePoison(Character& character);
 bool applySlowingVenom(Character& character, uint8_t saveDC);
 const PoisonAffliction* getPoisonAffliction(const Character& character);
 

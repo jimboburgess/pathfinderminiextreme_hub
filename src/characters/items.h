@@ -202,6 +202,12 @@ enum ItemID : uint8_t
     // Appended so every previously persisted ItemID keeps its numeric value.
     ITEM_SCROLL_CURE_LIGHT_WOUNDS,
 
+    // Appended so every previously persisted ItemID keeps its numeric value.
+    ITEM_ANTIDOTE,
+
+    // Appended natural weapon for the Medium Spider's weaker bite.
+    ITEM_SMALL_BITE,
+
     ITEM_COUNT
 };
 
@@ -213,10 +219,12 @@ static_assert(ITEM_COUNT <= UINT8_MAX,
 // own rule constant below.
 constexpr uint16_t MANA_POTION_EFFECT_INDEX = 20;
 constexpr int MANA_POTION_RESTORE_AMOUNT = 4;
+constexpr uint16_t ANTIDOTE_EFFECT_INDEX = 21;
 
 // Weapon database indices are independent from ItemID values.  Keep this
 // appended entry named so later item additions cannot accidentally shift it.
 constexpr uint16_t SCYTHE_WEAPON_EFFECT_INDEX = 33;
+constexpr uint16_t SMALL_BITE_WEAPON_EFFECT_INDEX = 34;
 
 // Per-instance weapon quality.  These are flags so one generated weapon can
 // combine properties (for example Flaming + Keen) without adding ItemIDs.
@@ -630,6 +638,14 @@ enum ManaPotionUseResult : uint8_t
     MANA_POTION_USE_INVENTORY_ERROR
 };
 
+enum AntidoteUseResult : uint8_t
+{
+    ANTIDOTE_USE_SUCCESS,
+    ANTIDOTE_USE_INVALID_ITEM,
+    ANTIDOTE_USE_NOT_POISONED,
+    ANTIDOTE_USE_INVENTORY_ERROR
+};
+
 struct RationRecoveryResult
 {
     int hpRestored = 0;
@@ -710,6 +726,10 @@ ManaPotionUseResult useManaPotion(
     Character& character,
     const ItemInstance& potionItem,
     int& amountRestored);
+
+AntidoteUseResult useAntidote(
+    Character& character,
+    const ItemInstance& antidoteItem);
 
 // Restores one quarter of each missing resource (minimum one point), then
 // consumes exactly one carried ration. Conditions and class resources are not

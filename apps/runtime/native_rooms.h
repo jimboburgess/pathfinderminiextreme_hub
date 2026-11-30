@@ -20,6 +20,7 @@ void prepareNativeCombatant(Entity*);
 void tickNativeCombatRooms();
 bool broadcastNativeMessage(const char*);
 bool clearNativeMapEffects();
+bool clearNativeCombatMapEffects();
 bool isNativeWorldEvent();
 void scanNativeRoomAwareness();
 }}

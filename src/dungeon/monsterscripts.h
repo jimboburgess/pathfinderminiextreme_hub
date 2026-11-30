@@ -14,6 +14,9 @@ constexpr uint8_t MONSTER_WEB_COOLDOWN_TURNS = 3;
 constexpr uint8_t MONSTER_WEB_COOLDOWN_MASK = 0x03;
 constexpr uint8_t MONSTER_WEB_CAST_THIS_TURN = 0x04;
 constexpr uint8_t MONSTER_THINKING_RESOLVED = 0x08;
+constexpr uint8_t MONSTER_SKIRMISH_RETREAT = 0x20;
+constexpr uint8_t MONSTER_SKIRMISH_REPOSITION = 0x40;
+constexpr uint8_t MONSTER_SKIRMISH_ATTACKED = 0x80;
 
 inline uint8_t getMonsterWebCooldownTurns(const TurnState& turn)
 {
@@ -64,6 +67,34 @@ inline void clearMonsterThinkingResolved(TurnState& turn)
 {
     turn.monsterRuntimeFlags &=
         static_cast<uint8_t>(~MONSTER_THINKING_RESOLVED);
+}
+
+inline bool isMonsterSkirmishRetreating(const TurnState& turn)
+{
+    return (turn.monsterRuntimeFlags & MONSTER_SKIRMISH_RETREAT) != 0;
+}
+
+inline bool isMonsterSkirmishRepositioning(const TurnState& turn)
+{
+    return (turn.monsterRuntimeFlags & MONSTER_SKIRMISH_REPOSITION) != 0;
+}
+
+inline void beginMonsterSkirmishRetreat(TurnState& turn)
+{
+    turn.monsterRuntimeFlags = static_cast<uint8_t>(
+        (turn.monsterRuntimeFlags & ~MONSTER_SKIRMISH_REPOSITION) |
+        MONSTER_SKIRMISH_RETREAT | MONSTER_SKIRMISH_ATTACKED);
+}
+
+inline bool hasMonsterSkirmishAttacked(const TurnState& turn)
+{
+    return (turn.monsterRuntimeFlags & MONSTER_SKIRMISH_ATTACKED) != 0;
+}
+
+inline void clearMonsterSkirmishAttacked(TurnState& turn)
+{
+    turn.monsterRuntimeFlags &=
+        static_cast<uint8_t>(~MONSTER_SKIRMISH_ATTACKED);
 }
 
 inline bool isMonsterControlAbilityRedundant(
@@ -119,6 +150,7 @@ void runWanderScript(Entity* monster);
 void runSupportScript(Entity* monster);
 void runSpellcasterScript(Entity* monster);
 void runControlSpellcasterScript(Entity* monster);
+void runSkirmisherScript(Entity* monster);
 void runDebugScript(Entity* monster);
 
 Entity* chooseTarget(Entity* monster);

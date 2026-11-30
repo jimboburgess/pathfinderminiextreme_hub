@@ -183,6 +183,7 @@ const WeightedLootEntry commonLoot[] =
     { ITEM_TORCH, 20 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 15 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 5 },
     { ITEM_SILVER_RING, 15 }
 };
 
@@ -191,6 +192,7 @@ const WeightedLootEntry uncommonLoot[] =
     { ITEM_NONE, 10 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 30 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 10 },
     { ITEM_SILVER_RING, 25 },
     { ITEM_GOLD_RING, 15 },
     { ITEM_ROPE, 10 }
@@ -201,6 +203,7 @@ const WeightedLootEntry rareLoot[] =
     { ITEM_NONE, 5 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 30 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 8 },
     { ITEM_GOLD_RING, 25 },
     { ITEM_PEARL, 20 },
     { ITEM_RUBY, 10 }
@@ -210,6 +213,7 @@ const WeightedLootEntry bossLoot[] =
 {
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 30 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 10 },
     { ITEM_GOLD_RING, 20 },
     { ITEM_PEARL, 15 },
     { ITEM_RUBY, 15 },
@@ -221,6 +225,7 @@ const WeightedLootEntry humanoidLoot[] =
     { ITEM_NONE, 5 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 25 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 8 },
     { ITEM_RATIONS, 20 },
     { ITEM_TORCH, 15 },
     { ITEM_ROPE, 10 },
@@ -258,6 +263,7 @@ const WeightedLootEntry monsterLoot[] =
     { ITEM_NONE, 25 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 20 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 6 },
     { ITEM_RATIONS, 25 },
     { ITEM_PEARL, 15 },
     { ITEM_SCROLL_MAGIC_MISSILE, 5 },
@@ -269,6 +275,7 @@ const WeightedLootEntry aberrationLoot[] =
     { ITEM_NONE, 20 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 20 },
     { ITEM_MANA_POTION, 10 },
+    { ITEM_ANTIDOTE, 6 },
     { ITEM_SILVER_RING, 20 },
     { ITEM_PEARL, 20 },
     { ITEM_MYSTERIOUS_CRYSTAL, 10 }
@@ -278,6 +285,7 @@ const WeightedLootEntry chestSmallLoot[] =
 {
     { ITEM_NONE, 20 },
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 25 },
+    { ITEM_ANTIDOTE, 10 },
     { ITEM_SILVER_RING, 30 },
     { ITEM_RATIONS, 25 }
 };
@@ -285,6 +293,7 @@ const WeightedLootEntry chestSmallLoot[] =
 const WeightedLootEntry chestMediumLoot[] =
 {
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 25 },
+    { ITEM_ANTIDOTE, 10 },
     { ITEM_GOLD_RING, 25 },
     { ITEM_PEARL, 25 },
     { ITEM_RUBY, 20 },
@@ -295,6 +304,7 @@ const WeightedLootEntry chestMediumLoot[] =
 const WeightedLootEntry chestLargeLoot[] =
 {
     { ITEM_POTION_CURE_LIGHT_WOUNDS, 20 },
+    { ITEM_ANTIDOTE, 8 },
     { ITEM_GOLD_RING, 25 },
     { ITEM_RUBY, 20 },
     { ITEM_EMERALD, 20 },

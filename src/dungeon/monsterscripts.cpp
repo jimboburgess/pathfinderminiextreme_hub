@@ -15,6 +15,7 @@
 #include "map/mapeffects.h"
 #include "graphics/messagelog.h"
 #include "combat.h"
+#include "actioneconomy.h"
 #include "data/entityspawn.h"
 #include "data/entitytraits.h"
 #include "data/dice.h"
@@ -319,7 +320,9 @@ static bool findMeleePathStep(
     Entity* monster,
     Entity* target,
     int& nextX,
-    int& nextY)
+    int& nextY,
+    uint8_t directionOffset = 0,
+    int8_t avoidedFirstDirection = -1)
 {
     if (monster == nullptr || target == nullptr)
         return false;
@@ -355,10 +358,17 @@ static bool findMeleePathStep(
             return true;
         }
 
-        for (uint8_t direction = 0;
-             direction < sizeof(pathDirections) / sizeof(pathDirections[0]);
-             direction++)
+        for (uint8_t directionIndex = 0;
+             directionIndex < sizeof(pathDirections) / sizeof(pathDirections[0]);
+             directionIndex++)
         {
+            const uint8_t direction = static_cast<uint8_t>(
+                (directionIndex + directionOffset) % 8);
+            const bool isFirstStep = current.x == monster->x &&
+                                     current.y == monster->y;
+            if (isFirstStep && direction == avoidedFirstDirection)
+                continue;
+
             int candidateX = current.x + pathDirections[direction][0];
             int candidateY = current.y + pathDirections[direction][1];
 
@@ -373,9 +383,6 @@ static bool findMeleePathStep(
             }
 
             visited[candidateY][candidateX] = true;
-
-            bool isFirstStep = current.x == monster->x &&
-                               current.y == monster->y;
 
             frontier[last++] = {
                 static_cast<int8_t>(candidateX),
@@ -526,6 +533,176 @@ static bool moveMonsterTo(Entity* monster, int newX, int newY)
         setGameMessage(message);
     }
 
+    return true;
+}
+
+static Direction directionFromStep(int deltaX, int deltaY)
+{
+    if (deltaX == 0 && deltaY < 0) return DIR_NORTH;
+    if (deltaX > 0 && deltaY < 0) return DIR_NORTHEAST;
+    if (deltaX > 0 && deltaY == 0) return DIR_EAST;
+    if (deltaX > 0 && deltaY > 0) return DIR_SOUTHEAST;
+    if (deltaX == 0 && deltaY > 0) return DIR_SOUTH;
+    if (deltaX < 0 && deltaY > 0) return DIR_SOUTHWEST;
+    if (deltaX < 0 && deltaY == 0) return DIR_WEST;
+    return DIR_NORTHWEST;
+}
+
+static uint8_t pathDirectionIndex(Direction direction)
+{
+    static constexpr uint8_t directionToPathIndex[] =
+        {0, 4, 1, 5, 2, 6, 3, 7};
+    return directionToPathIndex[static_cast<uint8_t>(direction) % 8];
+}
+
+static bool isMediumSpider(const Entity* monster)
+{
+    return monster != nullptr &&
+           monster->monsterID == MONSTER_MEDIUM_SPIDER;
+}
+
+static void rememberMonsterStep(Entity& monster, int oldX, int oldY)
+{
+    monster.idleDirection = directionFromStep(
+        static_cast<int>(monster.x) - oldX,
+        static_cast<int>(monster.y) - oldY);
+}
+
+static bool moveMediumSpiderStep(
+    Entity* monster,
+    Entity* target,
+    bool retreat)
+{
+    if (monster == nullptr || target == nullptr)
+        return false;
+
+    const int currentDistance = footprintDistanceAt(
+        *monster, monster->x, monster->y,
+        *target, target->x, target->y);
+    const Direction reverseDirection = static_cast<Direction>(
+        (static_cast<uint8_t>(monster->idleDirection) + 4) % 8);
+    int bestScore = -32768;
+    int bestX = monster->x;
+    int bestY = monster->y;
+
+    for (uint8_t direction = 0; direction < 8; direction++)
+    {
+        const int candidateX = monster->x + pathDirections[direction][0];
+        const int candidateY = monster->y + pathDirections[direction][1];
+        if (!canTakePathStep(
+                monster, monster->x, monster->y, candidateX, candidateY) ||
+            !canAffordMovementCost(*monster, candidateX, candidateY))
+        {
+            continue;
+        }
+
+        const int candidateDistance = footprintDistanceAt(
+            *monster, candidateX, candidateY,
+            *target, target->x, target->y);
+        if (retreat && candidateDistance <= currentDistance)
+            continue;
+        if (!retreat && candidateDistance < 2)
+            continue;
+
+        const bool diagonal = pathDirections[direction][0] != 0 &&
+                              pathDirections[direction][1] != 0;
+        const Direction candidateDirection = directionFromStep(
+            pathDirections[direction][0], pathDirections[direction][1]);
+        int score = retreat
+            ? candidateDistance * 16
+            : (candidateDistance == currentDistance ? 24 : 12) -
+              abs(candidateDistance - currentDistance) * 4;
+        if (diagonal)
+            score += 4;
+        if (candidateDirection == reverseDirection)
+            score -= 12;
+        score += static_cast<int>(random(4));
+
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestX = candidateX;
+            bestY = candidateY;
+        }
+    }
+
+    if (bestScore == -32768)
+        return false;
+
+    const int oldX = monster->x;
+    const int oldY = monster->y;
+    if (!moveMonsterTo(monster, bestX, bestY))
+        return false;
+
+    rememberMonsterStep(*monster, oldX, oldY);
+    monster->turn.moveActionUsed = true;
+    return true;
+}
+
+static bool moveMediumSpider(Entity* monster)
+{
+    Entity* target = chooseTarget(monster);
+    if (monster == nullptr || target == nullptr)
+        return false;
+
+    if (isMonsterSkirmishRetreating(monster->turn))
+    {
+        if (!moveMediumSpiderStep(monster, target, true))
+        {
+            monster->turn.monsterRuntimeFlags &= static_cast<uint8_t>(
+                ~(MONSTER_SKIRMISH_RETREAT |
+                  MONSTER_SKIRMISH_REPOSITION));
+            return false;
+        }
+
+        if (footprintDistanceAt(
+                *monster, monster->x, monster->y,
+                *target, target->x, target->y) >= 3)
+        {
+            monster->turn.monsterRuntimeFlags = static_cast<uint8_t>(
+                (monster->turn.monsterRuntimeFlags &
+                 ~MONSTER_SKIRMISH_RETREAT) |
+                MONSTER_SKIRMISH_REPOSITION);
+        }
+        return true;
+    }
+
+    if (isMonsterSkirmishRepositioning(monster->turn))
+    {
+        monster->turn.monsterRuntimeFlags &=
+            static_cast<uint8_t>(~MONSTER_SKIRMISH_REPOSITION);
+        return moveMediumSpiderStep(monster, target, false);
+    }
+
+    if (isAdjacent(monster, target))
+        return false;
+
+    int nextX = monster->x;
+    int nextY = monster->y;
+    const uint8_t offset = static_cast<uint8_t>(random(8));
+    const int8_t avoidedDirection = static_cast<int8_t>(
+        pathDirectionIndex(static_cast<Direction>(
+            (static_cast<uint8_t>(monster->idleDirection) + 4) % 8)));
+    bool foundPath = findMeleePathStep(
+        monster, target, nextX, nextY, offset, avoidedDirection);
+    if (!foundPath)
+        foundPath = findMeleePathStep(monster, target, nextX, nextY, offset);
+    if (!foundPath)
+        return false;
+
+    const int oldX = monster->x;
+    const int oldY = monster->y;
+    if (!moveMonsterTo(monster, nextX, nextY))
+        return false;
+
+    rememberMonsterStep(*monster, oldX, oldY);
+    monster->turn.moveActionUsed = true;
+    if (monster->turn.movementRemaining == 0 &&
+        !isAdjacent(monster, target))
+    {
+        tryBeginDoubleMove(
+            monster->turn, getEffectiveSpeed(monster->character));
+    }
     return true;
 }
 
@@ -889,6 +1066,10 @@ void runMonsterScript(Entity* monster)
             runControlSpellcasterScript(monster);
             break;
 
+        case SCRIPT_SKIRMISHER:
+            runSkirmisherScript(monster);
+            break;
+
         case SCRIPT_MELEE:
         default:
             runMeleeScript(monster);
@@ -922,6 +1103,11 @@ void runMeleeScript(Entity* monster)
         }
     }
 
+    performStandardAction(monster);
+}
+
+void runSkirmisherScript(Entity* monster)
+{
     performStandardAction(monster);
 }
 
@@ -1159,6 +1345,8 @@ void performStandardAction(Entity* monster)
     }
 
     beginMonsterAttack(monster, target, COMBAT_ATTACK_MELEE);
+    if (isMediumSpider(monster) && monster->turn.standardActionUsed)
+        beginMonsterSkirmishRetreat(monster->turn);
 }
 
 void performRangedAttack(Entity* monster)
@@ -1299,6 +1487,24 @@ bool isMonsterReadyForAction(Entity* monster)
     if (monster == nullptr || monster->monster == nullptr || target == nullptr)
         return true;
 
+    if (isMediumSpider(monster))
+    {
+        if ((isMonsterSkirmishRetreating(monster->turn) ||
+             isMonsterSkirmishRepositioning(monster->turn)) &&
+            monster->turn.movementRemaining > 0)
+        {
+            return false;
+        }
+        if (hasMonsterSkirmishAttacked(monster->turn))
+            return true;
+        if (monster->turn.standardActionUsed &&
+            monster->turn.movementRemaining > 0 &&
+            !isAdjacent(monster, target))
+        {
+            return false;
+        }
+    }
+
     if (monsterDefinitionHasBattleCry(monster->monster) &&
         shouldUseBattleCry(
             *monster, hasEligibleBattleCryRecipient(*monster)))
@@ -1378,7 +1584,12 @@ void performMovementPhase(Entity* monster)
     int oldX = monster->x;
     int oldY = monster->y;
 
-    if (isControlSpellcaster(monster))
+    if (isMediumSpider(monster))
+    {
+        if (!moveMediumSpider(monster))
+            monster->turn.movementRemaining = 0;
+    }
+    else if (isControlSpellcaster(monster))
     {
         Entity* target = chooseTarget(monster);
         const bool hasSpellPlan = target != nullptr &&

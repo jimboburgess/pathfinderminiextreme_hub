@@ -1099,6 +1099,7 @@ bool encodeMultiplayerCombatEvent(
         !writer.writeU16(payload.round) ||
         !writer.writeU8(payload.movementRemaining) ||
         !writer.writeU8(payload.actionFlags) ||
+        !writer.writeU16(payload.removedCombatants) ||
         !writeOptionalCombatantRef(writer, payload.actor) ||
         !writeOptionalCombatantRef(writer, payload.target) ||
         !writer.writeU8(payload.actorX) || !writer.writeU8(payload.actorY) ||
@@ -1130,6 +1131,7 @@ bool decodeMultiplayerCombatEvent(
         !reader.readU16(payload.round) ||
         !reader.readU8(payload.movementRemaining) ||
         !reader.readU8(payload.actionFlags) ||
+        !reader.readU16(payload.removedCombatants) ||
         !readOptionalCombatantRef(reader, payload.actor) ||
         !readOptionalCombatantRef(reader, payload.target) ||
         !reader.readU8(payload.actorX) || !reader.readU8(payload.actorY) ||

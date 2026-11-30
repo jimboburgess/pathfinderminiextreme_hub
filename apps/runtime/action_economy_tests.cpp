@@ -192,13 +192,21 @@ int main()
 
         Entity* actor = getActiveMapPlayer();
         check(actor != nullptr, "active actor");
+        Entity movementEnemy{};
+        movementEnemy.active = true;
+        movementEnemy.type = ENTITY_MONSTER;
+        movementEnemy.character.team = TEAM_MONSTER;
+        movementEnemy.character.state = STATE_ALIVE;
+        movementEnemy.character.health.currentHP = 10;
+        movementEnemy.character.health.maxHP = 10;
         combat = Combat{};
         combat.active = true;
         combat.phase = COMBAT_TURN;
         combat.waitingForPlayer = true;
-        combat.combatantCount = 1;
+        combat.combatantCount = 2;
         combat.currentTurnIndex = 0;
         combat.initiativeOrder[0] = actor;
+        combat.initiativeOrder[1] = &movementEnemy;
         actor->turn = TurnState{};
         actor->turn.turnActive = true;
         actor->turn.movementRemaining = getEffectiveSpeed(actor->character);
@@ -428,8 +436,9 @@ int main()
         combat.active = true;
         combat.phase = COMBAT_TURN;
         combat.waitingForPlayer = true;
-        combat.combatantCount = 1;
+        combat.combatantCount = 2;
         combat.initiativeOrder[0] = actor;
+        combat.initiativeOrder[1] = &movementEnemy;
         check(cutFreeFromWeb(), "cut-free action succeeds");
         check(!hasCondition(actor->character, CONDITION_GRAPPLED) &&
               actor->turn.movementRemaining == effectiveSpeed &&
@@ -444,8 +453,9 @@ int main()
         combat.active = true;
         combat.phase = COMBAT_TURN;
         combat.waitingForPlayer = true;
-        combat.combatantCount = 1;
+        combat.combatantCount = 2;
         combat.initiativeOrder[0] = actor;
+        combat.initiativeOrder[1] = &movementEnemy;
 
         Direction corpseDirection = openDirection(*actor);
         Entity* corpse = spawnMonster(

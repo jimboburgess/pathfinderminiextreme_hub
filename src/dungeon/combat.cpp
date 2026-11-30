@@ -520,13 +520,12 @@ static bool areAllCombatMonstersDefeated()
     return hasMonster;
 }
 
-static bool hasLivingAwareCombatMonster()
+static bool hasLivingCombatMonster()
 {
     for (uint8_t i = 0; i < combat.combatantCount; ++i)
     {
         Entity* entity = combat.initiativeOrder[i];
-        if (entity != nullptr && isLivingHostileForCombat(*entity) &&
-            entity->awareOfPlayer)
+        if (entity != nullptr && isLivingHostileForCombat(*entity))
         {
             return true;
         }
@@ -537,8 +536,87 @@ static bool hasLivingAwareCombatMonster()
 
 static bool isCombatThreatResolved()
 {
-    return areAllCombatMonstersDefeated() ||
-           !hasLivingAwareCombatMonster();
+    return combat.completionPending || !hasLivingCombatMonster();
+}
+
+static bool removeCombatantFromInitiative(Entity& combatant)
+{
+    for (uint8_t index = 0; index < combat.combatantCount; ++index)
+    {
+        if (combat.initiativeOrder[index] != &combatant)
+            continue;
+
+        removeFlatFooted(&combatant);
+        combatant.turn = TurnState{};
+
+        if (index < combat.currentTurnIndex)
+            --combat.currentTurnIndex;
+        else if (index == combat.currentTurnIndex)
+            combat.currentTurnRemoved = true;
+
+        for (uint8_t shift = index + 1; shift < combat.combatantCount; ++shift)
+            combat.initiativeOrder[shift - 1] = combat.initiativeOrder[shift];
+
+        --combat.combatantCount;
+        combat.initiativeOrder[combat.combatantCount] = nullptr;
+        return true;
+    }
+
+    return false;
+}
+
+static void recordDefeatedCombatant(Entity& defeated)
+{
+    if (!removeCombatantFromInitiative(defeated))
+        return;
+
+    if (!hasLivingCombatMonster())
+    {
+        combat.completionPending = true;
+        combat.victoryPending = true;
+    }
+}
+
+static void pruneDefeatedHostilesFromInitiative()
+{
+    bool removedHostile = false;
+
+    for (uint8_t index = 0; index < combat.combatantCount;)
+    {
+        Entity* entity = combat.initiativeOrder[index];
+        if (entity == nullptr || !isHostileMonsterForCombat(*entity) ||
+            (entity->active && entity->character.state == STATE_ALIVE &&
+             entity->character.health.currentHP > 0))
+        {
+            ++index;
+            continue;
+        }
+
+        removedHostile |= removeCombatantFromInitiative(*entity);
+    }
+
+    if (removedHostile && !hasLivingCombatMonster())
+    {
+        combat.completionPending = true;
+        combat.victoryPending = true;
+    }
+}
+
+static bool completeCombatIfThreatResolved()
+{
+    if (!combat.active)
+        return false;
+
+    pruneDefeatedHostilesFromInitiative();
+
+    if (hasLivingCombatMonster())
+        return false;
+
+    combat.completionPending = true;
+    combat.victoryPending = true;
+    combat.waitingForPlayer = false;
+    combat.phase = COMBAT_END;
+    return true;
 }
 
 static uint8_t getParticipatingPlayerCount()
@@ -603,7 +681,11 @@ static DefeatResult finalizeDefeat(Entity& defeated)
     generateCorpseLoot(defeated, getCurrentLootCharacterLevel());
 
     // Only a hostile static monster definition carries a combat XP award.
-    if (!isHostileMonsterForCombat(defeated))
+    const bool hostileCombatant = isHostileMonsterForCombat(defeated);
+    if (hostileCombatant)
+        recordDefeatedCombatant(defeated);
+
+    if (!hostileCombatant)
         return result;
 
     const Monster* monster = defeated.monster;
@@ -1101,10 +1183,8 @@ static void finishPlayerAttack()
         return;
     }
 
-    if (isCombatThreatResolved())
+    if (completeCombatIfThreatResolved())
     {
-        combat.waitingForPlayer = false;
-        combat.phase = COMBAT_END;
         return;
     }
 
@@ -1555,7 +1635,7 @@ void startCombat()
         return;
     }
 
-    clearMapEffects();
+    clearCombatMapEffects();
     combat.active = true;
 
     findCombatants();
@@ -1578,6 +1658,9 @@ void startCombat()
     combat.combatRound = 1;
     combat.defeatedMonsterExperience = 0;
     combat.experienceGained = 0;
+    combat.completionPending = false;
+    combat.victoryPending = false;
+    combat.currentTurnRemoved = false;
     combat.endPlayerTurnAfterMessage = false;
     combat.selectedAbility = ABILITY_NONE;
     combat.selectedAbilityX = -1;
@@ -1591,6 +1674,7 @@ void startCombat()
     combat.openingAbilityPlayerID = INVALID_PLAYER_ID;
     combat.abilityResultTime = 0;
     combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
+    combat.turnStartEntity = nullptr;
     combat.turnStartPoisonExpired = false;
     combat.turnStartConditionDefeated = false;
     combat.turnStartActionPrevented = false;
@@ -1622,6 +1706,7 @@ static void finishTurnStart(Entity* entity)
                              entity->character.state != STATE_ALIVE;
 
     combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
+    combat.turnStartEntity = nullptr;
     combat.turnStartPoisonExpired = false;
     combat.turnStartConditionDefeated = false;
 
@@ -1639,7 +1724,7 @@ static void finishTurnStart(Entity* entity)
         }
         else if (isCombatThreatResolved())
         {
-            combat.phase = COMBAT_END;
+            completeCombatIfThreatResolved();
         }
         else
         {
@@ -1832,6 +1917,7 @@ void resetActions(Entity* entity)
     entity->turn.powerAttackActive = false;
     entity->turn.turnActive = true;
     combat.waitingForPlayer = false;
+    combat.turnStartEntity = entity;
 
     ConditionTurnResult result =
         processConditionsAtTurnStart(entity->character);
@@ -1864,6 +1950,7 @@ void announceTurn(Entity* entity)
     entity->turn.standardActionUsed = false;
     entity->turn.monsterState = MONSTER_START;
     clearMonsterThinkingResolved(entity->turn);
+    clearMonsterSkirmishAttacked(entity->turn);
     Serial.println(entity->character.speed);
 }
 
@@ -1949,13 +2036,22 @@ void runMonsterTurn(Entity* monster)
                 if (player == nullptr ||
                     !tryMonsterDetectPlayer(*monster, *player))
                 {
-                    // This creature is in initiative because the room is in
-                    // combat, but it still has no perceived target. It gets
-                    // one normal detection chance and otherwise yields the
-                    // turn without invoking movement or attack AI.
-                    monster->turn.movementRemaining = 0;
-                    monster->turn.standardActionUsed = true;
-                    monster->turn.monsterState = MONSTER_END;
+                    // A room roster is intentionally broad, but a creature
+                    // that fails its first detection chance never becomes an
+                    // active encounter participant. Remove that provisional
+                    // entry instead of leaving a living, untargetable enemy
+                    // in initiative indefinitely.
+                    if (removeCombatantFromInitiative(*monster))
+                    {
+                        if (!hasLivingCombatMonster())
+                        {
+                            combat.completionPending = true;
+                            combat.victoryPending = true;
+                        }
+                        nextTurn();
+                        return;
+                    }
+
                     break;
                 }
 
@@ -2018,7 +2114,18 @@ void runMonsterTurn(Entity* monster)
         case MONSTER_ATTACK:
 
             if (!isMonsterAttackResolving())
-                monster->turn.monsterState = MONSTER_END;
+            {
+                if (monster->monsterID == MONSTER_MEDIUM_SPIDER &&
+                    isMonsterSkirmishRetreating(monster->turn) &&
+                    monster->turn.movementRemaining > 0)
+                {
+                    monster->turn.monsterState = MONSTER_MOVE;
+                }
+                else
+                {
+                    monster->turn.monsterState = MONSTER_END;
+                }
+            }
 
             break;
 
@@ -2063,7 +2170,11 @@ void nextTurn()
 {
     Serial.println("NEXT TURN");
 
-    Entity* previous = getCurrentCombatant();
+    if (completeCombatIfThreatResolved())
+        return;
+
+    const bool currentWasRemoved = combat.currentTurnRemoved;
+    Entity* previous = currentWasRemoved ? nullptr : getCurrentCombatant();
     if (previous != nullptr)
     {
         if (previous->type == ENTITY_MONSTER)
@@ -2071,9 +2182,14 @@ void nextTurn()
         markEntityFootprintDirty(*previous);
     }
 
+    bool useCurrentIndex = currentWasRemoved;
+    combat.currentTurnRemoved = false;
+
     for (uint8_t attempts = 0; attempts < combat.combatantCount; attempts++)
     {
-        combat.currentTurnIndex++;
+        if (!useCurrentIndex)
+            combat.currentTurnIndex++;
+        useCurrentIndex = false;
 
         if (combat.currentTurnIndex >= combat.combatantCount)
         {
@@ -2160,7 +2276,17 @@ void updateCombat()
 {
     if (isMultiplayerCombatActive())
         return;
-   switch (combat.phase)
+
+    if (combat.phase != COMBAT_END &&
+        !combat.abilityResolutionPending &&
+        !combat.attackResolutionPending &&
+        !isMonsterAttackResolving() &&
+        combat.turnStartConditionPhase == TURN_START_CONDITION_NONE)
+    {
+        completeCombatIfThreatResolved();
+    }
+
+    switch (combat.phase)
     {
         case COMBAT_NONE:
             break;
@@ -2347,12 +2473,12 @@ void updateCombat()
                break;
            }
 
+           if (updateTurnStartConditionMessages(combat.turnStartEntity))
+               break;
+
            Entity* current = getCurrentCombatant();
 
            if (current == nullptr)
-               break;
-
-           if (updateTurnStartConditionMessages(current))
                break;
 
            if (skipTurnForCondition(current))
@@ -2396,7 +2522,7 @@ void updateCombat()
 
 void endCombat()
 {
-    clearMapEffects();
+    clearCombatMapEffects();
     clearCombatFlatFootedConditions();
 
     for (uint8_t i = 0; i < combat.combatantCount; i++)
@@ -2404,12 +2530,12 @@ void endCombat()
         Entity* combatant = combat.initiativeOrder[i];
 
         if (combatant != nullptr)
-            combatant->turn.powerAttackActive = false;
+            combatant->turn = TurnState{};
     }
 
     uint8_t playerCount = getParticipatingPlayerCount();
     uint32_t experiencePerCharacter = combat.experienceGained;
-    bool victory = areAllCombatMonstersDefeated();
+    bool victory = combat.victoryPending || areAllCombatMonstersDefeated();
 
     if (gameState == GAME_DUNGEON)
         updateCurrentDungeonRoomCompletion(dungeon);
@@ -2446,29 +2572,7 @@ void endCombat()
         setGameMessage(message);
     }
 
-    combat.active = false;
-    combat.phase = COMBAT_NONE;
-    combat.waitingForPlayer = false;
-    combat.endPlayerTurnAfterMessage = false;
-    combat.openingAttackTargeting = false;
-    combat.openingAttackInProgress = false;
-    combat.openingAttackWasAmbush = false;
-    combat.iterativeAttackActive = false;
-    combat.iterativeAttackIndex = 0;
-    combat.iterativeAttackCount = 1;
-    combat.monsterIterativeAttackActive = false;
-    combat.monsterIterativeAttackIndex = 0;
-    combat.monsterIterativeAttackCount = 1;
-    combat.selectedAbility = ABILITY_NONE;
-    combat.selectedAbilityX = -1;
-    combat.selectedAbilityY = -1;
-    combat.selectedAbilityDirection = moveDirection;
-    combat.selectedAbilityDamageType = DAMAGE_NONE;
-    combat.abilityResolutionPending = false;
-    combat.abilityCaster = nullptr;
-    combat.abilityEndedCombat = false;
-    combat.openingAbilityInProgress = false;
-    combat.openingAbilityPlayerID = INVALID_PLAYER_ID;
+    combat = Combat{};
     backgroundNeedsRedraw = true;
     redrawType = REDRAW_FULL;
     needsRedraw = true;

@@ -85,6 +85,9 @@ struct Combat
     uint8_t combatRound = 0;
     uint32_t defeatedMonsterExperience = 0;
     uint32_t experienceGained = 0;
+    bool completionPending = false;
+    bool victoryPending = false;
+    bool currentTurnRemoved = false;
 
     //--------------------------------------------------
     // Player Input
@@ -165,6 +168,7 @@ struct Combat
 
     TurnStartConditionMessagePhase turnStartConditionPhase =
         TURN_START_CONDITION_NONE;
+    Entity* turnStartEntity = nullptr;
     bool turnStartPoisonExpired = false;
     bool turnStartConditionDefeated = false;
     bool turnStartActionPrevented = false;

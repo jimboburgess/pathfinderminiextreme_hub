@@ -18,6 +18,7 @@ const uint16_t zombie16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t ghoul16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t wight16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t choker16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t mediumSpider16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t giantspider32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t spiderQueen32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t spectator32x32[LRGSPRITE_W * LRGSPRITE_H] = {};

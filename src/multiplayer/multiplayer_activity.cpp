@@ -200,6 +200,7 @@ struct MultiplayerCombatRuntime
     bool hasEventSequence = false;
     uint8_t combatantCount = 0;
     uint8_t currentTurnIndex = 0;
+    uint16_t removedCombatantsPending = 0;
     uint16_t round = 1;
     uint16_t localActionSequence = 0;
     uint16_t openingAbilitySequence = 0;
@@ -1446,7 +1447,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         for (uint8_t x = 0; x < width; ++x)
         {
             uint8_t tile = 0;
-            if (!reader.u8(tile) || tile > TILE_NUMBER_CLUE_PLAQUE) return false;
+            if (!reader.u8(tile) || tile > TILE_MEDIUM_SPIDER_START) return false;
             if (runtime.type == MultiplayerActivityType::FOREST)
                 setForestTileAuthoritative(x, y, static_cast<TileType>(tile));
             else
@@ -3287,6 +3288,57 @@ int findCombatSlot(const MultiplayerCombatantRef& reference)
     return -1;
 }
 
+bool removeMultiplayerCombatants(uint16_t removedMask, bool authoritative)
+{
+    if (multiplayerCombat == nullptr || removedMask == 0)
+        return false;
+
+    const uint8_t originalCount = multiplayerCombat->combatantCount;
+    uint8_t adjustedCurrent = multiplayerCombat->currentTurnIndex;
+    uint8_t writeIndex = 0;
+    bool currentRemoved = false;
+    for (uint8_t readIndex = 0; readIndex < originalCount; ++readIndex)
+    {
+        if ((removedMask & (uint16_t{1} << readIndex)) != 0)
+        {
+            if (readIndex < multiplayerCombat->currentTurnIndex)
+                --adjustedCurrent;
+            else if (readIndex == multiplayerCombat->currentTurnIndex)
+                currentRemoved = true;
+            continue;
+        }
+        if (writeIndex != readIndex)
+            multiplayerCombat->slots[writeIndex] =
+                multiplayerCombat->slots[readIndex];
+        ++writeIndex;
+    }
+    for (uint8_t index = writeIndex; index < originalCount; ++index)
+        multiplayerCombat->slots[index] = MultiplayerCombatSlot{};
+    multiplayerCombat->combatantCount = writeIndex;
+    if (writeIndex == 0)
+        adjustedCurrent = 0;
+    else if (adjustedCurrent >= writeIndex)
+    {
+        adjustedCurrent = 0;
+        if (currentRemoved) ++multiplayerCombat->round;
+    }
+    multiplayerCombat->currentTurnIndex = adjustedCurrent;
+    if (authoritative)
+        multiplayerCombat->removedCombatantsPending |= removedMask;
+    return currentRemoved;
+}
+
+void clearMultiplayerCombatTurnStates()
+{
+    if (multiplayerCombat == nullptr) return;
+    for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
+    {
+        Entity* entity = resolveVisibleCombatant(
+            multiplayerCombat->slots[index].initiative.combatant);
+        if (entity != nullptr) entity->turn = TurnState{};
+    }
+}
+
 const MultiplayerCombatantRef* currentCombatRef()
 {
     if (multiplayerCombat == nullptr || !multiplayerCombat->active ||
@@ -3528,6 +3580,7 @@ void processCombatEvent(
     Entity* previousTurnEntity = getVisibleMultiplayerCurrentCombatant();
     if (previousTurnEntity != nullptr)
         markEntityFootprintDirty(*previousTurnEntity);
+    removeMultiplayerCombatants(event.removedCombatants, false);
     multiplayerCombat->currentTurnIndex = event.currentTurnIndex;
     multiplayerCombat->round = event.round;
     Entity* currentTurnEntity = getVisibleMultiplayerCurrentCombatant();
@@ -3540,10 +3593,13 @@ void processCombatEvent(
     if (packetType == NetworkPacketType::COMBAT_END ||
         event.eventType == MultiplayerCombatEventType::COMBAT_ENDED)
     {
-        multiplayerCombat->active = false;
-        combat.active = false;
-        combat.phase = COMBAT_NONE;
-        combat.waitingForPlayer = false;
+        sendCombatAck(packetType, event.eventSequence);
+        clearMultiplayerCombatTurnStates();
+        clearCombatMapEffects();
+        resetCombatRuntimePreservingExplorationAbility();
+        combat = Combat{};
+        setFullMapRedraw();
+        return;
     }
     else
     {
@@ -3757,6 +3813,20 @@ bool multiplayerCombatantAlive(const MultiplayerCombatantRef& reference)
            entity.payload.monster.currentHP > 0;
 }
 
+bool pruneDefeatedMultiplayerCombatants()
+{
+    uint16_t removedMask = 0;
+    for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
+    {
+        if (!multiplayerCombatantAlive(
+                multiplayerCombat->slots[index].initiative.combatant))
+        {
+            removedMask |= uint16_t{1} << index;
+        }
+    }
+    return removeMultiplayerCombatants(removedMask, true);
+}
+
 bool hasLivingMultiplayerHostile()
 {
     for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
@@ -3764,6 +3834,18 @@ bool hasLivingMultiplayerHostile()
         const MultiplayerCombatantRef& reference =
             multiplayerCombat->slots[index].initiative.combatant;
         if (reference.kind == MultiplayerCombatantKind::MONSTER &&
+            multiplayerCombatantAlive(reference)) return true;
+    }
+    return false;
+}
+
+bool hasLivingMultiplayerPlayer()
+{
+    for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
+    {
+        const MultiplayerCombatantRef& reference =
+            multiplayerCombat->slots[index].initiative.combatant;
+        if (reference.kind == MultiplayerCombatantKind::PLAYER &&
             multiplayerCombatantAlive(reference)) return true;
     }
     return false;
@@ -3916,6 +3998,7 @@ bool emitCombatEvent(
     event.eventType = eventType;
     event.currentTurnIndex = multiplayerCombat->currentTurnIndex;
     event.round = multiplayerCombat->round;
+    event.removedCombatants = multiplayerCombat->removedCombatantsPending;
     const MultiplayerCombatSlot& currentSlot = multiplayerCombat->slots[
         multiplayerCombat->currentTurnIndex];
     event.movementRemaining = currentSlot.movementRemaining;
@@ -3957,8 +4040,11 @@ bool emitCombatEvent(
     }
     uint8_t bytes[NETWORK_MAX_PAYLOAD_SIZE] = {};
     size_t size = 0;
-    return encodeMultiplayerCombatEvent(event, bytes, sizeof(bytes), size) &&
+    const bool queued =
+        encodeMultiplayerCombatEvent(event, bytes, sizeof(bytes), size) &&
         queueReliableCombatPacket(packetType, event.eventSequence, bytes, size);
+    if (queued) multiplayerCombat->removedCombatantsPending = 0;
+    return queued;
 }
 
 bool prepareCombatantRoom(const MultiplayerCombatantRef& reference)
@@ -4158,8 +4244,11 @@ bool resolveMultiplayerAttack(
         multiplayerCombat->currentTurnIndex];
     combatSlot.standardActionUsed = true;
     actor->turn.standardActionUsed = true;
+    const bool advanceAfterAction =
+        shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
     const uint8_t roomID = request.actor.roomID;
     saveCombatRoomAndRestoreHost(roomID);
+    const bool currentRemoved = pruneDefeatedMultiplayerCombatants();
     if (Entity* visibleActor = resolveVisibleCombatant(request.actor))
         triggerEntityActionPose(*visibleActor);
     if (!hasLivingMultiplayerHostile())
@@ -4170,7 +4259,18 @@ bool resolveMultiplayerAttack(
                         request.actor, request.target, "Combat ends.", true);
         return true;
     }
-    if (shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed))
+    if (!hasLivingMultiplayerPlayer())
+    {
+        multiplayerCombat->ending = true;
+        emitCombatEvent(NetworkPacketType::COMBAT_END,
+                        MultiplayerCombatEventType::COMBAT_ENDED,
+                        request.actor, request.target, "Party defeated.", true);
+        return true;
+    }
+    if (currentRemoved && multiplayerCombat->combatantCount > 0)
+        resetMultiplayerTurnState(multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex]);
+    else if (advanceAfterAction)
         advanceMultiplayerTurn();
     return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
                            MultiplayerCombatEventType::ACTION_RESULT,
@@ -4245,11 +4345,14 @@ bool resolveMultiplayerAbility(
              MultiplayerCombatantKind::PLAYER)
         multiplayerCombat->openingAbilityPlayerID = request.actor.playerID;
     char message[SHARED_MESSAGE_TEXT_SIZE] = {};
+    const bool advanceAfterAction = !openingAction &&
+        shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
     snprintf(message, sizeof(message), "%s casts %s.",
              combatantDisplayName(request.actor, actor), getAbilityName(abilityID));
     const uint8_t roomID = request.actor.roomID;
     refreshHostParticipantCharacters();
     saveCombatRoomAndRestoreHost(roomID);
+    const bool currentRemoved = pruneDefeatedMultiplayerCombatants();
     if (Entity* visibleActor = resolveVisibleCombatant(request.actor))
         triggerEntityActionPose(*visibleActor);
     scheduleRoomRefreshForClients(roomID);
@@ -4261,8 +4364,17 @@ bool resolveMultiplayerAbility(
             MultiplayerCombatEventType::COMBAT_ENDED,
             request.actor, request.target, "Combat ends.", true);
     }
-    if (!openingAction &&
-        shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed))
+    if (!hasLivingMultiplayerPlayer())
+    {
+        multiplayerCombat->ending = true;
+        return emitCombatEvent(NetworkPacketType::COMBAT_END,
+            MultiplayerCombatEventType::COMBAT_ENDED,
+            request.actor, request.target, "Party defeated.", true);
+    }
+    if (currentRemoved && multiplayerCombat->combatantCount > 0)
+        resetMultiplayerTurnState(multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex]);
+    else if (advanceAfterAction)
         advanceMultiplayerTurn();
     return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
         MultiplayerCombatEventType::ACTION_RESULT,
@@ -4624,14 +4736,29 @@ bool processAuthoritativeCombatAction(
             else
                 restoreHostDungeonRoom();
             if (multiplayerCombat->pendingSize != 0) return true;
+            const bool advanceAfterMovement = moved && shouldAdvanceAfterMovement(
+                slot.moveActionUsed,
+                slot.standardActionUsed,
+                slot.movementRemaining);
+            const bool currentRemoved = pruneDefeatedMultiplayerCombatants();
             char message[SHARED_MESSAGE_TEXT_SIZE] = {};
             snprintf(message, sizeof(message), moved ? "%s moves." :
                      "%s cannot move there.",
                      combatantDisplayName(request.actor, actor));
-            if (moved && shouldAdvanceAfterMovement(
-                    slot.moveActionUsed,
-                    slot.standardActionUsed,
-                    slot.movementRemaining))
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer())
+            {
+                multiplayerCombat->ending = true;
+                return emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    request.actor, MultiplayerCombatantRef{},
+                    hasLivingMultiplayerPlayer()
+                        ? "Combat ends." : "Party defeated.");
+            }
+            if (currentRemoved && multiplayerCombat->combatantCount > 0)
+                resetMultiplayerTurnState(multiplayerCombat->slots[
+                    multiplayerCombat->currentTurnIndex]);
+            else if (advanceAfterMovement)
                 advanceMultiplayerTurn();
             return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
                 MultiplayerCombatEventType::ACTION_RESULT,
@@ -5737,10 +5864,10 @@ void updateMultiplayerCombat(uint32_t now)
     }
     if (multiplayerCombat->ending)
     {
-        multiplayerCombat->active = false;
-        combat.active = false;
-        combat.phase = COMBAT_NONE;
-        combat.waitingForPlayer = false;
+        clearMultiplayerCombatTurnStates();
+        clearCombatMapEffects();
+        resetCombatRuntimePreservingExplorationAbility();
+        combat = Combat{};
         setFullMapRedraw();
         return;
     }
@@ -5762,6 +5889,7 @@ void updateMultiplayerCombat(uint32_t now)
     if (current != nullptr && !multiplayerCombatantAlive(*current))
     {
         const MultiplayerCombatantRef skipped = *current;
+        const bool currentRemoved = pruneDefeatedMultiplayerCombatants();
         if (!hasLivingMultiplayerHostile())
         {
             multiplayerCombat->ending = true;
@@ -5770,7 +5898,19 @@ void updateMultiplayerCombat(uint32_t now)
                 skipped, MultiplayerCombatantRef{}, "Combat ends.");
             return;
         }
-        advanceMultiplayerTurn();
+        if (!hasLivingMultiplayerPlayer())
+        {
+            multiplayerCombat->ending = true;
+            emitCombatEvent(NetworkPacketType::COMBAT_END,
+                MultiplayerCombatEventType::COMBAT_ENDED,
+                skipped, MultiplayerCombatantRef{}, "Party defeated.");
+            return;
+        }
+        if (currentRemoved && multiplayerCombat->combatantCount > 0)
+            resetMultiplayerTurnState(multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex]);
+        else
+            advanceMultiplayerTurn();
         emitCombatEvent(NetworkPacketType::COMBAT_TURN,
             MultiplayerCombatEventType::TURN_ADVANCE,
             skipped, MultiplayerCombatantRef{}, "Turn skipped.");

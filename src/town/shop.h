@@ -8,7 +8,7 @@
 struct Character;
 struct Menu;
 
-constexpr uint8_t MAX_SHOP_ITEMS = 12;
+constexpr uint8_t MAX_SHOP_ITEMS = 13;
 
 struct Shop
 {

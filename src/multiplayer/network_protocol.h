@@ -465,6 +465,7 @@ struct MultiplayerCombatEventPayload
     uint16_t round = 1;
     uint8_t movementRemaining = 0;
     uint8_t actionFlags = 0;
+    uint16_t removedCombatants = 0;
     MultiplayerCombatantRef actor{};
     MultiplayerCombatantRef target{};
     uint8_t actorX = 0;

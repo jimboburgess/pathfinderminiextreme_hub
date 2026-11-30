@@ -52,6 +52,11 @@ void clearMapEffects()
     mapEffectClearCount++;
 }
 
+void clearCombatMapEffects()
+{
+    clearMapEffects();
+}
+
 void resetAwarenessTimer()
 {
 }

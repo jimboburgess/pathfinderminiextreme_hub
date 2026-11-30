@@ -8,11 +8,16 @@
 #include "graphics/display.h"
 #include "graphics/tiles.h"
 #include "graphics/elementalvisual.h"
+#include "graphics/torchflame.h"
+#include "characters/sheet.h"
+#include "input/inventorymenu.h"
+#include "input/menu.h"
 #include "traps.h"
 #include "fountain.h"
 #include "numbertilepuzzle.h"
 #include "brazierpuzzle.h"
 #include "bellpuzzle.h"
+#include "riddlepuzzle.h"
 #include "data/entityspawn.h"
 
 extern Adafruit_ST7789 tft;
@@ -84,6 +89,920 @@ constexpr uint16_t COLOR_FOUNTAIN_STONE_LIGHT = 0xC618;
 constexpr uint16_t COLOR_FOUNTAIN_WATER = 0x041F;
 constexpr uint16_t COLOR_FOUNTAIN_WATER_LIGHT = 0x5DDF;
 constexpr uint16_t COLOR_FOUNTAIN_SPENT = 0x2945;
+
+struct BertramPalette
+{
+  uint16_t stoneDark;
+  uint16_t stone;
+  uint16_t stoneLight;
+  uint16_t woodDark;
+  uint16_t wood;
+  uint16_t woodLight;
+  uint16_t clothDark;
+  uint16_t cloth;
+  uint16_t accent;
+};
+
+struct BertramStudyCoordinates
+{
+  int tangent = 0;
+  int farDepth = 0;
+  int bossDepth = 0;
+};
+
+EncounterTheme getBertramRoomTheme(const DungeonRoom& room)
+{
+  return room.encounterTheme != ENCOUNTER_NONE
+      ? room.encounterTheme : dungeon.encounterTheme;
+}
+
+BertramPalette getBertramPalette(const DungeonRoom& room)
+{
+  switch (getBertramRoomTheme(room))
+  {
+    case ENCOUNTER_SPIDER:
+      return {0x18E3, 0x3186, 0x630C, 0x28C2, 0x5144,
+              0x82A8, 0x20C6, 0x3148, 0x738E};
+    case ENCOUNTER_UNDEAD:
+      return {0x2104, 0x4A49, 0x8C71, 0x28A2, 0x5964,
+              0x9B08, 0x28A6, 0x4128, 0x738E};
+    case ENCOUNTER_ABERRATION:
+      return {0x18A4, 0x31A8, 0x6B70, 0x30C5, 0x6149,
+              0xA2CF, 0x18A6, 0x2128, 0x42AA};
+    case ENCOUNTER_GOBLIN:
+      return {0x2945, 0x5269, 0x8C71, 0x3102, 0x61C4,
+              0xA347, 0x40C2, 0x5944, 0x9B86};
+    default:
+      return {0x2945, 0x52AA, 0x94B2, 0x28C2, 0x61C5,
+              0xA348, 0x4008, 0x8010, 0xD5A5};
+  }
+}
+
+int bertramTangentSpan(Direction direction)
+{
+  return direction == DIR_NORTH || direction == DIR_SOUTH
+      ? ROOM_WIDTH : ROOM_HEIGHT;
+}
+
+bool getBertramStudyCoordinates(
+    Direction direction,
+    int tileX,
+    int tileY,
+    BertramStudyCoordinates& coordinates)
+{
+  switch (direction)
+  {
+    case DIR_NORTH:
+      coordinates.tangent = tileX;
+      coordinates.farDepth = ROOM_HEIGHT - 1 - tileY;
+      coordinates.bossDepth = tileY;
+      return true;
+    case DIR_SOUTH:
+      coordinates.tangent = tileX;
+      coordinates.farDepth = tileY;
+      coordinates.bossDepth = ROOM_HEIGHT - 1 - tileY;
+      return true;
+    case DIR_WEST:
+      coordinates.tangent = tileY;
+      coordinates.farDepth = ROOM_WIDTH - 1 - tileX;
+      coordinates.bossDepth = tileX;
+      return true;
+    case DIR_EAST:
+      coordinates.tangent = tileY;
+      coordinates.farDepth = tileX;
+      coordinates.bossDepth = ROOM_WIDTH - 1 - tileX;
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool getBertramStudyTile(
+    Direction direction,
+    int tangent,
+    int farDepth,
+    int& tileX,
+    int& tileY)
+{
+  switch (direction)
+  {
+    case DIR_NORTH:
+      tileX = tangent;
+      tileY = ROOM_HEIGHT - 1 - farDepth;
+      return true;
+    case DIR_SOUTH:
+      tileX = tangent;
+      tileY = farDepth;
+      return true;
+    case DIR_WEST:
+      tileX = ROOM_WIDTH - 1 - farDepth;
+      tileY = tangent;
+      return true;
+    case DIR_EAST:
+      tileX = farDepth;
+      tileY = tangent;
+      return true;
+    default:
+      return false;
+  }
+}
+
+int getBertramFireplaceCenter(
+    const DungeonRoom& room,
+    Direction direction)
+{
+  const int span = bertramTangentSpan(direction);
+  for (int center = span - 4; center >= span / 2 + 1; --center)
+  {
+    bool clear = true;
+    for (int tangent = center - 1; tangent <= center + 1; ++tangent)
+    {
+      int x = 0;
+      int y = 0;
+      if (!getBertramStudyTile(direction, tangent, 0, x, y) ||
+          room.map.tiles[y][x] != TILE_WALL)
+      {
+        clear = false;
+        break;
+      }
+    }
+    if (clear) return center;
+  }
+  return -1;
+}
+
+bool getBertramGateTorchTiles(
+    const DungeonRoom& room,
+    int& firstX,
+    int& firstY,
+    int& secondX,
+    int& secondY)
+{
+  if (!isRiddlemanPuzzleRoom(room)) return false;
+  const Direction direction = static_cast<Direction>(
+      room.npcSpawn.lockedExitDirection);
+  uint8_t primaryX = 0;
+  uint8_t primaryY = 0;
+  uint8_t secondaryX = 0;
+  uint8_t secondaryY = 0;
+  if (!getRiddlemanBossDoorTiles(
+          room, direction,
+          primaryX, primaryY, secondaryX, secondaryY))
+    return false;
+
+  if (direction == DIR_NORTH || direction == DIR_SOUTH)
+  {
+    firstX = (primaryX < secondaryX ? primaryX : secondaryX) - 1;
+    secondX = (primaryX > secondaryX ? primaryX : secondaryX) + 1;
+    firstY = secondY = primaryY;
+  }
+  else
+  {
+    firstY = (primaryY < secondaryY ? primaryY : secondaryY) - 1;
+    secondY = (primaryY > secondaryY ? primaryY : secondaryY) + 1;
+    firstX = secondX = primaryX;
+  }
+  return firstX >= 0 && firstX < ROOM_WIDTH &&
+      secondX >= 0 && secondX < ROOM_WIDTH &&
+      firstY >= 0 && firstY < ROOM_HEIGHT &&
+      secondY >= 0 && secondY < ROOM_HEIGHT;
+}
+
+bool isBertramGateTorchTile(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY)
+{
+  int firstX = 0;
+  int firstY = 0;
+  int secondX = 0;
+  int secondY = 0;
+  if (!getBertramGateTorchTiles(
+          room, firstX, firstY, secondX, secondY))
+    return false;
+  if (!((tileX == firstX && tileY == firstY) ||
+        (tileX == secondX && tileY == secondY)))
+    return false;
+  return room.map.tiles[tileY][tileX] == TILE_WALL;
+}
+
+int tileDistance(int firstX, int firstY, int secondX, int secondY)
+{
+  return abs(firstX - secondX) + abs(firstY - secondY);
+}
+
+bool isBertramRugCoordinate(int tangent, int farDepth)
+{
+  return farDepth >= 4 && farDepth <= 6 &&
+      tangent >= 3 && tangent <= 8;
+}
+
+void drawBertramStoneSurface(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY,
+    const BertramPalette& palette,
+    EncounterTheme theme,
+    const BertramStudyCoordinates& coordinates)
+{
+  const TileType tile = room.map.tiles[tileY][tileX];
+  if (tile != TILE_FLOOR && tile != TILE_WALL) return;
+
+  const int x = tileX * TILE_SIZE;
+  const int y = tileY * TILE_SIZE;
+  const uint8_t seed = static_cast<uint8_t>(
+      tileX * 17 + tileY * 29 + static_cast<uint8_t>(theme) * 11);
+  if (tile == TILE_WALL)
+  {
+    tft.fillRect(x, y, 16, 16, palette.stoneDark);
+    tft.drawFastHLine(x, y + 7 + (seed & 1), 16, 0x18E3);
+    tft.drawFastHLine(x, y + 8 + (seed & 1), 16, palette.stone);
+    const int upperJoint = 4 + (seed % 6);
+    const int lowerJoint = 9 + ((seed / 3) % 5);
+    tft.drawFastVLine(x + upperJoint, y, 7 + (seed & 1), palette.stone);
+    tft.drawFastVLine(
+        x + lowerJoint, y + 9 + (seed & 1),
+        7 - (seed & 1), palette.stone);
+    tft.drawFastHLine(x + 1, y + 1, 6, palette.stoneLight);
+    tft.drawPixel(x + 13, y + 4 + (seed % 3), palette.stoneLight);
+  }
+  else
+  {
+    const bool bossSide = coordinates.bossDepth <= 5;
+    tft.fillRect(x, y, 16, 16, bossSide
+        ? palette.stoneDark : palette.stone);
+    tft.drawFastHLine(x, y, 16, 0x2104);
+    tft.drawFastVLine(x, y, 16, 0x2104);
+    tft.drawFastHLine(x + 1, y + 8 + (seed & 1), 15, palette.stoneDark);
+    tft.drawFastVLine(
+        x + 5 + (seed % 7), y + 1, 7 + (seed & 1),
+        palette.stoneDark);
+    tft.drawPixel(x + 2 + (seed % 10), y + 3, palette.stoneLight);
+    tft.drawPixel(x + 11, y + 11 + (seed & 1), palette.stoneLight);
+    if (seed % 5 == 0)
+    {
+      tft.drawLine(x + 10, y + 8, x + 8, y + 11, 0x2104);
+      tft.drawPixel(x + 7, y + 12, 0x2104);
+    }
+
+    if (tileY == 0 || room.map.tiles[tileY - 1][tileX] == TILE_WALL)
+      tft.drawFastHLine(x, y, 16, 0x1082);
+    if (tileY == ROOM_HEIGHT - 1 ||
+        room.map.tiles[tileY + 1][tileX] == TILE_WALL)
+      tft.drawFastHLine(x, y + 15, 16, 0x1082);
+    if (tileX == 0 || room.map.tiles[tileY][tileX - 1] == TILE_WALL)
+      tft.drawFastVLine(x, y, 16, 0x1082);
+    if (tileX == ROOM_WIDTH - 1 ||
+        room.map.tiles[tileY][tileX + 1] == TILE_WALL)
+      tft.drawFastVLine(x + 15, y, 16, 0x1082);
+  }
+
+  if (theme == ENCOUNTER_SPIDER)
+  {
+    tft.drawPixel(x + 12, y + 3 + (seed % 5), 0x38AA);
+    tft.drawPixel(x + 3 + (seed % 4), y + 13, 0x2125);
+  }
+  else if (theme == ENCOUNTER_UNDEAD)
+  {
+    tft.drawPixel(x + 5 + (seed % 6), y + 5, 0x738E);
+  }
+  else if (theme == ENCOUNTER_ABERRATION)
+  {
+    tft.drawPixel(x + 3, y + 11 - (seed % 5), 0x2452);
+    if ((seed & 3) == 0)
+      tft.drawLine(x + 12, y + 2, x + 14, y + 5, 0x3DDF);
+  }
+  else if (theme == ENCOUNTER_GOBLIN)
+  {
+    tft.drawPixel(x + 12, y + 4 + (seed % 6), 0x7940);
+  }
+}
+
+void drawBertramRug(
+    Direction direction,
+    int tileX,
+    int tileY,
+    int x,
+    int y,
+    const BertramPalette& palette,
+    const BertramStudyCoordinates& coordinates)
+{
+  tft.fillRect(x, y, 16, 16, palette.cloth);
+
+  static constexpr int8_t DX[4] = {-1, 1, 0, 0};
+  static constexpr int8_t DY[4] = {0, 0, -1, 1};
+  for (uint8_t side = 0; side < 4; ++side)
+  {
+    BertramStudyCoordinates adjacent;
+    const bool hasAdjacent = getBertramStudyCoordinates(
+        direction, tileX + DX[side], tileY + DY[side], adjacent) &&
+        isBertramRugCoordinate(adjacent.tangent, adjacent.farDepth);
+    if (hasAdjacent) continue;
+    if (side == 0) tft.drawFastVLine(x, y, 16, palette.woodDark);
+    else if (side == 1) tft.drawFastVLine(x + 15, y, 16, palette.woodDark);
+    else if (side == 2) tft.drawFastHLine(x, y, 16, palette.woodDark);
+    else tft.drawFastHLine(x, y + 15, 16, palette.woodDark);
+  }
+
+  const int motif = coordinates.tangent + coordinates.farDepth * 2;
+  if (motif % 3 == 0)
+  {
+    tft.drawLine(x + 5, y + 5, x + 10, y + 10, palette.accent);
+    tft.drawLine(x + 10, y + 5, x + 5, y + 10, palette.accent);
+    tft.drawPixel(x + 7, y + 7, palette.stoneLight);
+    tft.drawPixel(x + 8, y + 8, palette.stoneLight);
+  }
+  else if (motif % 3 == 1)
+  {
+    tft.drawFastHLine(x + 5, y + 7, 6, palette.accent);
+    tft.drawPixel(x + 7, y + 9, palette.clothDark);
+  }
+  else
+  {
+    tft.drawPixel(x + 4, y + 5, palette.clothDark);
+    tft.drawPixel(x + 11, y + 10, palette.accent);
+  }
+}
+
+void drawBertramLight(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY,
+    Direction direction,
+    int fireplaceCenter)
+{
+  int distance = ROOM_WIDTH + ROOM_HEIGHT;
+  int radius = 0;
+  int sourcePhase = 0;
+  if (fireplaceCenter >= 0)
+  {
+    int fireplaceX = 0;
+    int fireplaceY = 0;
+    getBertramStudyTile(
+        direction, fireplaceCenter, 1, fireplaceX, fireplaceY);
+    const int fireplaceDistance = tileDistance(
+        tileX, tileY, fireplaceX, fireplaceY);
+    if (fireplaceDistance <= 3)
+    {
+      distance = fireplaceDistance;
+      radius = 3;
+      sourcePhase = 2;
+    }
+  }
+
+  int candleX = 0;
+  int candleY = 0;
+  getBertramStudyTile(direction, 4, 2, candleX, candleY);
+  const int candleDistance = tileDistance(tileX, tileY, candleX, candleY);
+  if (candleDistance <= 1 && candleDistance < distance)
+  {
+    distance = candleDistance;
+    radius = 1;
+    sourcePhase = 1;
+  }
+
+  int firstX = 0;
+  int firstY = 0;
+  int secondX = 0;
+  int secondY = 0;
+  if (getBertramGateTorchTiles(
+          room, firstX, firstY, secondX, secondY))
+  {
+    const int firstDistance = tileDistance(tileX, tileY, firstX, firstY);
+    const int secondDistance = tileDistance(tileX, tileY, secondX, secondY);
+    if (firstDistance <= 1 && firstDistance < distance)
+    {
+      distance = firstDistance;
+      radius = 1;
+      sourcePhase = 0;
+    }
+    if (secondDistance <= 1 && secondDistance < distance)
+    {
+      distance = secondDistance;
+      radius = 1;
+      sourcePhase = 3;
+    }
+  }
+  if (distance > radius) return;
+
+  static constexpr uint16_t LIGHT_COLORS[4][4] = {
+      {0xFD20, 0xB347, 0x7A85, 0x59E4},
+      {0xFC80, 0xAB06, 0x7265, 0x51C4},
+      {0xFBE0, 0xA306, 0x6A45, 0x49A4},
+      {0xFD80, 0xBB67, 0x7AA5, 0x5A04}};
+  const uint8_t frame = distance == 3
+      ? 0 : getCurrentTorchAnimationFrame(sourcePhase);
+  const uint16_t color = LIGHT_COLORS[frame][distance];
+  const int x = tileX * TILE_SIZE;
+  const int y = tileY * TILE_SIZE;
+  const uint8_t seed = static_cast<uint8_t>(tileX * 5 + tileY * 3 + frame);
+  tft.drawPixel(x + 2 + seed % 5, y + 3, color);
+  tft.drawPixel(x + 11, y + 5 + seed % 6, color);
+  tft.drawPixel(x + 4 + seed % 7, y + 13, color);
+  if (distance <= 2)
+  {
+    tft.drawFastHLine(x + 5, y + 8, distance == 0 ? 6 : 4, color);
+    tft.drawPixel(x + 13, y + 13 - (seed % 4), color);
+  }
+  if (distance == 0)
+  {
+    tft.drawPixel(x + 8, y + 2, 0xFEA0);
+    tft.drawPixel(x + 3, y + 10, 0xFBE0);
+  }
+}
+
+void drawBertramRunner(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    EncounterTheme theme,
+    int tangent,
+    int bossDepth,
+    int firstLane,
+    int secondLane,
+    Direction direction)
+{
+  tft.fillRect(x, y, 16, 16, 0x18E3);
+  tft.drawFastHLine(x, y + ((bossDepth & 1) ? 5 : 10), 16, palette.stone);
+  tft.drawFastVLine(x + 7 + ((tangent + bossDepth) & 1), y, 16, palette.stoneDark);
+  tft.drawPixel(x + 3, y + 3 + ((tangent * 3 + bossDepth) % 8), palette.stoneLight);
+  tft.drawPixel(x + 12, y + 11, palette.stone);
+
+  const bool first = tangent == firstLane;
+  const bool second = tangent == secondLane;
+  if (direction == DIR_NORTH || direction == DIR_SOUTH)
+  {
+    if (first) tft.drawFastVLine(x + 1, y, 16, palette.stoneLight);
+    else if (second) tft.drawFastVLine(x + 14, y, 16, palette.stoneLight);
+  }
+  else
+  {
+    if (first) tft.drawFastHLine(x, y + 1, 16, palette.stoneLight);
+    else if (second) tft.drawFastHLine(x, y + 14, 16, palette.stoneLight);
+  }
+
+  if (theme == ENCOUNTER_SPIDER)
+  {
+    if ((bossDepth & 1) == 0)
+    {
+      tft.drawLine(x + 4, y + 4, x + 11, y + 11, 0x630C);
+      tft.drawLine(x + 11, y + 4, x + 4, y + 11, 0x38AA);
+    }
+  }
+  else if (theme == ENCOUNTER_UNDEAD && bossDepth == 3)
+  {
+    tft.drawPixel(x + 6, y + 6, 0xBDF7);
+    tft.drawPixel(x + 9, y + 6, 0xBDF7);
+    tft.drawFastHLine(x + 6, y + 9, 4, 0x8C71);
+    tft.drawPixel(x + 7, y + 11, 0x8C71);
+    tft.drawPixel(x + 9, y + 11, 0x8C71);
+  }
+  else if (theme == ENCOUNTER_ABERRATION && bossDepth == 2)
+  {
+    tft.drawLine(x + 4, y + 11, x + 8, y + 4, palette.accent);
+    tft.drawLine(x + 8, y + 4, x + 12, y + 11, 0x2452);
+    tft.drawPixel(x + 8, y + 8, 0x5DDF);
+  }
+  else if (theme == ENCOUNTER_GOBLIN && (bossDepth & 1) == 0)
+  {
+    tft.drawFastHLine(x + 4, y + 7, 8, 0x7920);
+    tft.drawPixel(x + 5, y + 6, 0xC5A0);
+    tft.drawPixel(x + 10, y + 8, 0xC5A0);
+  }
+}
+
+void drawBertramBookshelf(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    EncounterTheme theme,
+    int tangent)
+{
+  tft.fillRect(x, y + 1, 16, 15, 0x18E3);
+  tft.fillRect(x + 1, y + 1, 14, 15, palette.woodDark);
+  tft.fillRect(x + 3, y + 2, 10, 12, 0x1082);
+  tft.drawFastVLine(x + 1, y + 2, 13, palette.woodLight);
+  tft.drawFastVLine(x + 14, y + 2, 13, palette.wood);
+  tft.drawFastHLine(x + 2, y + 7, 12, palette.woodLight);
+  tft.drawFastHLine(x + 2, y + 13, 12, palette.woodLight);
+  tft.drawPixel(x + 5 + (tangent % 5), y + 1, palette.woodLight);
+  static constexpr uint16_t BOOKS[6] = {
+      0x7804, 0x3014, 0x02E8, 0xA3C0, 0x8010, 0x4A6A};
+  for (uint8_t shelf = 0; shelf < 2; ++shelf)
+    for (uint8_t book = 0; book < 5; ++book)
+    {
+      const uint16_t color = BOOKS[(tangent + shelf * 2 + book) % 6];
+      const int bookX = x + 3 + book * 2;
+      const int height = 3 + ((book + tangent + shelf) % 3);
+      const int shelfBottom = y + 7 + shelf * 6;
+      const int bookY = shelfBottom - height;
+      tft.fillRect(bookX, bookY, (book & 1) ? 2 : 1, height, color);
+      tft.drawPixel(bookX, bookY, palette.stoneLight);
+    }
+  if (tangent == 4)
+  {
+    tft.fillRect(x + 4, y + 10, 6, 2, 0xD69A);
+    tft.drawPixel(x + 3, y + 10, 0xA347);
+    tft.drawPixel(x + 10, y + 10, 0xA347);
+  }
+  if (tangent == 6)
+  {
+    tft.fillRect(x + 5, y + 4, 6, 2, 0x8010);
+    tft.drawFastHLine(x + 6, y + 3, 5, 0xC618);
+  }
+  if (theme == ENCOUNTER_SPIDER)
+  {
+    tft.drawLine(x + 1, y + 1, x + 8, y + 7, 0xBDF7);
+    tft.drawLine(x + 1, y + 6, x + 8, y + 7, 0x8C71);
+  }
+  else if (theme == ENCOUNTER_UNDEAD && (tangent & 1) == 0)
+  {
+    tft.drawPixel(x + 11, y + 10, 0xD69A);
+    tft.drawPixel(x + 12, y + 10, 0xD69A);
+    tft.drawFastHLine(x + 11, y + 12, 2, 0xD69A);
+  }
+}
+
+void drawBertramFireplace(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    int tangent,
+    int center)
+{
+  const int offset = tangent - center;
+  tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, palette.stoneDark);
+  tft.drawFastHLine(x, y + 2, 16, palette.stoneLight);
+  tft.drawFastHLine(x, y + 4, 16, palette.stone);
+  tft.drawFastHLine(x, y + 5, 16, palette.stoneLight);
+  tft.drawFastVLine(x + 5 + ((tangent + center) & 1) * 5,
+                    y + 6, 10, palette.stone);
+  tft.drawPixel(x + 2 + ((tangent * 5) % 11), y + 9, palette.stoneLight);
+  if (offset != 0)
+  {
+    const int inner = offset < 0 ? 12 : 1;
+    tft.fillRect(x + inner, y + 6, 3, 10, palette.stone);
+    tft.drawFastVLine(x + inner, y + 6, 10, palette.stoneLight);
+    return;
+  }
+
+  tft.fillRoundRect(x + 2, y + 5, 12, 11, 4, 0x0841);
+  tft.drawRoundRect(x + 1, y + 4, 14, 13, 4, palette.stoneLight);
+  tft.drawFastVLine(x + 7, y + 5, 4, 0x7BEF);
+  tft.drawFastVLine(x + 8, y + 5, 4, 0x39E7);
+  tft.fillCircle(x + 8, y + 10, 3, 0x1082);
+  tft.drawFastHLine(x + 5, y + 9, 7, 0x7BEF);
+  tft.drawPixel(x + 5, y + 11, palette.stoneLight);
+  tft.drawPixel(x + 11, y + 11, palette.stoneLight);
+  drawTorchFlame(
+      x + 4, y + 8,
+      getCurrentTorchAnimationFrame(2));
+}
+
+void drawBertramHearth(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    int tangent,
+    int center)
+{
+  tft.fillRect(x, y, 16, 7, palette.stoneDark);
+  tft.drawFastHLine(x, y, 16, palette.stoneLight);
+  tft.drawFastHLine(x + 1, y + 5, 14, palette.stone);
+  if (tangent == center)
+  {
+    tft.fillRoundRect(x + 4, y + 4, 8, 5, 2, 0x1082);
+    tft.drawFastHLine(x + 5, y + 4, 6, 0x7BEF);
+    tft.drawLine(x + 3, y + 12, x + 11, y + 9, 0x6980);
+    tft.drawLine(x + 5, y + 14, x + 13, y + 11, palette.woodLight);
+    tft.drawPixel(x + 8, y + 11, 0xFC80);
+  }
+  else
+  {
+    tft.drawLine(x + 2, y + 11, x + 12, y + 7, 0x6980);
+    tft.drawLine(x + 4, y + 14, x + 14, y + 10, palette.woodLight);
+    tft.drawFastVLine(x + (tangent < center ? 3 : 12), y + 8, 6, palette.woodDark);
+    tft.drawPixel(x + 6, y + 10, 0xFC80);
+  }
+}
+
+void drawBertramDesk(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    int tangent)
+{
+  const bool leftHalf = tangent == 3;
+  tft.fillRect(x, y + 4, 16, 9, palette.woodDark);
+  tft.fillRect(x, y + 2, 16, 8, palette.wood);
+  tft.drawFastHLine(x, y + 2, 16, palette.woodLight);
+  tft.drawFastHLine(x + 2, y + 9, 12, palette.woodDark);
+  tft.drawFastVLine(x + (leftHalf ? 2 : 13), y + 10, 6, palette.woodDark);
+  tft.drawPixel(x + 5 + ((tangent * 3) % 6), y + 7, palette.woodLight);
+  if (tangent == 3)
+  {
+    tft.fillTriangle(x + 7, y + 3, x + 15, y + 3,
+                     x + 15, y + 8, 0xE73C);
+    tft.drawLine(x + 9, y + 4, x + 14, y + 5, 0x7BEF);
+    tft.drawLine(x + 10, y + 6, x + 14, y + 7, 0x7BEF);
+    tft.fillRect(x + 2, y + 4, 4, 3, 0xD69A);
+    tft.drawPixel(x + 3, y + 5, 0x7BEF);
+  }
+  else
+  {
+    tft.fillTriangle(x, y + 3, x + 8, y + 3,
+                     x, y + 8, 0xEF7D);
+    tft.drawFastVLine(x, y + 3, 5, palette.woodDark);
+    tft.fillCircle(x + 10, y + 6, 2, 0x1810);
+    tft.drawPixel(x + 11, y + 5, 0x5DDF);
+    tft.fillRect(x + 12, y + 6, 2, 3, 0x0450);
+    tft.drawPixel(x + 13, y + 5, 0x5DDF);
+    tft.drawFastVLine(x + 15, y + 4, 5, 0xD69A);
+    const uint8_t frame = getCurrentTorchAnimationFrame(1);
+    tft.drawPixel(x + 15 + (frame == 1 ? -1 : 0), y + 3, 0xFD20);
+    tft.drawPixel(x + 15, y + 2 + (frame == 3 ? 1 : 0), 0xFFE0);
+  }
+}
+
+void drawBertramBossDoor(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY,
+    const BertramPalette& palette,
+    EncounterTheme theme)
+{
+  const Direction direction = static_cast<Direction>(
+      room.npcSpawn.lockedExitDirection);
+  BertramStudyCoordinates coordinates;
+  getBertramStudyCoordinates(direction, tileX, tileY, coordinates);
+  uint8_t primaryX = 0;
+  uint8_t primaryY = 0;
+  uint8_t secondaryX = 0;
+  uint8_t secondaryY = 0;
+  getRiddlemanBossDoorTiles(
+      room, direction,
+      primaryX, primaryY, secondaryX, secondaryY);
+  BertramStudyCoordinates primaryCoordinates;
+  BertramStudyCoordinates secondaryCoordinates;
+  getBertramStudyCoordinates(
+      direction, primaryX, primaryY, primaryCoordinates);
+  getBertramStudyCoordinates(
+      direction, secondaryX, secondaryY, secondaryCoordinates);
+  const int firstTangent = primaryCoordinates.tangent <
+      secondaryCoordinates.tangent
+      ? primaryCoordinates.tangent : secondaryCoordinates.tangent;
+  const bool firstLeaf = coordinates.tangent == firstTangent;
+  const bool horizontalLeaves =
+      direction == DIR_NORTH || direction == DIR_SOUTH;
+  const bool locked = isRiddlemanExitLocked(room, direction);
+  const int x = tileX * TILE_SIZE;
+  const int y = tileY * TILE_SIZE;
+  tft.fillRect(x, y, 16, 16, palette.stoneDark);
+  if (horizontalLeaves)
+  {
+    const int outerInset = firstLeaf ? 3 : 0;
+    tft.fillRect(x + outerInset, y + 3, 13, 13, palette.woodDark);
+    tft.fillRect(x + outerInset + 1, y + 4, 12, 12, palette.wood);
+    tft.drawFastHLine(x, y + 1, 16, palette.stoneLight);
+    tft.drawFastHLine(x, y + 2, 16, palette.stone);
+    tft.drawFastVLine(
+        x + (firstLeaf ? 2 : 13), y + 2, 14, palette.stoneLight);
+    for (int plank = 0; plank < 3; ++plank)
+      tft.drawFastVLine(
+          x + outerInset + 3 + plank * 4, y + 4, 12,
+          plank == 1 ? palette.woodLight : palette.woodDark);
+    tft.drawFastHLine(x + outerInset + 1, y + 7, 12, 0x4208);
+    tft.drawFastHLine(x + outerInset + 1, y + 13, 12, 0x4208);
+    tft.drawPixel(x + (firstLeaf ? 5 : 11), y + 7, 0xBDF7);
+    tft.drawPixel(x + (firstLeaf ? 5 : 11), y + 13, 0xBDF7);
+    tft.drawFastVLine(x + (firstLeaf ? 15 : 0), y + 3, 13, 0x0000);
+    const int handleX = x + (firstLeaf ? 13 : 2);
+    tft.fillCircle(handleX, y + 10, 1, palette.accent);
+    tft.drawPixel(handleX, y + 11, 0x18E3);
+    if (locked)
+    {
+      tft.fillRect(x + outerInset + 1, y + 9, 12, 3, 0x4208);
+      tft.drawFastHLine(x + outerInset + 2, y + 9, 10, 0x8C71);
+      tft.drawPixel(x + (firstLeaf ? 14 : 1), y + 10, 0xC5A0);
+    }
+    else
+    {
+      tft.fillTriangle(
+          x + (firstLeaf ? 15 : 0), y + 4,
+          x + (firstLeaf ? 12 : 3), y + 15,
+          x + (firstLeaf ? 15 : 0), y + 15, 0x0000);
+      tft.drawFastVLine(
+          x + (firstLeaf ? 14 : 1), y + 5, 9, palette.woodLight);
+    }
+  }
+  else
+  {
+    const int outerInset = firstLeaf ? 3 : 0;
+    tft.fillRect(x + 3, y + outerInset, 13, 13, palette.woodDark);
+    tft.fillRect(x + 4, y + outerInset + 1, 12, 12, palette.wood);
+    tft.drawFastVLine(x + 1, y, 16, palette.stoneLight);
+    tft.drawFastVLine(x + 2, y, 16, palette.stone);
+    tft.drawFastHLine(
+        x + 2, y + (firstLeaf ? 2 : 13), 14, palette.stoneLight);
+    for (int plank = 0; plank < 3; ++plank)
+      tft.drawFastHLine(
+          x + 4, y + outerInset + 3 + plank * 4, 12,
+          plank == 1 ? palette.woodLight : palette.woodDark);
+    tft.drawFastVLine(x + 7, y + outerInset + 1, 12, 0x4208);
+    tft.drawFastVLine(x + 13, y + outerInset + 1, 12, 0x4208);
+    tft.drawPixel(x + 7, y + (firstLeaf ? 5 : 11), 0xBDF7);
+    tft.drawPixel(x + 13, y + (firstLeaf ? 5 : 11), 0xBDF7);
+    tft.drawFastHLine(x + 3, y + (firstLeaf ? 15 : 0), 13, 0x0000);
+    const int handleY = y + (firstLeaf ? 13 : 2);
+    tft.fillCircle(x + 10, handleY, 1, palette.accent);
+    tft.drawPixel(x + 11, handleY, 0x18E3);
+    if (locked)
+    {
+      tft.fillRect(x + 9, y + outerInset + 1, 3, 12, 0x4208);
+      tft.drawFastVLine(x + 9, y + outerInset + 2, 10, 0x8C71);
+      tft.drawPixel(x + 10, y + (firstLeaf ? 14 : 1), 0xC5A0);
+    }
+    else
+    {
+      tft.fillTriangle(
+          x + 4, y + (firstLeaf ? 15 : 0),
+          x + 15, y + (firstLeaf ? 12 : 3),
+          x + 15, y + (firstLeaf ? 15 : 0), 0x0000);
+      tft.drawFastHLine(
+          x + 5, y + (firstLeaf ? 14 : 1), 9, palette.woodLight);
+    }
+  }
+
+  if (theme == ENCOUNTER_SPIDER)
+  {
+    tft.drawLine(x + 4, y + 4, x + 14, y + 14, 0x8C71);
+    tft.drawLine(x + 14, y + 4, x + 9, y + 9, 0xBDF7);
+    tft.drawLine(x + 14, y + 9, x + 9, y + 9, 0x8C71);
+  }
+  else if (theme == ENCOUNTER_UNDEAD)
+  {
+    tft.drawPixel(x + 9, y + 5, 0xD69A);
+    tft.drawFastHLine(x + 8, y + 7, 3, 0xD69A);
+    tft.drawPixel(x + 8, y + 6, 0xD69A);
+    tft.drawPixel(x + 10, y + 6, 0xD69A);
+    tft.drawPixel(x + 9, y + 8, 0x7BEF);
+  }
+  else if (theme == ENCOUNTER_ABERRATION)
+  {
+    tft.drawCircle(x + 9, y + 7, 3, palette.accent);
+    tft.drawPixel(x + 9, y + 7, 0x0010);
+  }
+  else if (theme == ENCOUNTER_GOBLIN)
+  {
+    tft.drawLine(x + 6, y + 5, x + 12, y + 11, 0x7920);
+    tft.drawLine(x + 12, y + 5, x + 6, y + 11, 0xC5A0);
+  }
+}
+
+void drawBertramClutter(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    EncounterTheme theme,
+    int tangent,
+    int span)
+{
+  if (tangent == 2)
+  {
+    tft.fillRect(x + 3, y + 10, 10, 3, 0x7804);
+    tft.fillRect(x + 5, y + 7, 8, 3, 0x3014);
+    tft.fillRect(x + 4, y + 4, 7, 3, 0xA3C0);
+    tft.drawFastHLine(x + 4, y + 4, 7, 0xD69A);
+  }
+  else if (tangent == span - 3)
+  {
+    tft.fillRoundRect(x + 4, y + 3, 9, 12, 3, palette.woodDark);
+    tft.drawFastHLine(x + 4, y + 7, 9, palette.woodLight);
+    tft.drawFastHLine(x + 4, y + 12, 9, palette.woodLight);
+    tft.drawPixel(x + 2, y + 12, theme == ENCOUNTER_ABERRATION
+        ? 0x5DDF : 0x07E0);
+    tft.drawPixel(x + 1, y + 13, 0xC618);
+  }
+}
+
+void drawBertramRoomThemeDetail(
+    int x,
+    int y,
+    EncounterTheme theme,
+    const BertramPalette& palette,
+    int tangent,
+    int farDepth)
+{
+  if (theme == ENCOUNTER_SPIDER && farDepth <= 1 && (tangent & 1) == 0)
+  {
+    tft.drawLine(x, y, x + 7, y + 7, 0x8C71);
+    tft.drawLine(x, y + 7, x + 7, y + 7, 0xBDF7);
+  }
+  else if (theme == ENCOUNTER_UNDEAD && farDepth == 1 && tangent == 7)
+  {
+    tft.fillRect(x + 5, y + 3, 6, 10, palette.clothDark);
+    tft.drawFastVLine(x + 7, y + 4, 8, palette.cloth);
+    tft.drawFastHLine(x + 4, y + 2, 8, palette.stoneLight);
+  }
+  else if (theme == ENCOUNTER_ABERRATION && farDepth == 1 && tangent == 7)
+  {
+    tft.drawCircle(x + 8, y + 8, 5, palette.accent);
+    tft.drawCircle(x + 8, y + 8, 2, palette.cloth);
+  }
+}
+
+void drawBertramStudyTile(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY)
+{
+  if (!isRiddlemanPuzzleRoom(room)) return;
+  const Direction direction = static_cast<Direction>(
+      room.npcSpawn.lockedExitDirection);
+  BertramStudyCoordinates coordinates;
+  if (!getBertramStudyCoordinates(
+          direction, tileX, tileY, coordinates))
+    return;
+  const BertramPalette palette = getBertramPalette(room);
+  const EncounterTheme theme = getBertramRoomTheme(room);
+  const int fireplaceCenter = getBertramFireplaceCenter(room, direction);
+  const int x = tileX * TILE_SIZE;
+  const int y = tileY * TILE_SIZE;
+  const TileType tile = room.map.tiles[tileY][tileX];
+
+  drawBertramStoneSurface(
+      room, tileX, tileY, palette, theme, coordinates);
+  drawBertramLight(
+      room, tileX, tileY, direction, fireplaceCenter);
+
+  uint8_t primaryX = 0;
+  uint8_t primaryY = 0;
+  uint8_t secondaryX = 0;
+  uint8_t secondaryY = 0;
+  getRiddlemanBossDoorTiles(
+      room, direction,
+      primaryX, primaryY, secondaryX, secondaryY);
+  BertramStudyCoordinates primaryCoordinates;
+  BertramStudyCoordinates secondaryCoordinates;
+  getBertramStudyCoordinates(
+      direction, primaryX, primaryY, primaryCoordinates);
+  getBertramStudyCoordinates(
+      direction, secondaryX, secondaryY, secondaryCoordinates);
+  const int firstLane = primaryCoordinates.tangent <
+      secondaryCoordinates.tangent
+      ? primaryCoordinates.tangent : secondaryCoordinates.tangent;
+  const int secondLane = primaryCoordinates.tangent >
+      secondaryCoordinates.tangent
+      ? primaryCoordinates.tangent : secondaryCoordinates.tangent;
+  const bool inHall = coordinates.bossDepth >= 1 &&
+      coordinates.bossDepth <= 5 &&
+      (coordinates.tangent == primaryCoordinates.tangent ||
+       coordinates.tangent == secondaryCoordinates.tangent);
+  if (tile == TILE_FLOOR && inHall)
+    drawBertramRunner(
+        x, y, palette, theme,
+        coordinates.tangent, coordinates.bossDepth,
+        firstLane, secondLane, direction);
+
+  if (tile == TILE_FLOOR &&
+      isBertramRugCoordinate(coordinates.tangent, coordinates.farDepth))
+    drawBertramRug(
+        direction, tileX, tileY, x, y,
+        palette, coordinates);
+
+  if (tile == TILE_WALL && coordinates.farDepth == 0 &&
+      coordinates.tangent >= 2 && coordinates.tangent <= 6)
+    drawBertramBookshelf(
+        x, y, palette, theme, coordinates.tangent);
+
+  if (tile == TILE_WALL && fireplaceCenter >= 0 &&
+      coordinates.farDepth == 0 &&
+      abs(coordinates.tangent - fireplaceCenter) <= 1)
+    drawBertramFireplace(
+        x, y, palette, coordinates.tangent, fireplaceCenter);
+
+  if (tile == TILE_FLOOR && fireplaceCenter >= 0 &&
+      coordinates.farDepth == 1 &&
+      abs(coordinates.tangent - fireplaceCenter) <= 1)
+    drawBertramHearth(
+        x, y, palette, coordinates.tangent, fireplaceCenter);
+
+  if (tile == TILE_FLOOR && coordinates.farDepth == 2 &&
+      (coordinates.tangent == 3 || coordinates.tangent == 4))
+    drawBertramDesk(x, y, palette, coordinates.tangent);
+
+  if (tile == TILE_FLOOR && coordinates.farDepth == 3)
+    drawBertramClutter(
+        x, y, palette, theme,
+        coordinates.tangent, bertramTangentSpan(direction));
+
+  if (isRiddlemanBossDoorTile(room, tileX, tileY))
+    drawBertramBossDoor(room, tileX, tileY, palette, theme);
+
+  drawBertramRoomThemeDetail(
+      x, y, theme, palette,
+      coordinates.tangent, coordinates.farDepth);
+}
 
 // Draw one rectangle from the shared 32x48 fountain canvas, clipped to the
 // tile currently being repainted. Every tile therefore sees the same object
@@ -340,6 +1259,128 @@ void drawRoom(const DungeonRoom &room) {
   }
 }
 
+bool isDungeonTorchTile(const DungeonRoom& room, int tileX, int tileY)
+{
+  if (isRiddlemanPuzzleRoom(room))
+    return isBertramGateTorchTile(room, tileX, tileY);
+
+  if (tileX <= 0 || tileX >= ROOM_WIDTH - 1 ||
+      tileY < 0 || tileY >= ROOM_HEIGHT - 1 ||
+      room.map.tiles[tileY][tileX] != TILE_WALL)
+  {
+    return false;
+  }
+
+  const TileType below = room.map.tiles[tileY + 1][tileX];
+  if (below == TILE_VOID || below == TILE_WALL) return false;
+
+  return (tileX + tileY * 3) % 6 == 1;
+}
+
+bool isBertramStudyAnimatedTile(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY)
+{
+  if (!isRiddlemanPuzzleRoom(room) || tileX < 0 || tileX >= ROOM_WIDTH ||
+      tileY < 0 || tileY >= ROOM_HEIGHT)
+    return false;
+
+  const Direction direction = static_cast<Direction>(
+      room.npcSpawn.lockedExitDirection);
+  const int fireplaceCenter = getBertramFireplaceCenter(room, direction);
+  if (fireplaceCenter >= 0)
+  {
+    int fireplaceX = 0;
+    int fireplaceY = 0;
+    getBertramStudyTile(
+        direction, fireplaceCenter, 1, fireplaceX, fireplaceY);
+    if (tileDistance(tileX, tileY, fireplaceX, fireplaceY) <= 2)
+      return true;
+  }
+
+  int candleX = 0;
+  int candleY = 0;
+  getBertramStudyTile(direction, 4, 2, candleX, candleY);
+  if (tileDistance(tileX, tileY, candleX, candleY) <= 1)
+    return true;
+
+  int firstX = 0;
+  int firstY = 0;
+  int secondX = 0;
+  int secondY = 0;
+  if (!getBertramGateTorchTiles(
+          room, firstX, firstY, secondX, secondY))
+    return false;
+  return tileDistance(tileX, tileY, firstX, firstY) <= 1 ||
+      tileDistance(tileX, tileY, secondX, secondY) <= 1;
+}
+
+void requestDungeonTorchAnimationRedraw()
+{
+  if (gameState != GAME_DUNGEON || menuState.isOpen ||
+      isCharacterSheetVisible() || isInventoryMenuOpen() ||
+      dungeon.currentRoom >= dungeon.roomCount)
+  {
+    return;
+  }
+
+  const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
+  for (int tileY = 0; tileY < ROOM_HEIGHT; ++tileY)
+    for (int tileX = 0; tileX < ROOM_WIDTH; ++tileX)
+      if (isDungeonTorchTile(room, tileX, tileY) ||
+          isBertramStudyAnimatedTile(room, tileX, tileY))
+        markTileDirty(tileX, tileY);
+}
+
+static void drawDungeonWallTorch(
+    const DungeonRoom& room,
+    int tileX,
+    int tileY)
+{
+  const int16_t x = tileX * TILE_SIZE;
+  const int16_t y = tileY * TILE_SIZE;
+  if (isBertramGateTorchTile(room, tileX, tileY))
+  {
+    const BertramPalette palette = getBertramPalette(room);
+    const EncounterTheme theme = getBertramRoomTheme(room);
+    tft.fillRect(x + 1, y, 14, 16, palette.stoneDark);
+    tft.fillRect(x + 3, y + 1, 10, 15, palette.stone);
+    tft.drawFastHLine(x + 1, y + 1, 14, palette.stoneLight);
+    tft.drawFastHLine(x + 2, y + 14, 12, palette.stoneLight);
+    tft.drawFastHLine(x + 3, y + 7, 10, palette.stoneDark);
+    tft.drawFastVLine(x + 3, y + 2, 12, palette.stoneLight);
+    if (theme == ENCOUNTER_SPIDER)
+    {
+      tft.drawLine(x + 4, y + 3, x + 11, y + 10, 0x8C71);
+      tft.drawLine(x + 11, y + 3, x + 7, y + 7, 0xBDF7);
+    }
+    else if (theme == ENCOUNTER_UNDEAD)
+    {
+      tft.drawPixel(x + 6, y + 10, 0xD69A);
+      tft.drawPixel(x + 9, y + 10, 0xD69A);
+      tft.drawFastHLine(x + 6, y + 12, 4, 0x8C71);
+    }
+    else if (theme == ENCOUNTER_ABERRATION)
+    {
+      tft.drawLine(x + 5, y + 13, x + 8, y + 8, palette.accent);
+      tft.drawLine(x + 8, y + 8, x + 11, y + 13, 0x2452);
+    }
+    else
+    {
+      tft.drawPixel(x + 5, y + 11, 0xC5A0);
+      tft.drawPixel(x + 10, y + 11, 0x7920);
+    }
+  }
+  tft.fillRect(x + 7, y + 8, 2, 6, 0x4964);
+  tft.drawPixel(x + 8, y + 10, 0xB48C);
+  tft.drawFastHLine(x + 5, y + 13, 3, 0x39E7);
+  drawTorchFlame(
+      x + 4, y + 1,
+      getCurrentTorchAnimationFrame(
+          static_cast<uint8_t>((tileX + tileY * 2) & 3)));
+}
+
 void drawTile(int tileX, int tileY, TileType tile) {
   uint16_t color = COLOR_VOID;
 
@@ -470,6 +1511,8 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
   else
     drawTile(tileX, tileY, room.map.tiles[tileY][tileX]);
 
+  drawBertramStudyTile(room, tileX, tileY);
+
   const TrapInstance* collapsedPit =
       getTriggeredCollapsingPitAt(room, tileX, tileY);
   if (collapsedPit != nullptr)
@@ -487,5 +1530,7 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
   const TrapInstance* trap = getTrapAt(room, tileX, tileY);
   if (trap != nullptr)
     drawTrapStateArt(tileX, tileY, trap->id, getTrapVisualState(*trap));
+  if (isDungeonTorchTile(room, tileX, tileY))
+    drawDungeonWallTorch(room, tileX, tileY);
   drawElementalVisualOverlay(tileX, tileY);
 }

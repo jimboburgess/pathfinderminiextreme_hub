@@ -525,6 +525,7 @@ static bool isRoomGeometryWalkable(TileType tile) {
     case TILE_PLAYER_START:
     case TILE_ENEMY_START:
     case TILE_GIANT_SPIDER_START:
+    case TILE_MEDIUM_SPIDER_START:
     case TILE_SKELETON_MAGE_START:
     case TILE_SKELETON_START:
       return true;
@@ -1757,10 +1758,8 @@ static bool isReservedContentTile(
     }
   }
 
-  // Spider encounters can place only 2x2 creatures, and Aberration encounters
-  // can place a 2x2 Spectator. Reserve a conservative 2x2 footprint around
-  // each generic encounter anchor so later markers, furniture, pillars, and
-  // rubble cannot occupy the unmarked tiles beneath a large creature.
+  // Spider bosses and Aberration encounters can place 2x2 creatures. Reserve
+  // their full footprint around each generic encounter anchor.
   if (room.encounterTheme == ENCOUNTER_SPIDER ||
       room.encounterTheme == ENCOUNTER_ABERRATION) {
     for (int markerY = 1; markerY < ROOM_HEIGHT - 1; markerY++) {
@@ -1770,6 +1769,18 @@ static bool isReservedContentTile(
             y >= markerY && y < markerY + 2) {
           return true;
         }
+      }
+    }
+  }
+
+  // Normal spider encounters use a dedicated Large Spider marker so their
+  // one-tile Medium Spider companions can be placed independently.
+  for (int markerY = 1; markerY < ROOM_HEIGHT - 1; markerY++) {
+    for (int markerX = 1; markerX < ROOM_WIDTH - 1; markerX++) {
+      if (room.map.tiles[markerY][markerX] == TILE_GIANT_SPIDER_START &&
+          x >= markerX && x < markerX + 2 &&
+          y >= markerY && y < markerY + 2) {
+        return true;
       }
     }
   }
@@ -2325,7 +2336,43 @@ bool placeGiantSpiderEncounter(DungeonRoom &room) {
       2);
 }
 
+uint8_t placeMixedSpiderEncounter(DungeonRoom &room, bool ambush) {
+  const int centerX = ROOM_WIDTH / 2;
+  const int centerY = ROOM_HEIGHT / 2;
+  const int largeX = ambush ? ROOM_WIDTH - 4 : centerX - 1;
+  const int largeY = ambush ? 3 : centerY;
+
+  if (!placeContentMarkerNear(
+          room, TILE_GIANT_SPIDER_START, largeX, largeY, 2, 2)) {
+    return 0;
+  }
+
+  static constexpr int8_t combatOffsets[][2] = {
+      {-4, -3}, {3, -3}, {-4, 3}, {3, 3}};
+  static constexpr int8_t ambushOffsets[][2] = {
+      {-5, -3}, {-2, 2}, {1, 4}, {-5, 5}};
+  const int8_t (*offsets)[2] = ambush ? ambushOffsets : combatOffsets;
+  uint8_t mediumCount = 0;
+  for (uint8_t index = 0; index < 4; index++) {
+    if (placeContentMarkerNear(
+            room,
+            TILE_MEDIUM_SPIDER_START,
+            centerX + offsets[index][0],
+            centerY + offsets[index][1],
+            1,
+            1)) {
+      mediumCount++;
+    }
+  }
+  return mediumCount;
+}
+
 static void generateCombat(DungeonRoom &room) {
+  if (room.encounterTheme == ENCOUNTER_SPIDER) {
+    placeMixedSpiderEncounter(room, false);
+    return;
+  }
+
   const int centerX = ROOM_WIDTH / 2;
   const int centerY = ROOM_HEIGHT / 2;
   const uint8_t footprint =
@@ -2347,6 +2394,11 @@ static void generatePuzzle(DungeonRoom &room) {
 }
 
 static void generateAmbush(DungeonRoom &room) {
+  if (room.encounterTheme == ENCOUNTER_SPIDER) {
+    placeMixedSpiderEncounter(room, true);
+    return;
+  }
+
   const uint8_t footprint =
       room.encounterTheme == ENCOUNTER_SPIDER ||
       room.encounterTheme == ENCOUNTER_ABERRATION ? 2 : 1;

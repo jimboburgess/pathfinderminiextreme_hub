@@ -196,6 +196,32 @@ void clearMapEffects()
     }
 }
 
+void clearCombatMapEffects()
+{
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::clearNativeCombatMapEffects()) return;
+#endif
+    for (uint8_t i = 0; i < MAX_MAP_EFFECTS; i++)
+    {
+        if (activeMapEffects[i].active &&
+            activeMapEffects[i].expiresWithCombat)
+        {
+            removeMapEffect(activeMapEffects[i]);
+        }
+    }
+
+    uint8_t entityCount = 0;
+    Entity* entities = getActiveMapEntities(entityCount);
+    for (uint8_t i = 0; entities != nullptr && i < entityCount; i++)
+    {
+        if (getWebEffectAffectingEntity(entities[i]) == nullptr)
+        {
+            removeCondition(entities[i].character, CONDITION_GRAPPLED);
+            removeCondition(entities[i].character, CONDITION_WEBBED);
+        }
+    }
+}
+
 void tickMapEffects()
 {
     for (uint8_t i = 0; i < MAX_MAP_EFFECTS; i++)

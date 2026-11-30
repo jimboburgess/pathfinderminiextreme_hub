@@ -23,6 +23,7 @@ const Shop townShop =
         { ITEM_HEAVY_WOODEN_SHIELD, 0, WEAPON_PROPERTY_NONE },
         { ITEM_POTION_CURE_LIGHT_WOUNDS, 0, WEAPON_PROPERTY_NONE },
         { ITEM_MANA_POTION, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_ANTIDOTE, 0, WEAPON_PROPERTY_NONE },
         { ITEM_THIEVES_TOOLS, 0, WEAPON_PROPERTY_NONE },
         { ITEM_CROWBAR, 0, WEAPON_PROPERTY_NONE }
     },
@@ -32,6 +33,7 @@ const Shop townShop =
 namespace
 {
 constexpr uint8_t SHOP_LABEL_LENGTH = 32;
+constexpr uint8_t SHOP_BUY_LABEL_LENGTH = 28;
 constexpr uint8_t SHOP_STATUS_LENGTH = 64;
 
 char shopGoldText[24] = "";
@@ -39,9 +41,8 @@ char shopStatus[SHOP_STATUS_LENGTH] = "";
 ItemInstance pendingShopPurchase =
     { ITEM_NONE, 0, WEAPON_PROPERTY_NONE };
 
-char buyLabels[MAX_SHOP_ITEMS][SHOP_LABEL_LENGTH];
+char buyLabels[MAX_SHOP_ITEMS][SHOP_BUY_LABEL_LENGTH];
 MenuItem buyMenuItems[MAX_SHOP_ITEMS];
-uint8_t buyStockIndices[MAX_SHOP_ITEMS];
 
 char sellLabels[MAX_INVENTORY][SHOP_LABEL_LENGTH];
 MenuItem sellMenuItems[MAX_INVENTORY];
@@ -168,7 +169,6 @@ void buildBuyMenu()
             continue;
 
         uint8_t menuIndex = buyMenu.itemCount++;
-        buyStockIndices[menuIndex] = i;
         snprintf(buyLabels[menuIndex], sizeof(buyLabels[menuIndex]),
                  "%-20.20s %u gp", item->name,
                  static_cast<unsigned>(item->value));
@@ -182,6 +182,23 @@ void buildBuyMenu()
             MENU_CLASS_ALL
         };
     }
+}
+
+uint8_t getBuyStockIndex(uint8_t menuIndex)
+{
+    uint8_t validIndex = 0;
+    for (uint8_t stockIndex = 0;
+         stockIndex < townShop.stockCount && stockIndex < MAX_SHOP_ITEMS;
+         stockIndex++)
+    {
+        const Item* item = getItem(townShop.stock[stockIndex].itemID);
+        if (item == nullptr || item->value == 0)
+            continue;
+        if (validIndex == menuIndex)
+            return stockIndex;
+        validIndex++;
+    }
+    return MAX_SHOP_ITEMS;
 }
 
 void buildSellMenu()
@@ -349,7 +366,7 @@ void buyShopItem(uint8_t menuIndex)
     if (menuIndex >= buyMenu.itemCount)
         return;
 
-    uint8_t stockIndex = buyStockIndices[menuIndex];
+    uint8_t stockIndex = getBuyStockIndex(menuIndex);
 
     if (stockIndex >= townShop.stockCount)
         return;
@@ -506,7 +523,6 @@ PFME_CONTEXT_FIELD(shopStatus);
 PFME_CONTEXT_FIELD(pendingShopPurchase);
 PFME_CONTEXT_FIELD(buyLabels);
 PFME_CONTEXT_FIELD(buyMenuItems);
-PFME_CONTEXT_FIELD(buyStockIndices);
 PFME_CONTEXT_FIELD(sellLabels);
 PFME_CONTEXT_FIELD(sellMenuItems);
 PFME_CONTEXT_FIELD(sellInventoryIndices);

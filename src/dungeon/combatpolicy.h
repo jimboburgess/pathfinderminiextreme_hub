@@ -25,7 +25,8 @@ inline int getSequenceAttackBAB(int bab, uint8_t attackIndex,
 
 inline bool isNaturalWeaponItem(ItemID itemID)
 {
-    return itemID >= ITEM_BITE && itemID <= ITEM_PSEUDOPOD;
+    return (itemID >= ITEM_BITE && itemID <= ITEM_PSEUDOPOD) ||
+           itemID == ITEM_SMALL_BITE;
 }
 
 inline bool canMakeFullAttack(const Entity& attacker)

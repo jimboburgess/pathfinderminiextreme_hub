@@ -105,6 +105,9 @@ enum MonsterID
     MONSTER_GOBLIN_CHIEFTAIN,
     MONSTER_GIANT_SPIDER_QUEEN,
 
+    // Appended so existing serialized MonsterIDs remain stable.
+    MONSTER_MEDIUM_SPIDER,
+
     MONSTER_COUNT
 };
 
@@ -113,6 +116,8 @@ static_assert(MONSTER_SKELETON_MAGE == 13,
 static_assert(MONSTER_GOBLIN_CHIEFTAIN == MONSTER_SKELETON_MAGE + 1 &&
               MONSTER_GIANT_SPIDER_QUEEN == MONSTER_GOBLIN_CHIEFTAIN + 1,
               "New MonsterIDs must remain appended.");
+static_assert(MONSTER_MEDIUM_SPIDER == MONSTER_GIANT_SPIDER_QUEEN + 1,
+              "Medium Spider must remain appended for persistence safety.");
 
 enum MonsterScript
 {
@@ -129,7 +134,10 @@ enum MonsterScript
 
     SCRIPT_BOSS,          // Uses multiple attacks and special abilities.
     SCRIPT_PASSIVE,       // Will not attack unless provoked.
-    SCRIPT_DEBUG          // For testing combat behavior.
+    SCRIPT_DEBUG,         // For testing combat behavior.
+
+    // Appended so any compact script values remain stable.
+    SCRIPT_SKIRMISHER     // Bite, retreat, reposition, and approach again.
 };
 
 // Exploration movement is deliberately independent from MonsterScript.

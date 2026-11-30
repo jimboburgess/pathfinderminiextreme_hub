@@ -46,7 +46,8 @@ constexpr BalanceExpectation expectations[] =
     {MONSTER_SPECTATOR, MonsterRole::BOSS, 3, 5},
     {MONSTER_SKELETON_MAGE, MonsterRole::ELITE, 2, 4},
     {MONSTER_GOBLIN_CHIEFTAIN, MonsterRole::BOSS, 1, 3},
-    {MONSTER_GIANT_SPIDER_QUEEN, MonsterRole::BOSS, 2, 4}
+    {MONSTER_GIANT_SPIDER_QUEEN, MonsterRole::BOSS, 2, 4},
+    {MONSTER_MEDIUM_SPIDER, MonsterRole::FODDER, 1, 3}
 };
 
 static_assert(sizeof(expectations) / sizeof(expectations[0]) ==

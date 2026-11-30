@@ -207,6 +207,20 @@ bool removeCondition(Character& character, ConditionType type)
     return false;
 }
 
+bool curePoison(Character& character)
+{
+    const bool poisoned = hasCondition(character, CONDITION_POISONED) ||
+        hasCondition(character, CONDITION_SLOWING_VENOM) ||
+        getPoisonAffliction(character) != nullptr;
+    if (!poisoned)
+        return false;
+
+    removeCondition(character, CONDITION_POISONED);
+    removeCondition(character, CONDITION_SLOWING_VENOM);
+    character.conditions.poison = PoisonAffliction{};
+    return true;
+}
+
 bool applySlowingVenom(Character& character, uint8_t saveDC)
 {
     if (saveDC == 0)

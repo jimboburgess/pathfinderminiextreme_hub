@@ -33,9 +33,9 @@ void abortCombat()
     for (uint8_t i = 0; entities != nullptr && i < entityCount; i++)
         entities[i].turn = TurnState{};
 
-    // Persistent ground effects are encounter-duration runtime state. They
-    // must not remain indefinitely after their combat is abandoned.
-    clearMapEffects();
+    // Only encounter-duration effects expire here. Finite persistent hazards
+    // and their applicable conditions survive the transition to exploration.
+    clearCombatMapEffects();
 
     // Value initialization clears every phase/timer, all initiative and
     // targeting pointers, pending damage, monster AI state, cursor selection,

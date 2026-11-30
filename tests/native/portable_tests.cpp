@@ -135,6 +135,7 @@ bool testSharedMessageAndCombatReferencesStayBounded()
     combatEvent.eventSequence = 6;
     combatEvent.eventType = MultiplayerCombatEventType::ACTION_RESULT;
     combatEvent.actionFlags = MULTIPLAYER_COMBAT_ACTION_POSE;
+    combatEvent.removedCombatants = 0x0004;
     combatEvent.actor = decodedAction.actor;
     CHECK(encodeMultiplayerCombatEvent(
         combatEvent, bytes, sizeof(bytes), size));
@@ -143,6 +144,7 @@ bool testSharedMessageAndCombatReferencesStayBounded()
         bytes, size, decodedCombatEvent));
     CHECK((decodedCombatEvent.actionFlags &
            MULTIPLAYER_COMBAT_ACTION_POSE) != 0);
+    CHECK(decodedCombatEvent.removedCombatants == 0x0004);
 
     action.actor.playerID = INVALID_PLAYER_ID;
     CHECK(!encodeMultiplayerCombatActionRequest(

@@ -393,6 +393,16 @@ void initializeRoomEntities(
                     room.map.tiles[y][x] = TILE_FLOOR;
                     break;
 
+                case TILE_MEDIUM_SPIDER_START:
+                    spawnMonster(
+                        dungeon.entities,
+                        dungeon.entityCount,
+                        MONSTER_MEDIUM_SPIDER,
+                        x,
+                        y);
+                    room.map.tiles[y][x] = TILE_FLOOR;
+                    break;
+
                 case TILE_SKELETON_MAGE_START:
                     spawnMonster(
                         dungeon.entities,

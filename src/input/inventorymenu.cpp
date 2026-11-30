@@ -384,6 +384,48 @@ bool useSelectedManaPotion(
     return true;
 }
 
+bool useSelectedAntidote(
+    Character& character,
+    const ItemInstance& antidoteItem)
+{
+    if (!canUseCombatItem(character))
+    {
+        setInventoryStatus("Cannot use an item now.");
+        playSound(SoundEffect::ERROR);
+        return false;
+    }
+
+    const AntidoteUseResult result = useAntidote(character, antidoteItem);
+    if (result != ANTIDOTE_USE_SUCCESS)
+    {
+        if (result == ANTIDOTE_USE_NOT_POISONED)
+            setInventoryStatus("You are not poisoned.");
+        else
+            setInventoryStatus("Antidote is no longer available.");
+
+        playSound(SoundEffect::ERROR);
+        return false;
+    }
+
+    if (combat.active)
+    {
+        Entity* combatant = getCurrentCombatant();
+        combatant->turn.standardActionUsed = true;
+        checkEndPlayerTurn();
+
+        if (combat.active && !isPlayerTurn())
+            combat.nextMonsterStep = millis() + COMBAT_MESSAGE_PAUSE_MS;
+    }
+
+    Entity* playerEntity = getActiveMapPlayer();
+    if (playerEntity != nullptr)
+        markEntityFootprintDirty(*playerEntity);
+
+    playSound(SoundEffect::POTION);
+    setInventoryStatus("Poison cured.");
+    return true;
+}
+
 bool useSelectedFlyPotion(Character& character)
 {
     if (!canUseCombatItem(character))
@@ -557,6 +599,19 @@ void useSelectedPlayerItem()
 
         if (useSelectedManaPotion(
                 *inventoryMenu.character, selectedPotion))
+        {
+            closeInventoryMenu();
+        }
+
+        return;
+    }
+
+    if (slot->item.itemID == ITEM_ANTIDOTE)
+    {
+        const ItemInstance selectedAntidote = slot->item;
+
+        if (useSelectedAntidote(
+                *inventoryMenu.character, selectedAntidote))
         {
             closeInventoryMenu();
         }

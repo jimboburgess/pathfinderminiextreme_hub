@@ -100,6 +100,7 @@ RoomShape selectProductionRoomShape(
 RoomShape randomProductionRoomShape(const DungeonRoom& room);
 
 bool placeGiantSpiderEncounter(DungeonRoom& room);
+uint8_t placeMixedSpiderEncounter(DungeonRoom& room, bool ambush);
 
 bool isRoomEligibleForPillars(const DungeonRoom& room);
 uint8_t placePillarLayout(

@@ -1,0 +1,263 @@
+#include "runtime.h"
+#include "controller_slots.h"
+#include "characters/conditions.h"
+#include "data/entityspawn.h"
+#include "data/game.h"
+#include "dungeon/combat.h"
+#include "dungeon/dungeon.h"
+#include "input/menu.h"
+#include "map/activemap.h"
+#include "map/mapeffects.h"
+
+#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+
+namespace
+{
+using namespace pfme::runtime;
+
+void check(bool value, const char* message)
+{
+    if (!value) throw std::runtime_error(message);
+}
+
+void wait(unsigned milliseconds)
+{
+    while (milliseconds != 0)
+    {
+        const unsigned step = std::min(milliseconds, 10u);
+        advance(step);
+        milliseconds -= step;
+    }
+}
+
+void tap(const char* action)
+{
+    check(controllerInput(0, action, true), "input down");
+    wait(30);
+    check(controllerInput(0, action, false), "input up");
+    wait(310);
+}
+
+void enterTestDungeon()
+{
+    tap("a"); tap("a"); tap("a"); tap("a"); tap("a"); tap("encoder");
+    check(gameState == GAME_TOWN, "town");
+    tap("cw"); tap("cw"); tap("a");
+    if (menuState.isOpen) tap("a");
+    check(gameState == GAME_DUNGEON, "dungeon");
+}
+
+Entity* prepareActor()
+{
+    Entity* actor = getActiveMapPlayer();
+    check(actor != nullptr, "actor");
+    for (uint8_t index = 0; index < dungeon.entityCount; ++index)
+        if (&dungeon.entities[index] != actor)
+            dungeon.entities[index] = Entity{};
+    actor->active = true;
+    actor->x = 6;
+    actor->y = 6;
+    actor->character.state = STATE_ALIVE;
+    actor->character.team = TEAM_PLAYER;
+    actor->character.health.currentHP = 30;
+    actor->character.health.maxHP = 30;
+    actor->turn = TurnState{};
+    combat = Combat{};
+    return actor;
+}
+
+Entity* addMonster(int x, int y)
+{
+    Entity* monster = spawnMonster(
+        dungeon.entities, dungeon.entityCount, MONSTER_GOBLIN_SCIMITAR,
+        static_cast<uint8_t>(x), static_cast<uint8_t>(y));
+    check(monster != nullptr, "monster");
+    monster->active = true;
+    monster->awareOfPlayer = true;
+    monster->character.state = STATE_ALIVE;
+    monster->character.team = TEAM_MONSTER;
+    monster->character.health.currentHP = 1;
+    monster->character.health.maxHP = 1;
+    return monster;
+}
+
+void prepareCombat(Entity& actor, Entity** monsters, uint8_t monsterCount,
+                   uint8_t currentTurnIndex = 0)
+{
+    combat = Combat{};
+    combat.active = true;
+    combat.phase = COMBAT_TURN;
+    combat.waitingForPlayer = currentTurnIndex == 0;
+    combat.combatantCount = static_cast<uint8_t>(monsterCount + 1);
+    combat.currentTurnIndex = currentTurnIndex;
+    combat.initiativeOrder[0] = &actor;
+    for (uint8_t index = 0; index < monsterCount; ++index)
+        combat.initiativeOrder[index + 1] = monsters[index];
+    actor.turn = TurnState{};
+    actor.turn.turnActive = currentTurnIndex == 0;
+    actor.turn.movementRemaining = 6;
+}
+
+void completePendingCombat()
+{
+    updateCombat();
+    if (combat.active) updateCombat();
+}
+}
+
+int main()
+{
+    try
+    {
+        initializeControllers(2);
+        ControllerState state;
+        check(bindController(0, state), "bind controller");
+        enterTestDungeon();
+
+        Entity* actor = prepareActor();
+        Entity* onlyEnemy = addMonster(7, 6);
+        Entity* oneEnemy[] = {onlyEnemy};
+        prepareCombat(*actor, oneEnemy, 1);
+        applyEnvironmentalDamage(*onlyEnemy, 1);
+        check(onlyEnemy->character.state == STATE_DEAD,
+              "environmental damage defeats final enemy");
+        check(combat.combatantCount == 1 && combat.initiativeOrder[0] == actor,
+              "defeated enemy is removed from initiative immediately");
+        completePendingCombat();
+        check(!combat.active, "only-enemy combat ends without another action");
+        check(combat.combatantCount == 0 && combat.currentTurnIndex == 0,
+              "combat cleanup clears initiative state");
+        check(!actor->turn.turnActive && !actor->turn.moveActionUsed &&
+                  !actor->turn.standardActionUsed,
+              "combat cleanup resets turn actions");
+
+        actor = prepareActor();
+        Entity* preInitiativeEnemy = addMonster(7, 6);
+        Entity* preInitiativeEnemies[] = {preInitiativeEnemy};
+        prepareCombat(*actor, preInitiativeEnemies, 1);
+        combat.phase = COMBAT_INITIATIVE;
+        applyCombatDamage(*preInitiativeEnemy, 1);
+        completePendingCombat();
+        check(!combat.active,
+              "enemy defeated before its first initiative turn ends combat");
+
+        actor = prepareActor();
+        Entity* firstEnemy = addMonster(7, 6);
+        Entity* lastEnemy = addMonster(8, 6);
+        Entity* twoEnemies[] = {firstEnemy, lastEnemy};
+        prepareCombat(*actor, twoEnemies, 2);
+        applyCombatDamage(*firstEnemy, 1);
+        check(combat.active && combat.phase == COMBAT_TURN,
+              "combat continues while a hostile remains");
+        check(combat.combatantCount == 2 && combat.initiativeOrder[1] == lastEnemy,
+              "dead non-current enemy is compacted from initiative");
+        const uint32_t experienceAfterFirst = combat.experienceGained;
+        applyCombatDamage(*firstEnemy, 20);
+        check(combat.experienceGained == experienceAfterFirst,
+              "defeat rewards are not awarded twice");
+        actor->turn.moveActionUsed = false;
+        actor->turn.standardActionUsed = false;
+        actor->turn.movementRemaining = 6;
+        applyCombatDamage(*lastEnemy, 1);
+        check(actor->turn.movementRemaining == 6 &&
+                  !actor->turn.moveActionUsed && !actor->turn.standardActionUsed,
+              "final defeat does not require unused actions to be spent");
+        completePendingCombat();
+        check(!combat.active, "last-of-several combat ends");
+
+        actor = prepareActor();
+        Entity* currentEnemy = addMonster(7, 6);
+        Entity* currentEnemies[] = {currentEnemy};
+        prepareCombat(*actor, currentEnemies, 1, 1);
+        applyCombatDamage(*currentEnemy, 1);
+        check(combat.combatantCount == 1,
+              "dead active initiative entry is removed");
+        completePendingCombat();
+        check(!combat.active, "active-enemy defeat ends combat");
+
+        actor = prepareActor();
+        Entity* skippedEnemy = addMonster(7, 6);
+        Entity* followingEnemy = addMonster(8, 6);
+        Entity* orderedEnemies[] = {skippedEnemy, followingEnemy};
+        prepareCombat(*actor, orderedEnemies, 2, 1);
+        applyCombatDamage(*skippedEnemy, 1);
+        nextTurn();
+        check(combat.active && getCurrentCombatant() == followingEnemy,
+              "removing the active enemy does not skip the following turn");
+
+        actor = prepareActor();
+        Entity* staleEnemy = addMonster(7, 6);
+        Entity* staleEnemies[] = {staleEnemy};
+        prepareCombat(*actor, staleEnemies, 1);
+        staleEnemy->character.state = STATE_DEAD;
+        staleEnemy->character.health.currentHP = 0;
+        completePendingCombat();
+        check(!combat.active,
+              "stale dead initiative entry cannot keep combat active");
+
+        actor = prepareActor();
+        Entity* poisonedEnemy = addMonster(7, 6);
+        Entity* poisonedEnemies[] = {poisonedEnemy};
+        prepareCombat(*actor, poisonedEnemies, 1, 1);
+        TimedDamageEffect ongoingDamage{};
+        ongoingDamage.damageType = DAMAGE_ACID;
+        ongoingDamage.diceCount = 1;
+        ongoingDamage.diceSides = 1;
+        ongoingDamage.roundsRemaining = 1;
+        check(addTimedDamageEffect(poisonedEnemy->character, ongoingDamage),
+              "ongoing damage fixture applies");
+        resetActions(poisonedEnemy);
+        wait(6000);
+        completePendingCombat();
+        check(!combat.active,
+              "final enemy defeated by ongoing damage ends combat");
+
+        actor = prepareActor();
+        Entity* participatingEnemy = addMonster(7, 6);
+        Entity* unrelatedEnemy = addMonster(12, 10);
+        Entity* participatingEnemies[] = {participatingEnemy};
+        prepareCombat(*actor, participatingEnemies, 1);
+        MapEffect persistentEffect{};
+        persistentEffect.active = true;
+        persistentEffect.type = MAP_EFFECT_GREASE;
+        persistentEffect.x = actor->x;
+        persistentEffect.y = actor->y;
+        persistentEffect.roundsRemaining = 2;
+        check(addMapEffect(persistentEffect) != nullptr,
+              "persistent environmental effect fixture applies");
+        MapEffect encounterEffect = persistentEffect;
+        encounterEffect.type = MAP_EFFECT_WEB;
+        encounterEffect.x = actor->x + 1;
+        encounterEffect.expiresWithCombat = true;
+        encounterEffect.roundsRemaining = 0;
+        check(addMapEffect(encounterEffect) != nullptr,
+              "combat-duration effect fixture applies");
+        applyCombatDamage(*participatingEnemy, 1);
+        completePendingCombat();
+        check(!combat.active && unrelatedEnemy->character.state == STATE_ALIVE,
+              "enemy outside initiative does not prevent completion");
+        check(hasMapEffectAt(MAP_EFFECT_GREASE, actor->x, actor->y) &&
+                  !hasMapEffectAt(MAP_EFFECT_WEB, actor->x + 1, actor->y),
+              "cleanup preserves persistent effects and expires combat effects");
+
+        actor = prepareActor();
+        addMonster(7, 6);
+        startCombat();
+        check(combat.active && combat.combatantCount == 2,
+              "real startCombat begins an encounter after prior cleanup");
+        actor->character.health.currentHP = 1;
+        applyCombatDamage(*actor, 1);
+        check(!combat.active && actor->character.state == STATE_UNCONSCIOUS,
+              "player defeat still aborts combat");
+
+        std::cout << "Combat completion regression tests passed\n";
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "FAIL " << error.what() << '\n';
+        return 1;
+    }
+}

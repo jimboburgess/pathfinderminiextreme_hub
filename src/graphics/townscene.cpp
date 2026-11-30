@@ -4,6 +4,10 @@
 #include <Arduino.h>
 
 #include "data/game.h"
+#include "characters/sheet.h"
+#include "graphics/torchflame.h"
+#include "input/inventorymenu.h"
+#include "input/menu.h"
 #include "town/town.h"
 
 namespace
@@ -30,7 +34,66 @@ constexpr uint16_t WATER = 0x2D5F;
 constexpr uint16_t WATER_LIGHT = 0x8E7F;
 constexpr uint16_t SHADOW = 0x20A8;
 constexpr uint16_t PURPLE_SHADOW = 0x31CC;
-constexpr uint16_t TORCH = 0xFD20;
+
+struct TownTorchDefinition
+{
+    TownOption location;
+    int8_t flameX;
+    int8_t flameY;
+    uint8_t phase;
+    uint16_t backdrop;
+    uint16_t backdropEdge;
+    bool usesExistingHandle;
+};
+
+constexpr TownTorchDefinition townTorches[] =
+{
+    {TOWN_FOREST, 32, 51, 1, 0x2104, 0x4A49, false},
+    {TOWN_SHOP, 31, 30, 3, 0x5964, 0xB48C, false},
+    {TOWN_BULLETIN_BOARD, 10, 26, 0, 0x4964, 0xB48C, false},
+    {TOWN_CASTLE, 24, 38, 2, 0x4A49, 0x8C51, false},
+    {TOWN_CASTLE, 43, 38, 0, 0x4A49, 0x8C51, false},
+    {TOWN_MYSTERIOUS_ALLEY, 13, 10, 3, 0x20A8, 0x624E, false},
+    {TOWN_DUNGEON, 6, 16, 0, 0x4A49, 0x8C51, true},
+    {TOWN_DUNGEON, 56, 16, 2, 0x4A49, 0x8C51, true}
+};
+
+bool townTorchAnimationRedraw = false;
+
+void drawTownTorchFlame(
+    const TownLocationDefinition& location,
+    const TownTorchDefinition& torch)
+{
+    const int16_t x = location.x + torch.flameX;
+    const int16_t y = location.y + torch.flameY;
+    drawTorchFlameBackdrop(
+        x, y, torch.backdrop, torch.backdropEdge);
+    drawTorchFlame(
+        x, y, getCurrentTorchAnimationFrame(torch.phase));
+}
+
+void drawTownTorches(const TownLocationDefinition& location, bool drawHandles)
+{
+    for (const TownTorchDefinition& torch : townTorches)
+    {
+        if (torch.location != location.id) continue;
+        const int16_t x = location.x + torch.flameX;
+        const int16_t y = location.y + torch.flameY;
+        if (drawHandles && !torch.usesExistingHandle)
+        {
+            tft.fillRect(x + 3, y + 7, 2, 7, WOOD_DARK);
+            tft.drawPixel(x + 4, y + 9, WOOD_LIGHT);
+            tft.drawFastHLine(x + 1, y + 12, 3, WOOD_DARK);
+        }
+        drawTownTorchFlame(location, torch);
+    }
+}
+
+void drawAnimatedTownTorches()
+{
+    for (const TownTorchDefinition& torch : townTorches)
+        drawTownTorchFlame(getTownLocation(torch.location), torch);
+}
 
 void drawPixelCluster(int16_t x, int16_t y, uint16_t color)
 {
@@ -235,8 +298,6 @@ void drawDungeon(const TownLocationDefinition& location)
     tft.drawFastHLine(x + 32, y + 18, 5, SHADOW);
     tft.fillRect(x + 8, y + 24, 2, 13, WOOD);
     tft.fillRect(x + 58, y + 24, 2, 13, WOOD);
-    tft.fillCircle(x + 9, y + 22, 3, TORCH);
-    tft.fillCircle(x + 59, y + 22, 3, TORCH);
 }
 
 void drawLocationSprite(const TownLocationDefinition& location)
@@ -319,6 +380,7 @@ void drawLocationOutline(const TownLocationDefinition& location)
 void drawLocation(const TownLocationDefinition& location, bool selected)
 {
     drawLocationSprite(location);
+    drawTownTorches(location, true);
     if (selected) drawLocationOutline(location);
 }
 
@@ -383,20 +445,63 @@ void drawTownScene()
             const TownOption option = static_cast<TownOption>(index);
             drawLocation(getTownLocation(option), option == townSelection);
         }
+        drawTownInformationPanel();
     }
+    else if (townTorchAnimationRedraw)
+        drawAnimatedTownTorches();
     else
+    {
         drawLocation(getTownLocation(townSelection), true);
-    drawTownInformationPanel();
+        drawTownInformationPanel();
+    }
+    townTorchAnimationRedraw = false;
     fullRedrawNeeded = false;
 }
 
 void invalidateTownScene()
 {
     fullRedrawNeeded = true;
+    townTorchAnimationRedraw = false;
 }
 
 void clearTownSceneSelectionHighlight(TownOption option)
 {
+    townTorchAnimationRedraw = false;
     if (!fullRedrawNeeded && option < TOWN_OPTION_COUNT)
         drawLocation(getTownLocation(option), false);
 }
+
+void requestTownTorchAnimationRedraw()
+{
+    if (gameState != GAME_TOWN || menuState.isOpen || isTownHomeOpen() ||
+        isCharacterSheetVisible() || isInventoryMenuOpen())
+    {
+        return;
+    }
+
+    if (needsRedraw) return;
+    townTorchAnimationRedraw = true;
+    needsRedraw = true;
+}
+
+bool isTownTorchAnimationPixel(int16_t x, int16_t y)
+{
+    for (const TownTorchDefinition& torch : townTorches)
+    {
+        const TownLocationDefinition& location =
+            getTownLocation(torch.location);
+        const int16_t left = location.x + torch.flameX;
+        const int16_t top = location.y + torch.flameY;
+        if (x >= left && x < left + TORCH_FLAME_WIDTH &&
+            y >= top && y < top + TORCH_FLAME_HEIGHT)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+#include "context_fields.h"
+PFME_CONTEXT_FIELD(townTorchAnimationRedraw);
+#endif
