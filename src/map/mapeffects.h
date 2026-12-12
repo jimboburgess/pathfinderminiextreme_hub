@@ -33,7 +33,7 @@ struct MapEffect
     int8_t x = 0;
     int8_t y = 0;
     uint8_t radius = 0;
-    uint8_t roundsRemaining = 0;
+    uint16_t roundsRemaining = 0;
     bool expiresWithCombat = false;
 
     SaveType saveType = SAVE_NONE;

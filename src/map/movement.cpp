@@ -18,7 +18,8 @@ uint8_t calculateMovementCost(
     bool terrainCheckSucceeded,
     bool hasTerrainCheck)
 {
-    if (hasCondition(mover.character, CONDITION_GRAPPLED) ||
+    if (hasCondition(mover.character, CONDITION_ABERRATION_GRABBED) ||
+        hasCondition(mover.character, CONDITION_GRAPPLED) ||
         hasCondition(mover.character, CONDITION_WEBBED))
         return 0;
 

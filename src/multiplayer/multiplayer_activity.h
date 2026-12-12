@@ -72,6 +72,7 @@ void acceptPendingMultiplayerTravel();
 void declinePendingMultiplayerTravel();
 
 bool isMultiplayerExplorationActive();
+bool canAuthoritativelyChangeMultiplayerRoom();
 bool isMultiplayerActivityLoading();
 bool isLocalActivityParticipant();
 MultiplayerActivityType getMultiplayerActivityType();
@@ -95,7 +96,11 @@ Entity* getVisibleMultiplayerCurrentCombatant();
 bool isLocalPlayersMultiplayerTurn();
 bool requestMultiplayerCombatMove(uint8_t direction);
 bool requestMultiplayerDoubleMove();
-bool requestMultiplayerCombatAttack(bool ranged, const Entity* target);
+bool requestMultiplayerEscapeGrab();
+bool requestMultiplayerDismissIllusions();
+bool requestMultiplayerCombatAttack(
+    bool ranged, const Entity* target, int8_t targetX = -1,
+    int8_t targetY = -1);
 bool requestMultiplayerCombatAbility(
     uint16_t abilityID,
     const Entity* target,

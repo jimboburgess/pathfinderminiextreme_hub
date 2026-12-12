@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 
+#include "audio/audio.h"
 #include "data/entities.h"
 #include "data/entityspawn.h"
 #include "dungeon/dungeon.h"
@@ -12,12 +13,24 @@
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
 #include "graphics/npcsprites.h"
+#include "map/activemap.h"
 #include "map/interaction.h"
+#include "multiplayer/multiplayer_activity.h"
 
 namespace
 {
 constexpr int8_t CARDINAL_X[4] = {1, 0, -1, 0};
 constexpr int8_t CARDINAL_Y[4] = {0, 1, 0, -1};
+constexpr uint8_t RIDDLE_DOOR_FRAME_MASK = 0x07;
+constexpr uint8_t RIDDLE_DOOR_SOUND_STARTED = 0x08;
+constexpr uint8_t RIDDLE_DOOR_MESSAGE_SHOWN = 0x10;
+constexpr uint8_t RIDDLE_DOOR_SEQUENCE_ACTIVE = 0x20;
+
+uint16_t riddleDoorElapsed(uint32_t now, const RiddleDoorRuntime& runtime)
+{
+    return static_cast<uint16_t>(
+        static_cast<uint16_t>(now) - runtime.openingStartedAt);
+}
 
 bool prepareRiddlemanStudyLayout(
     DungeonRoom& room,
@@ -39,6 +52,14 @@ bool prepareRiddlemanStudyLayout(
         : (lockedDirection == DIR_EAST ? -1 : 0);
     const int inwardY = lockedDirection == DIR_NORTH ? 1
         : (lockedDirection == DIR_SOUTH ? -1 : 0);
+    const int sideX = lockedDirection == DIR_NORTH || lockedDirection == DIR_SOUTH
+        ? 1 : 0;
+    const int sideY = lockedDirection == DIR_WEST || lockedDirection == DIR_EAST
+        ? 1 : 0;
+    const int firstLaneX = primaryX < secondaryX ? primaryX : secondaryX;
+    const int firstLaneY = primaryY < secondaryY ? primaryY : secondaryY;
+    const int secondLaneX = primaryX > secondaryX ? primaryX : secondaryX;
+    const int secondLaneY = primaryY > secondaryY ? primaryY : secondaryY;
     for (uint8_t depth = 1; depth <= 5; ++depth)
     {
         const int firstX = primaryX + inwardX * depth;
@@ -51,8 +72,33 @@ bool prepareRiddlemanStudyLayout(
         if (secondX > 0 && secondX < ROOM_WIDTH - 1 &&
             secondY > 0 && secondY < ROOM_HEIGHT - 1)
             room.map.tiles[secondY][secondX] = TILE_FLOOR;
+
     }
-    return true;
+
+    const DungeonRoom openApproach = room;
+    for (uint8_t wallDepth = 5; wallDepth >= 1; --wallDepth)
+    {
+        DungeonRoom enclosed = openApproach;
+        for (uint8_t depth = 1; depth <= wallDepth; ++depth)
+        {
+            const int firstWallX = firstLaneX + inwardX * depth - sideX;
+            const int firstWallY = firstLaneY + inwardY * depth - sideY;
+            const int secondWallX = secondLaneX + inwardX * depth + sideX;
+            const int secondWallY = secondLaneY + inwardY * depth + sideY;
+            if (firstWallX > 0 && firstWallX < ROOM_WIDTH - 1 &&
+                firstWallY > 0 && firstWallY < ROOM_HEIGHT - 1)
+                enclosed.map.tiles[firstWallY][firstWallX] = TILE_WALL;
+            if (secondWallX > 0 && secondWallX < ROOM_WIDTH - 1 &&
+                secondWallY > 0 && secondWallY < ROOM_HEIGHT - 1)
+                enclosed.map.tiles[secondWallY][secondWallX] = TILE_WALL;
+        }
+        if (validateRoomConnectivity(enclosed))
+        {
+            room = enclosed;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isKeyFloorAvailable(const DungeonRoom& room, int x, int y)
@@ -201,6 +247,48 @@ void retireCurrentRiddleCat(DungeonRoom& room)
         ~(RIDDLE_FLAG_CAT_CHASE_ACTIVE | RIDDLE_FLAG_RETRY_REQUIRED |
           RIDDLE_FLAG_CAT_JUST_CAUGHT));
 }
+
+void markRiddlemanDoorDirty(const DungeonRoom& room)
+{
+    const Direction direction = static_cast<Direction>(
+        room.npcSpawn.lockedExitDirection);
+    uint8_t primaryX = 0;
+    uint8_t primaryY = 0;
+    uint8_t secondaryX = 0;
+    uint8_t secondaryY = 0;
+    if (!getRiddlemanBossDoorTiles(
+            room, direction,
+            primaryX, primaryY, secondaryX, secondaryY))
+        return;
+    markTileDirty(primaryX, primaryY);
+    markTileDirty(secondaryX, secondaryY);
+}
+
+void presentRiddlemanMessage(const char* message)
+{
+    if (!publishSharedGameplayMessage(message, SharedMessageCategory::ROOM))
+        setGameMessage(message);
+}
+
+bool beginCurrentRiddlemanDoorOpening(DungeonRoom& room, bool bypassed)
+{
+    if (!isRiddlemanPuzzleRoom(room) ||
+        room.npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE ||
+        room.npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING)
+        return false;
+
+    room.puzzleBypassed = bypassed;
+    room.completed = false;
+    room.npcSpawn.puzzleState = RIDDLE_ROOM_DOOR_OPENING;
+    retireCurrentRiddleCat(room);
+    RiddleDoorRuntime& runtime =
+        dungeon.roomRuntime[dungeon.currentRoom].puzzle.riddleDoor;
+    runtime.openingStartedAt = static_cast<uint16_t>(millis());
+    runtime.state = RIDDLE_DOOR_SEQUENCE_ACTIVE;
+    markRiddlemanDoorDirty(room);
+    synchronizeCurrentMultiplayerDungeonRoom();
+    return true;
+}
 }
 
 bool getRiddlemanBossDoorTiles(
@@ -333,9 +421,8 @@ bool configureRiddlemanPuzzleRoom(DungeonRoom& room, Direction lockedDirection,
                 candidate.puzzleBypassed = false;
                 candidate.puzzleType = PUZZLE_RIDDLEMAN;
                 if (!placeDungeonNPC(candidate, NPC_BERTRAM_RIDDLEMAN, x, y)) continue;
-                if (!findKeyTileNear(candidate, x, y,
-                                     candidate.npcSpawn.keyX,
-                                     candidate.npcSpawn.keyY, false)) continue;
+                candidate.npcSpawn.keyX = -1;
+                candidate.npcSpawn.keyY = -1;
                 candidate.npcSpawn.puzzleState = RIDDLE_ROOM_UNSOLVED;
                 candidate.npcSpawn.lockedExitDirection = lockedDirection;
                 candidate.npcSpawn.riddleFlags = RIDDLE_FLAG_NONE;
@@ -353,7 +440,7 @@ bool configureRiddlemanPuzzleRoom(DungeonRoom& room, Direction lockedDirection,
 
 bool isRiddlemanExitLocked(const DungeonRoom& room, Direction direction)
 {
-    return !room.puzzleBypassed && isRiddlemanPuzzleRoom(room) &&
+    return isRiddlemanPuzzleRoom(room) &&
         room.npcSpawn.lockedExitDirection == direction &&
         room.npcSpawn.puzzleState != RIDDLE_ROOM_COMPLETE;
 }
@@ -380,18 +467,8 @@ bool handleCurrentBertramRiddleResult(bool correct)
         return true;
     }
 
-    int8_t keyX = -1;
-    int8_t keyY = -1;
-    if (!findKeyTileNear(room, room.npcSpawn.x, room.npcSpawn.y,
-                         keyX, keyY, true)) return false;
-    Entity* key = spawnEntity(dungeon.entities, dungeon.entityCount,
-                              ENTITY_PUZZLE_KEY, keyX, keyY);
-    if (key == nullptr) return false;
-    room.npcSpawn.keyX = keyX;
-    room.npcSpawn.keyY = keyY;
-    room.npcSpawn.puzzleState = RIDDLE_ROOM_KEY_PRESENTED;
-    markTileDirty(keyX, keyY);
-    setGameMessage("Correct.");
+    if (!beginCurrentRiddlemanDoorOpening(room, false)) return false;
+    presentRiddlemanMessage("Bertram smiles. Correct!");
     return true;
 }
 
@@ -400,16 +477,12 @@ bool collectCurrentRiddleKey(Entity& keyEntity)
     if (dungeon.currentRoom >= dungeon.roomCount ||
         keyEntity.type != ENTITY_PUZZLE_KEY || !keyEntity.active) return false;
     DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
-    if (!isRiddlemanPuzzleRoom(room) ||
-        room.npcSpawn.puzzleState != RIDDLE_ROOM_KEY_PRESENTED ||
-        keyEntity.x != room.npcSpawn.keyX || keyEntity.y != room.npcSpawn.keyY)
-        return false;
+    if (!isRiddlemanPuzzleRoom(room)) return false;
     const int x = keyEntity.x;
     const int y = keyEntity.y;
     keyEntity.active = false;
-    room.npcSpawn.puzzleState = RIDDLE_ROOM_KEY_COLLECTED;
     markTileDirty(x, y);
-    setGameMessage("You take the puzzle key.");
+    setGameMessage("The old key crumbles into dust.");
     return true;
 }
 
@@ -418,15 +491,114 @@ bool tryUnlockCurrentRiddleExit(Direction direction)
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     if (!isRiddlemanExitLocked(room, direction)) return true;
-    if (room.npcSpawn.puzzleState != RIDDLE_ROOM_KEY_COLLECTED)
+    if (room.npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING ||
+        room.npcSpawn.puzzleState == RIDDLE_ROOM_LEGACY_KEY_COLLECTED)
     {
-        setGameMessage("The exit is locked.");
+        setGameMessage("The ancient doors are still moving.");
         return false;
     }
+    setGameMessage("The exit is locked.");
+    return false;
+}
+
+bool isCurrentRiddlemanDoorOpening()
+{
+    return gameState == GAME_DUNGEON &&
+        dungeon.currentRoom < dungeon.roomCount &&
+        isRiddlemanPuzzleRoom(dungeon.rooms[dungeon.currentRoom]) &&
+        (dungeon.rooms[dungeon.currentRoom].npcSpawn.puzzleState ==
+             RIDDLE_ROOM_DOOR_OPENING ||
+         dungeon.rooms[dungeon.currentRoom].npcSpawn.puzzleState ==
+             RIDDLE_ROOM_LEGACY_KEY_COLLECTED);
+}
+
+bool isCurrentPlayerFacingBertramChallenge()
+{
+    if (gameState != GAME_DUNGEON ||
+        dungeon.currentRoom >= dungeon.roomCount ||
+        !isRiddlemanPuzzleRoom(dungeon.rooms[dungeon.currentRoom]))
+        return false;
+    const Entity* player = getActiveMapPlayer();
+    if (player == nullptr) return false;
+    const int targetX = player->x + directionOffsets[moveDirection].dx;
+    const int targetY = player->y + directionOffsets[moveDirection].dy;
+    const Entity* target = getEntityAt(
+        dungeon.entities, dungeon.entityCount, targetX, targetY);
+    if (target != nullptr && isBertramRiddleman(*target)) return true;
+    return player->character.characterClass == CLASS_ROGUE &&
+        isRiddlemanBossDoorTile(
+            dungeon.rooms[dungeon.currentRoom], targetX, targetY);
+}
+
+uint8_t getRiddlemanDoorAnimationFrame(
+    const DungeonRoom& room, uint32_t now)
+{
+    if (room.npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE)
+        return RIDDLEMAN_DOOR_FRAME_COUNT - 1;
+    if (room.npcSpawn.puzzleState != RIDDLE_ROOM_DOOR_OPENING ||
+        dungeon.currentRoom >= dungeon.roomCount ||
+        &room != &dungeon.rooms[dungeon.currentRoom])
+        return 0;
+    const RiddleDoorRuntime& runtime =
+        dungeon.roomRuntime[dungeon.currentRoom].puzzle.riddleDoor;
+    if ((runtime.state & RIDDLE_DOOR_SEQUENCE_ACTIVE) == 0) return 0;
+    const uint16_t elapsed = riddleDoorElapsed(now, runtime);
+    if (elapsed <= RIDDLEMAN_DOOR_PRELUDE_MS) return 0;
+    const uint32_t openingElapsed = elapsed - RIDDLEMAN_DOOR_PRELUDE_MS;
+    if (openingElapsed >= RIDDLEMAN_DOOR_OPENING_MS)
+        return RIDDLEMAN_DOOR_FRAME_COUNT - 1;
+    return static_cast<uint8_t>(
+        openingElapsed * RIDDLEMAN_DOOR_FRAME_COUNT /
+        RIDDLEMAN_DOOR_OPENING_MS);
+}
+
+void updateCurrentRiddlemanDoorSequence(uint32_t now)
+{
+    if (isMultiplayerActivityLoading()) return;
+    if (!isCurrentRiddlemanDoorOpening()) return;
+    DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
+    if (room.npcSpawn.puzzleState == RIDDLE_ROOM_LEGACY_KEY_COLLECTED)
+        room.npcSpawn.puzzleState = RIDDLE_ROOM_DOOR_OPENING;
+    RiddleDoorRuntime& runtime =
+        dungeon.roomRuntime[dungeon.currentRoom].puzzle.riddleDoor;
+    if ((runtime.state & RIDDLE_DOOR_SEQUENCE_ACTIVE) == 0)
+    {
+        runtime.openingStartedAt = static_cast<uint16_t>(now);
+        runtime.state = RIDDLE_DOOR_SEQUENCE_ACTIVE;
+    }
+
+    const uint16_t elapsed = riddleDoorElapsed(now, runtime);
+    if (elapsed >= RIDDLEMAN_DOOR_PRELUDE_MS &&
+        (runtime.state & RIDDLE_DOOR_SOUND_STARTED) == 0)
+    {
+        runtime.state |= RIDDLE_DOOR_SOUND_STARTED;
+        playSound(SoundEffect::BOSS_DOOR_OPEN);
+    }
+    if (elapsed >= RIDDLEMAN_DOOR_PRELUDE_MS &&
+        (runtime.state & RIDDLE_DOOR_MESSAGE_SHOWN) == 0)
+    {
+        runtime.state |= RIDDLE_DOOR_MESSAGE_SHOWN;
+        presentRiddlemanMessage(room.puzzleBypassed
+            ? "Ancient mechanisms grind in the dark."
+            : "Very well. What lies beyond is your burden now.");
+    }
+
+    const uint8_t frame = getRiddlemanDoorAnimationFrame(room, now);
+    if (frame != (runtime.state & RIDDLE_DOOR_FRAME_MASK))
+    {
+        runtime.state = static_cast<uint8_t>(
+            (runtime.state & ~RIDDLE_DOOR_FRAME_MASK) | frame);
+        markRiddlemanDoorDirty(room);
+    }
+    if (elapsed < RIDDLEMAN_DOOR_PRELUDE_MS + RIDDLEMAN_DOOR_OPENING_MS)
+        return;
+
     room.npcSpawn.puzzleState = RIDDLE_ROOM_COMPLETE;
     room.completed = true;
-    setGameMessage("The key unlocks the door.");
-    return true;
+    runtime.state = RIDDLEMAN_DOOR_FRAME_COUNT - 1;
+    markRiddlemanDoorDirty(room);
+    presentRiddlemanMessage("The passage stands open.");
+    synchronizeCurrentMultiplayerDungeonRoom();
 }
 
 int getRiddlemanLockDisableDC(uint8_t challengeLevel)
@@ -468,12 +640,10 @@ RiddlemanDoorBypassResult attemptCurrentRiddlemanDoorBypass(
     if (disableDeviceTotal < getRiddlemanLockDisableDC(challengeLevel))
         return RIDDLEMAN_BYPASS_FAILED;
 
-    // Passage is complete, but the riddle result remains untouched. This is
-    // deliberately distinct from solving the riddle and never spawns a key.
-    room.npcSpawn.puzzleState = RIDDLE_ROOM_COMPLETE;
-    room.completed = true;
-    retireCurrentRiddleCat(room);
-    return RIDDLEMAN_BYPASS_SUCCEEDED;
+    // The riddle result remains untouched, but every successful route uses
+    // the same authoritative, impassable-until-finished opening sequence.
+    return beginCurrentRiddlemanDoorOpening(room, true)
+        ? RIDDLEMAN_BYPASS_SUCCEEDED : RIDDLEMAN_BYPASS_INVALID;
 }
 
 bool refuseCurrentBertramHostileAction(Entity& target)

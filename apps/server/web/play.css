@@ -5,6 +5,9 @@ h2 {font-size:1rem;margin:0 0 9px;color:#e9ce91} input,button,select{font:inheri
 #game-layout{display:grid;grid-template-columns:minmax(480px,1.8fr) minmax(260px,1fr);grid-template-rows:auto minmax(130px,220px);gap:12px;align-items:start}
 #game-panel,.panel{background:#22262b;border:1px solid #3e444c;border-radius:5px;padding:12px;min-width:0}
 #viewport{overflow:auto;overscroll-behavior:contain;touch-action:none;width:max-content;max-width:100%;margin:0 auto 8px;outline:2px solid #555;outline-offset:1px}
+#display-wrap{position:relative;width:max-content}
+#disconnect-overlay{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(105,105,105,.62);color:#fff;text-align:center;font-size:clamp(16px,2.4vw,24px);font-weight:700;text-shadow:0 1px 3px #111;pointer-events:auto}
+#disconnect-overlay[hidden]{display:none}
 #display{display:block;background:black;image-rendering:crisp-edges;image-rendering:pixelated;outline-offset:3px;max-width:none}
 #controls{display:flex;flex-wrap:wrap;justify-content:center}#controls button{touch-action:none;user-select:none}
 .help{font-size:.84rem;color:#bbb;margin:6px 0 0;max-width:90ch}

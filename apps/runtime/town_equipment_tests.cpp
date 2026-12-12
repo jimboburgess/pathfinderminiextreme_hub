@@ -5,7 +5,9 @@
 #include "data/game.h"
 #include "data/savegame.h"
 #include "input/menu.h"
+#include "input/inventorymenu.h"
 #include "town/shop.h"
+#include "town/shady_fellow.h"
 #include "town/town.h"
 
 #include <algorithm>
@@ -90,12 +92,25 @@ void openHomeEquipment(uint8_t controller)
     while (getTownHomeSelection() != TOWN_HOME_EQUIPMENT)
         tap(controller, "cw");
     tap(controller, "a");
-    check(isCharacterSheetVisible(), "Equipment opens from Stay Home");
+    check(isInventoryMenuOpen(), "Equipment opens unified inventory from Stay Home");
 }
 
-void equipCurrentSlot(uint8_t controller)
+void selectInventoryItem(uint8_t controller, const ItemInstance& item)
 {
+    uint8_t inventoryIndex = 0;
+    while (inventoryIndex < player.inventory.itemCount &&
+           player.inventory.slots[inventoryIndex].item != item)
+        ++inventoryIndex;
+    check(inventoryIndex < player.inventory.itemCount, "inventory item exists");
+    for (uint8_t index = 0; index < inventoryIndex; ++index)
+        tap(controller, "cw");
+}
+
+void equipInventoryItem(uint8_t controller, const ItemInstance& item)
+{
+    selectInventoryItem(controller, item);
     tap(controller, "a");
+    tap(controller, "cw");
     tap(controller, "a");
 }
 
@@ -108,32 +123,33 @@ void testHomeEquipment(uint8_t controller)
 
     const int armorBefore = getArmorClass(player);
     openHomeEquipment(controller);
-    equipCurrentSlot(controller);
+    equipInventoryItem(controller, makeItemInstance(ITEM_LONGSWORD));
     check(getEquippedItem(player, SLOT_MELEE_WEAPON) == ITEM_LONGSWORD,
           "Town equips melee weapon");
-    tap(controller, "cw");
-    equipCurrentSlot(controller);
+    tap(controller, "b");
+    openHomeEquipment(controller);
+    equipInventoryItem(controller, makeItemInstance(ITEM_SHORTBOW));
     check(getEquippedItem(player, SLOT_RANGED_WEAPON) == ITEM_SHORTBOW,
           "Town equips ranged weapon");
-    tap(controller, "cw");
-    equipCurrentSlot(controller);
+    tap(controller, "b");
+    openHomeEquipment(controller);
+    equipInventoryItem(controller, makeItemInstance(ITEM_CHAINMAIL));
     check(getEquippedItem(player, SLOT_ARMOR) == ITEM_CHAINMAIL,
           "Town equips armor");
     check(getArmorClass(player) > armorBefore,
           "armor class refreshes immediately");
-    tap(controller, "cw");
-    equipCurrentSlot(controller);
+    tap(controller, "b");
+    openHomeEquipment(controller);
+    equipInventoryItem(controller, makeItemInstance(ITEM_HEAVY_WOODEN_SHIELD));
     check(getEquippedItem(player, SLOT_SHIELD) == ITEM_HEAVY_WOODEN_SHIELD,
           "Town equips shield");
 
     tap(controller, "b");
-    check(!isCharacterSheetVisible(), "Equipment returns to Home");
+    check(!isInventoryMenuOpen(), "Unified inventory returns to Home");
 
     check(addItem(player, ITEM_LEATHER_ARMOR), "add replacement armor");
     openHomeEquipment(controller);
-    tap(controller, "cw");
-    tap(controller, "cw");
-    equipCurrentSlot(controller);
+    equipInventoryItem(controller, makeItemInstance(ITEM_LEATHER_ARMOR));
     check(getEquippedItem(player, SLOT_ARMOR) == ITEM_LEATHER_ARMOR &&
               hasItem(player, ITEM_CHAINMAIL),
           "Town atomically replaces armor");
@@ -145,7 +161,7 @@ void testHomeEquipment(uint8_t controller)
     check(addItem(player, enhanced), "add enhanced weapon");
     const int attackBefore = getMeleeAttackBonus(player);
     openHomeEquipment(controller);
-    equipCurrentSlot(controller);
+    equipInventoryItem(controller, enhanced);
     check(player.equipment.equipped[SLOT_MELEE_WEAPON] == enhanced,
           "replacement preserves exact enhanced instance");
     check(hasItem(player, ITEM_LONGSWORD),
@@ -153,15 +169,12 @@ void testHomeEquipment(uint8_t controller)
     check(getMeleeAttackBonus(player) > attackBefore,
           "weapon bonus refreshes immediately");
 
-    check(activateCharacterSheetSelection(), "open melee item list");
-    uint8_t compatibleMelee = 0;
-    for (uint8_t index = 0; index < player.inventory.itemCount; ++index)
-        if (isItemCompatibleWithEquipmentSlot(
-                player.inventory.slots[index].item, SLOT_MELEE_WEAPON))
-            ++compatibleMelee;
-    for (uint8_t index = 0; index < compatibleMelee; ++index)
-        scrollCharacterSheetDown();
-    check(activateCharacterSheetSelection(), "activate melee unequip");
+    tap(controller, "b");
+    openHomeEquipment(controller);
+    for (uint8_t index = 0; index < 4; ++index)
+        tap(controller, "ccw");
+    tap(controller, "a");
+    tap(controller, "a");
     check(getEquippedItem(player, SLOT_MELEE_WEAPON) == ITEM_NONE,
           "Town unequips weapon");
     check(hasItem(player, enhanced), "unequipped exact instance returns");
@@ -307,6 +320,90 @@ void testPersistenceAndBrowser()
 }
 }
 
+void testShadyFellow() {
+    Character buyer{};
+    createCharacter(buyer, CLASS_FIGHTER, WEAPON_GROUP_BLADES);
+    clearInventory(buyer.inventory);
+    resetEquipment(buyer);
+    buyer.inventory.gold = 50000;
+    check(getTownLocation(TOWN_MYSTERIOUS_ALLEY).available &&
+          getTownLocation(TOWN_MYSTERIOUS_ALLEY).action == TOWN_ACTION_SHADY,
+          "alley merchant location");
+    check(buyShadyMasterwork(buyer, ITEM_LONGSWORD) == ShadyResult::SUCCESS,
+          "buy masterwork weapon");
+    const auto sword = makeMasterworkEquipment(ITEM_LONGSWORD);
+    check(buyer.inventory.gold == 50000 - getItemMarketValue(sword) && hasItem(buyer, sword),
+          "standard masterwork price");
+    const uint32_t before = buyer.inventory.gold;
+    buyer.inventory.gold = 0;
+    check(buyShadyMasterwork(buyer, ITEM_DAGGER) == ShadyResult::NO_GOLD &&
+          buyer.inventory.itemCount == 1, "unaffordable purchase atomic");
+    buyer.inventory.gold = before;
+    check(buyShadyMasterwork(buyer, ITEM_BITE) == ShadyResult::INVALID &&
+          buyer.inventory.gold == before, "reject natural weapon purchase");
+    check(buyShadyMasterwork(buyer, ITEM_CHAINMAIL) == ShadyResult::SUCCESS &&
+          buyShadyMasterwork(buyer, ITEM_HEAVY_STEEL_SHIELD) == ShadyResult::SUCCESS,
+          "buy masterwork armor and shield");
+    check(addItem(buyer, sword), "second individual sword");
+    const ItemInstance magic = {ITEM_LONGSWORD, 1, WEAPON_PROPERTY_FLAMING};
+    check(upgradeShadyItem(buyer, false, 0, sword, magic) == ShadyResult::SUCCESS &&
+          buyer.inventory.slots[0].item == magic && buyer.inventory.slots[3].item == sword,
+          "upgrade selected inventory instance only");
+    ItemInstance burst = {ITEM_LONGSWORD, 1, WEAPON_PROPERTY_FLAMING_BURST};
+    const uint32_t goldBeforeBurst = buyer.inventory.gold;
+    check(upgradeShadyItem(buyer, false, 0, magic, burst) == ShadyResult::SUCCESS &&
+          buyer.inventory.gold == goldBeforeBurst - 10000,
+          "Flaming to Burst charges magical difference");
+    auto invalid = burst; invalid.weaponProperties |= WEAPON_PROPERTY_FLAMING;
+    const uint32_t goldBeforeInvalid = buyer.inventory.gold;
+    check(upgradeShadyItem(buyer, false, 0, burst, invalid) == ShadyResult::INVALID &&
+          buyer.inventory.gold == goldBeforeInvalid && buyer.inventory.slots[0].item == burst,
+          "invalid upgrade atomic");
+    check(equipItem(buyer, burst), "equip burst weapon");
+    const ItemInstance plusTwo = {ITEM_LONGSWORD, 2, WEAPON_PROPERTY_FLAMING_BURST};
+    const uint32_t upgradeCost = getItemMagicalValue(plusTwo) - getItemMagicalValue(burst);
+    check(upgradeShadyItem(buyer, true, SLOT_MELEE_WEAPON, burst, plusTwo) == ShadyResult::SUCCESS &&
+          buyer.equipment.equipped[SLOT_MELEE_WEAPON] == plusTwo,
+          "equipped upgrade retains slot");
+    buyer.inventory.gold = upgradeCost - 1;
+    check(upgradeShadyItem(buyer, true, SLOT_MELEE_WEAPON, plusTwo,
+          ItemInstance{ITEM_LONGSWORD, 3, WEAPON_PROPERTY_FLAMING_BURST}) == ShadyResult::NO_GOLD &&
+          buyer.equipment.equipped[SLOT_MELEE_WEAPON] == plusTwo &&
+          buyer.inventory.gold == upgradeCost - 1, "insufficient gold atomic");
+    buyer.inventory.gold = 50000;
+    check(upgradeShadyItem(buyer, false, 0, makeMasterworkEquipment(ITEM_CHAINMAIL),
+          ItemInstance{ITEM_CHAINMAIL, 2, 0}) == ShadyResult::SUCCESS,
+          "armor enhancement");
+    check(upgradeShadyItem(buyer, false, 1, makeMasterworkEquipment(ITEM_HEAVY_STEEL_SHIELD),
+          ItemInstance{ITEM_HEAVY_STEEL_SHIELD, 1, 0}) == ShadyResult::SUCCESS,
+          "shield enhancement");
+    const Character savedPlayer = player;
+    player = buyer;
+    closeMenu();
+    if (isTownHomeOpen()) closeTownHome();
+    townSelection = TOWN_MYSTERIOUS_ALLEY;
+    tap(0, "a");
+    if (!menuState.isOpen) tap(0, "a");
+    check(menuState.isOpen && std::string(menuState.menuStack[0]->title) == "Shady Fellow" &&
+          menuState.menuStack[0]->itemCount == 5, "merchant dialogue root");
+    shadySelectMenu(0);
+    check(std::string(menuState.menuStack[menuState.depth - 1]->title) == "Choose Item",
+          "weapon selection menu");
+    shadyChooseItem(0);
+    check(std::string(menuState.menuStack[menuState.depth - 1]->title) == "Choose Upgrade",
+          "individual item upgrade menu");
+    shadyChooseUpgrade(0);
+    check(std::string(menuState.menuStack[menuState.depth - 1]->title) == "Confirm Upgrade?" &&
+          std::string(menuState.menuStack[menuState.depth - 1]->bodyText).find("Upgrade:") !=
+              std::string::npos, "confirmation shows current proposed and exact cost");
+    const uint32_t cancelGold = player.inventory.gold;
+    shadyConfirm(false);
+    check(player.inventory.gold == cancelGold && menuState.depth == 1,
+          "cancel preserves item and gold");
+    closeMenu();
+    player = savedPlayer;
+}
+
 int main()
 {
     fs::path saveRoot;
@@ -327,6 +424,7 @@ int main()
         prepareTownCharacter("Aric");
         testHomeEquipment(0);
         testShop(0);
+        testShadyFellow();
 
         check(bindController(1, second), "bind second controller");
         prepareTownCharacter("Mira");
@@ -339,6 +437,12 @@ int main()
                   getEquippedItem(player, SLOT_MELEE_WEAPON) !=
                       ITEM_LONGSWORD,
               "Town equipment remains isolated per player");
+        const uint32_t miraGold = player.inventory.gold;
+        check(buyShadyMasterwork(player, ITEM_DAGGER) == ShadyResult::SUCCESS &&
+              player.inventory.gold == miraGold - getItemMarketValue(makeMasterworkEquipment(ITEM_DAGGER)),
+              "authoritative second controller purchase");
+        check(selectController(0) && player.inventory.gold != miraGold - getItemMarketValue(makeMasterworkEquipment(ITEM_DAGGER)),
+              "merchant purchase remains on selected controller");
 
         fs::remove_all(saveRoot);
         std::cout << "PASS Town Equipment, Shop Equip Now, exact instances, "

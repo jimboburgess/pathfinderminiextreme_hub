@@ -1,3 +1,7 @@
+Pathfinder Mini EXTREME 0.1.43
+
+Monster expansion release notes: [docs/RELEASE_0.1.43.md](docs/RELEASE_0.1.43.md).
+
 HERE ARE FILES FOR CREATING A SIMPLE PATHFINDER BASED GAME.
 
 Multiplayer Stage 1 architecture and audit: `docs/multiplayer-stage1.md`

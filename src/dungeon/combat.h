@@ -4,6 +4,7 @@
 #include <Arduino.h>
 
 #include "dungeon.h"
+#include "uniqueweaponeffects.h"
 
 struct Entity;
 struct AbilityResolution;
@@ -16,9 +17,26 @@ struct CombatDamageResult
     int damageApplied = 0;
 };
 
+struct WeaponEnergyResult
+{
+    int total = 0;
+    int damage[3] = {};
+    bool burst[3] = {};
+    int acidDamage = 0;
+};
+WeaponEnergyResult rollWeaponEnergyHit(const ItemInstance& weaponItem,
+    Character& target, bool confirmedCritical, uint8_t criticalMultiplier);
+void formatWeaponEnergySummary(const WeaponEnergyResult& result,
+    char* buffer, size_t size);
+void playWeaponEnergyVisual(const WeaponEnergyResult& result, int x, int y);
 int rollWeaponEnergyDamage(
     const ItemInstance& weaponItem,
     Character& target);
+int rollMonsterNaturalAcidDamage(const Monster& monster, ItemID weaponID,
+    Character& target, int variantDamageBonus = 0);
+// Returns the number of sighted creatures affected; zero means no action.
+uint8_t tryDarkmantleShroud(Entity& source, Entity* entities, uint8_t count);
+bool canMonsterReachTarget(const Entity& attacker, const Entity& target);
 
 //==================================================
 // Combat Constants
@@ -128,8 +146,12 @@ struct Combat
 
     CombatAttackType attackType = COMBAT_ATTACK_NONE;
     int8_t selectedTargetIndex = -1;
+    int8_t selectedFurnitureX = -1;
+    int8_t selectedFurnitureY = -1;
     Entity* pendingAttackTarget = nullptr;
     int pendingDamage = 0;
+    WeaponEnergyResult pendingEnergy{};
+    UniqueWeaponHitResult pendingUnique{};
     bool pendingSneakAttack = false;
     int pendingSneakAttackDamage = 0;
     bool pendingPowerAttack = false;
@@ -152,9 +174,12 @@ struct Combat
     Entity* attackingMonster = nullptr;
     Entity* monsterAttackTarget = nullptr;
     int monsterPendingDamage = 0;
+    WeaponEnergyResult monsterPendingEnergy{};
+    UniqueWeaponHitResult monsterPendingUnique{};
     bool monsterSneakAttack = false;
     int monsterPendingSneakAttackDamage = 0;
     bool monsterAttackHit = false;
+    bool monsterBiteAttack = false;
     CombatAttackType monsterAttackType = COMBAT_ATTACK_NONE;
     bool monsterDefeatedPlayer = false;
     bool monsterIterativeAttackActive = false;
@@ -256,6 +281,7 @@ bool canPlayerAttackOutsideCombat(CombatAttackType attackType);
 bool isPlayerTargetingAttack();
 bool isPlayerAttackResolving();
 Entity* getSelectedAttackTarget();
+bool getSelectedAttackFurniture(int& x, int& y);
 void rotateAttackTarget(bool forward);
 void confirmPlayerAttack();
 void cancelPlayerAttack();
@@ -315,7 +341,8 @@ bool useChannelEnergy(Entity& cleric);
 
 // Applies damage through the existing one-time combat defeat/XP/loot path.
 CombatDamageResult applyCombatDamage(Entity& target, int damage,
-                                     DamageType damageType = DAMAGE_NONE);
+                                     DamageType damageType = DAMAGE_NONE,
+                                     bool magicalSource = false);
 
 // Shared player/monster feedback and combat pacing after a successful
 // resolveAbility() call.
@@ -349,6 +376,9 @@ void endCombat();
 // state is preserved; only combat bookkeeping and transient TurnState data
 // are discarded.
 void abortCombat();
+
+// Spend a standard action to identify and dismiss Aboleth images.
+bool dismissAbolethImages();
 
 bool isCombatActive();
 

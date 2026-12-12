@@ -86,6 +86,19 @@ void finishPlayerMovement(
                 checkEndPlayerTurn();
         }
     }
+    else
+    {
+        uint8_t entityCount = 0;
+        Entity* entities = getActiveMapEntities(entityCount);
+        for (uint8_t index = 0; entities != nullptr && index < entityCount;
+             ++index)
+        {
+            if (entities[index].active &&
+                entities[index].character.state == STATE_ALIVE)
+                tickConditions(entities[index].character);
+        }
+        tickMapEffects();
+    }
 
     if (trapTriggered)
         return;
@@ -143,7 +156,7 @@ bool resolveFriendlyPassThrough(Entity& mover, Direction direction,
     while (isInsideActiveMap(x, y) && friendly(x, y))
     {
         const TileType tile = getActiveMapTile(x, y);
-        if (gameState == GAME_DUNGEON && tile != TILE_FLOOR && tile != TILE_RUBBLE)
+        if (gameState == GAME_DUNGEON && !isDungeonFloorTerrain(tile))
             return blocked();
         if (tile == TILE_TREE || getMovementCost(mover, x, y) == 0)
             return blocked();
@@ -166,7 +179,7 @@ bool resolveFriendlyPassThrough(Entity& mover, Direction direction,
         ((landingEntity->type == ENTITY_MONSTER && landingEntity->character.state != STATE_ALIVE) ||
          landingEntity->type == ENTITY_PUZZLE_KEY))) return blocked();
     const TileType landing = getActiveMapTile(x, y);
-    if (gameState == GAME_DUNGEON && landing != TILE_FLOOR && landing != TILE_RUBBLE &&
+    if (gameState == GAME_DUNGEON && !isDungeonFloorTerrain(landing) &&
         landing != TILE_DOOR && landing != TILE_BELL_LISTEN_RUNE &&
         landing != TILE_NUMBER_PUZZLE && landing != TILE_NUMBER_CLUE_PLAQUE)
         return blocked();
@@ -244,7 +257,7 @@ bool canPlayerTraverseEnemy(
 int getEnemyCombatManeuverDefense(const Entity& enemy)
 {
     const int baseAttack = enemy.monster != nullptr
-        ? enemy.monster->baseAttack
+        ? getMonsterVariantBAB(*enemy.monster, enemy.monsterVariant)
         : 0;
 
     return 10 + baseAttack +
@@ -444,6 +457,16 @@ bool tryMovePlayerAuthoritative(
         return false;
     }
 
+    const int stepX = directionOffsets[direction].dx;
+    const int stepY = directionOffsets[direction].dy;
+    if (isRiddlemanPuzzleRoom(room) && stepX != 0 && stepY != 0 &&
+        (room.map.tiles[oldY][targetX] == TILE_WALL ||
+         room.map.tiles[targetY][oldX] == TILE_WALL))
+    {
+        playSound(SoundEffect::BUMP);
+        return false;
+    }
+
     TileType tile =
         room.map.tiles[targetY][targetX];
 
@@ -461,6 +484,12 @@ bool tryMovePlayerAuthoritative(
     {
         setGameMessage("The pit wall is too steep. Use Climb.");
         playSound(SoundEffect::BUMP);
+        return false;
+    }
+
+    if (isCurrentRiddlemanDoorOpening())
+    {
+        setGameMessage("The chamber trembles as the doors open.");
         return false;
     }
     if (!atPitBottom && !flying && targetPit != nullptr &&
@@ -491,7 +520,7 @@ bool tryMovePlayerAuthoritative(
             return false;
         }
 
-        const bool ordinaryTerrain = tile == TILE_FLOOR || tile == TILE_RUBBLE;
+        const bool ordinaryTerrain = isDungeonFloorTerrain(tile);
         const bool safeDoor = tile == TILE_DOOR && allowRoomTransition;
         const TrapInstance* exactTrap = getTrapAt(room, targetX, targetY);
         if ((!ordinaryTerrain && !safeDoor) ||
@@ -594,6 +623,7 @@ bool tryMovePlayerAuthoritative(
 
         case TILE_FLOOR:
         case TILE_RUBBLE:
+        case TILE_BARREL_DEBRIS:
         case TILE_BELL_LISTEN_RUNE:
         case TILE_NUMBER_PUZZLE:
         case TILE_NUMBER_CLUE_PLAQUE:
@@ -603,6 +633,7 @@ bool tryMovePlayerAuthoritative(
             // Validate payment before an interaction changes puzzle/furniture
             // state. Rubble still resolves its normal Acrobatics check below.
             if (combat.active && tile != TILE_RUBBLE &&
+                tile != TILE_BARREL_DEBRIS &&
                 !canAffordMovementCost(*player, static_cast<uint8_t>(
                     friendlyCost + getMovementCost(*player, targetX, targetY))))
             {

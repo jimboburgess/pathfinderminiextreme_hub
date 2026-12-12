@@ -19,6 +19,7 @@
 #include "map/activemap.h"
 #include "dungeon/combat.h"
 #include "dungeon/bellpuzzle.h"
+#include "dungeon/riddlepuzzle.h"
 #include "forest/forest.h"
 #include "map/interaction.h"
 #include "dungeon/turns.h"
@@ -28,6 +29,7 @@
 #include "town/town.h"
 #include "multiplayer/multiplayer_activity.h"
 #include "town/shop.h"
+#include "town/shady_fellow.h"
 #include "data/savegame.h"
 #include "data/settings.h"
 #include "input/inventorymenu.h"
@@ -358,7 +360,7 @@ void handleTownButtons() {
                     break;
 
                 case TOWN_HOME_EQUIPMENT:
-                    openCharacterView(CHARACTER_VIEW_EQUIPMENT);
+                    openPlayerInventoryMenu();
                     break;
 
                 case TOWN_HOME_BACK:
@@ -420,6 +422,10 @@ void handleTownButtons() {
 
             case TOWN_ACTION_SHOP:
                 openTownShop();
+                break;
+
+            case TOWN_ACTION_SHADY:
+                openShadyFellow();
                 break;
 
             case TOWN_ACTION_BULLETIN_BOARD:
@@ -664,6 +670,13 @@ void handleMapButtons()
     {
             if (isMultiplayerExplorationActive())
             {
+                if (canAuthoritativelyChangeMultiplayerRoom() &&
+                    isCurrentPlayerFacingBertramChallenge() &&
+                    tryInteractWithFacingEntity())
+                {
+                    playSound(SoundEffect::MENU_SELECT);
+                    return;
+                }
                 setGameMessage(
                     "World interactions are paused in multiplayer.");
                 openMenu(&mainMenu);

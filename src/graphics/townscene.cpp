@@ -6,6 +6,7 @@
 #include "data/game.h"
 #include "characters/sheet.h"
 #include "graphics/torchflame.h"
+#include "graphics/townmap.h"
 #include "input/inventorymenu.h"
 #include "input/menu.h"
 #include "town/town.h"
@@ -102,49 +103,7 @@ void drawPixelCluster(int16_t x, int16_t y, uint16_t color)
 
 void drawTownBackground()
 {
-    tft.fillRect(0, 0, 240, 28, SKY_TOP);
-    tft.fillRect(0, 28, 240, 28, SKY_LOW);
-    tft.fillTriangle(0, 56, 61, 22, 118, 56, HILL_FAR);
-    tft.fillTriangle(77, 56, 151, 18, 218, 56, HILL_FAR);
-    tft.fillTriangle(168, 56, 221, 27, 239, 56, HILL_FAR);
-    tft.fillRect(0, 56, 240, TOWN_SCENE_HEIGHT - 56, GRASS);
-
-    tft.fillTriangle(15, 80, 112, 126, 123, 138, PATH);
-    tft.fillTriangle(55, 86, 111, 126, 122, 140, PATH);
-    tft.fillTriangle(210, 84, 138, 126, 120, 142, PATH);
-    tft.fillTriangle(31, 137, 109, 128, 121, 146, PATH);
-    tft.fillTriangle(199, 194, 151, 155, 132, 145, PATH);
-    tft.fillRect(87, 122, 78, 61, PATH);
-
-    for (int16_t y = 126; y < 181; y += 9)
-    {
-        const int16_t offset = ((y / 9) & 1) ? 5 : 0;
-        for (int16_t x = 90 + offset; x < 163; x += 11)
-        {
-            tft.drawFastHLine(x, y, 6, PATH_DARK);
-            tft.drawPixel(x, y + 1, STONE_LIGHT);
-        }
-    }
-
-    const int16_t grassDetails[][2] =
-    {
-        {7, 88}, {33, 93}, {77, 88}, {149, 92}, {229, 96},
-        {18, 151}, {61, 164}, {178, 113}, {221, 132}, {74, 188}
-    };
-    for (const auto& detail : grassDetails)
-    {
-        drawPixelCluster(detail[0], detail[1], GRASS_DARK);
-        tft.drawPixel(detail[0] + 2, detail[1] - 2, GRASS_LIGHT);
-    }
-
-    tft.fillCircle(139, 151, 15, STONE_DARK);
-    tft.fillCircle(139, 149, 12, STONE_LIGHT);
-    tft.fillCircle(139, 149, 9, WATER);
-    tft.fillRect(136, 137, 7, 14, STONE);
-    tft.fillCircle(139, 136, 5, STONE_LIGHT);
-    tft.drawFastHLine(134, 147, 10, WATER_LIGHT);
-    tft.drawPixel(137, 142, WATER_LIGHT);
-    tft.drawPixel(141, 144, WATER_LIGHT);
+    tft.drawRGBBitmap(0, 0, image_data_townmap, 240, TOWN_SCENE_HEIGHT);
 }
 
 void drawForest(const TownLocationDefinition& location)
@@ -312,6 +271,7 @@ void drawLocationSprite(const TownLocationDefinition& location)
         case TOWN_SPRITE_BARN: drawBarn(location); break;
         case TOWN_SPRITE_CASTLE: drawCastle(location); break;
         case TOWN_SPRITE_MYSTERIOUS_ALLEY: drawAlley(location); break;
+        case TOWN_SPRITE_FOUNTAIN: break;
     }
 }
 
@@ -319,68 +279,12 @@ void drawLocationOutline(const TownLocationDefinition& location)
 {
     const int16_t x = location.x;
     const int16_t y = location.y;
-    switch (location.sprite)
-    {
-        case TOWN_SPRITE_FOREST:
-            tft.drawCircle(x + 21, y + 16, 11, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 19, y + 20, 20, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 23, y + 20, 20, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_DUNGEON:
-            tft.drawRoundRect(x + 15, y + 15, 38, 32, 16,
-                              TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 14, y + 44, 40, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_CASTLE:
-            tft.drawRect(x + 2, y + 13, 18, 58, TOWN_SELECTION_COLOR);
-            tft.drawRect(x + 53, y + 13, 18, 58, TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 20, y + 23, 33, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_SHOP:
-            tft.drawLine(x + 6, y + 15, x + 29, y + 4,
-                         TOWN_SELECTION_COLOR);
-            tft.drawLine(x + 29, y + 4, x + 54, y + 15,
-                         TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 4, y + 15, 32,
-                              TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 4, y + 46, location.width - 8,
-                              TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_HOME:
-            tft.drawLine(x + 5, y + 17, x + 25, y + 5,
-                         TOWN_SELECTION_COLOR);
-            tft.drawLine(x + 25, y + 5, x + 46, y + 17,
-                         TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 5, y + 18, 29, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 45, y + 18, 29, TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 5, y + 46, 41, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_BARN:
-            tft.drawLine(x + 5, y + 17, x + 21, y + 6,
-                         TOWN_SELECTION_COLOR);
-            tft.drawLine(x + 21, y + 6, x + 38, y + 17,
-                         TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 4, y + 17, 25, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 38, y + 17, 25, TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 4, y + 41, 35, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_BULLETIN_BOARD:
-            tft.drawRect(x + 2, y + 5, 23, 21, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 5, y + 26, 9, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 22, y + 26, 9, TOWN_SELECTION_COLOR);
-            break;
-        case TOWN_SPRITE_MYSTERIOUS_ALLEY:
-            tft.drawFastVLine(x + 6, y + 9, 34, TOWN_SELECTION_COLOR);
-            tft.drawFastVLine(x + 25, y + 8, 35, TOWN_SELECTION_COLOR);
-            tft.drawFastHLine(x + 10, y + 5, 12, TOWN_SELECTION_COLOR);
-            break;
-    }
+    tft.drawRoundRect(x, y, location.width, location.height, 4,
+                      TOWN_SELECTION_COLOR);
 }
 
 void drawLocation(const TownLocationDefinition& location, bool selected)
 {
-    drawLocationSprite(location);
-    drawTownTorches(location, true);
     if (selected) drawLocationOutline(location);
 }
 
@@ -440,17 +344,19 @@ void drawTownScene()
     if (fullRedrawNeeded || redrawType == REDRAW_FULL)
     {
         drawTownBackground();
-        for (uint8_t index = 0; index < TOWN_OPTION_COUNT; ++index)
-        {
-            const TownOption option = static_cast<TownOption>(index);
-            drawLocation(getTownLocation(option), option == townSelection);
-        }
+        drawLocation(getTownLocation(townSelection), true);
         drawTownInformationPanel();
     }
     else if (townTorchAnimationRedraw)
+    {
+        drawTownBackground();
+        drawLocation(getTownLocation(townSelection), true);
         drawAnimatedTownTorches();
+        drawTownInformationPanel();
+    }
     else
     {
+        drawTownBackground();
         drawLocation(getTownLocation(townSelection), true);
         drawTownInformationPanel();
     }
@@ -467,8 +373,7 @@ void invalidateTownScene()
 void clearTownSceneSelectionHighlight(TownOption option)
 {
     townTorchAnimationRedraw = false;
-    if (!fullRedrawNeeded && option < TOWN_OPTION_COUNT)
-        drawLocation(getTownLocation(option), false);
+    (void) option;
 }
 
 void requestTownTorchAnimationRedraw()

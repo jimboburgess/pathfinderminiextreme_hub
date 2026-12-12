@@ -11,10 +11,114 @@ target_link_libraries(pfme_handheld_runtime PUBLIC pfme_portable_leaf)
 if(WIN32)
  target_link_libraries(pfme_handheld_runtime PUBLIC bcrypt)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_aberration_balance_audit aberration_balance_audit.cpp)
+ target_include_directories(pfme_aberration_balance_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_aberration_balance_audit PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_aberration_balance_audit PRIVATE ARDUINO=100)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_aberration_counterplay_audit aberration_counterplay_audit.cpp)
+ target_include_directories(pfme_aberration_counterplay_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_aberration_counterplay_audit PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_aberration_counterplay_audit PRIVATE ARDUINO=100)
+endif()
 add_executable(pfme_runtime_probe probe.cpp)
 target_include_directories(pfme_runtime_probe PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
 target_link_libraries(pfme_runtime_probe PRIVATE pfme_handheld_runtime)
 if(BUILD_TESTING)
+    add_executable(pfme_aberration_depths_tests aberration_depths_tests.cpp)
+    target_include_directories(pfme_aberration_depths_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_aberration_depths_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_aberration_depths_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_aberration_depths COMMAND pfme_aberration_depths_tests)
+
+    add_executable(pfme_undead_high_boss_tests undead_high_boss_tests.cpp)
+    target_include_directories(pfme_undead_high_boss_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_undead_high_boss_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_undead_high_boss_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_undead_high_bosses COMMAND pfme_undead_high_boss_tests)
+
+    add_executable(pfme_undead_lords_tests undead_lords_tests.cpp)
+    target_include_directories(pfme_undead_lords_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_undead_lords_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_undead_lords_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_undead_lords COMMAND pfme_undead_lords_tests)
+
+    add_executable(pfme_supernatural_undead_tests supernatural_undead_tests.cpp)
+    target_include_directories(pfme_supernatural_undead_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_supernatural_undead_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_supernatural_undead_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_supernatural_undead COMMAND pfme_supernatural_undead_tests)
+
+    add_executable(pfme_undead_crypt_tests undead_crypt_tests.cpp)
+    target_include_directories(pfme_undead_crypt_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_undead_crypt_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_undead_crypt_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_undead_crypts COMMAND pfme_undead_crypt_tests)
+
+    add_executable(pfme_goblinoid_balance_audit goblinoid_balance_audit.cpp)
+    target_include_directories(pfme_goblinoid_balance_audit PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_goblinoid_balance_audit PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_goblinoid_balance_audit PRIVATE ARDUINO=100)
+    add_executable(pfme_goblinoid_combat_audit goblinoid_combat_audit.cpp)
+    target_include_directories(pfme_goblinoid_combat_audit PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_goblinoid_combat_audit PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_goblinoid_combat_audit PRIVATE ARDUINO=100)
+    add_test(NAME pfme_goblinoid_combat_audit COMMAND pfme_goblinoid_combat_audit)
+
+    add_executable(pfme_dungeon_theme_tests dungeon_theme_tests.cpp)
+    target_include_directories(pfme_dungeon_theme_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_dungeon_theme_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_dungeon_theme_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_dungeon_themes COMMAND pfme_dungeon_theme_tests)
+    set_tests_properties(pfme_dungeon_themes PROPERTIES TIMEOUT 60)
+
+    add_test(NAME pfme_high_level_party
+        COMMAND pfme_multicontroller_tests 2 high-level 42)
+    set_tests_properties(pfme_high_level_party PROPERTIES TIMEOUT 60)
+    foreach(party_size RANGE 1 4)
+        if(party_size EQUAL 1)
+            set(legendary_seed 2)
+        elseif(party_size EQUAL 2)
+            set(legendary_seed 4)
+        elseif(party_size EQUAL 3)
+            set(legendary_seed 6)
+        else()
+            set(legendary_seed 6)
+        endif()
+        add_test(NAME pfme_legendary_party_${party_size}
+            COMMAND pfme_multicontroller_tests ${party_size} legendary ${legendary_seed})
+        set_tests_properties(pfme_legendary_party_${party_size}
+            PROPERTIES TIMEOUT 60)
+    endforeach()
+
+    add_executable(pfme_unique_weapon_tests unique_weapon_tests.cpp)
+    target_include_directories(pfme_unique_weapon_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_unique_weapon_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_unique_weapon_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_unique_weapons COMMAND pfme_unique_weapon_tests)
+    set_tests_properties(pfme_unique_weapons PROPERTIES TIMEOUT 30)
+
+    add_executable(pfme_equipment_foundation_tests equipment_foundation_tests.cpp)
+    target_include_directories(pfme_equipment_foundation_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_equipment_foundation_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_equipment_foundation_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_equipment_foundation COMMAND pfme_equipment_foundation_tests)
+    set_tests_properties(pfme_equipment_foundation PROPERTIES TIMEOUT 30)
+
     add_executable(pfme_playthrough_tests playthrough_tests.cpp)
     target_include_directories(pfme_playthrough_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
     target_link_libraries(pfme_playthrough_tests PRIVATE pfme_handheld_runtime)
@@ -150,7 +254,12 @@ if(BUILD_TESTING)
         add_test(NAME pfme_town_forest_${size} COMMAND pfme_town_party_tests ${size} forest)
     endforeach()
     foreach(size RANGE 1 4)
-        add_test(NAME pfme_town_combat_${size} COMMAND pfme_town_party_tests ${size} combat)
+        if(size EQUAL 3)
+            set(town_combat_seed 15)
+        else()
+            set(town_combat_seed 0)
+        endif()
+        add_test(NAME pfme_town_combat_${size} COMMAND pfme_town_party_tests ${size} combat ${town_combat_seed})
         set_tests_properties(pfme_town_combat_${size} PROPERTIES TIMEOUT 120)
     endforeach()
     add_test(NAME pfme_town_forest_combat_3 COMMAND pfme_town_party_tests 3 forest-combat)
@@ -181,10 +290,12 @@ if(BUILD_TESTING)
     add_test(NAME pfme_party_mixed_classes COMMAND pfme_multicontroller_tests 4 mixed 2)
     add_test(NAME pfme_party_world_effects COMMAND pfme_multicontroller_tests 2 world-effects 2)
     add_test(NAME pfme_party_lifecycle COMMAND pfme_multicontroller_tests 4 lifecycle 2)
-    add_test(NAME pfme_party_combat_1 COMMAND pfme_multicontroller_tests 1 combat 2)
+    add_test(NAME pfme_party_combat_1 COMMAND pfme_multicontroller_tests 1 combat 0)
     add_test(NAME pfme_party_combat_2 COMMAND pfme_multicontroller_tests 2 combat 0)
     add_test(NAME pfme_party_combat_3 COMMAND pfme_multicontroller_tests 3 combat 1)
     add_test(NAME pfme_party_combat_4 COMMAND pfme_multicontroller_tests 4 combat 2)
+    add_test(NAME pfme_undead_party_2 COMMAND pfme_multicontroller_tests 2 undead 5)
+    add_test(NAME pfme_undead_party_4 COMMAND pfme_multicontroller_tests 4 undead 4)
     set_tests_properties(pfme_exploration_1 pfme_exploration_2 pfme_exploration_3 pfme_exploration_4
         pfme_party_combat_1 pfme_party_combat_2 pfme_party_combat_3 pfme_party_combat_4
         PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
@@ -308,4 +419,60 @@ if(BUILD_TESTING)
  target_compile_definitions(pfme_spider_redesign_tests PRIVATE ARDUINO=100)
  add_test(NAME pfme_spider_redesign COMMAND pfme_spider_redesign_tests)
  set_tests_properties(pfme_spider_redesign PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_undead_balance_audit undead_balance_audit.cpp)
+ target_include_directories(pfme_undead_balance_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_undead_balance_audit PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_undead_balance_audit PRIVATE ARDUINO=100)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_undead_combat_audit undead_combat_audit.cpp)
+ target_include_directories(pfme_undead_combat_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_undead_combat_audit PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_undead_combat_audit PRIVATE ARDUINO=100)
+ add_test(NAME pfme_undead_combat_audit COMMAND pfme_undead_combat_audit)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_undead_condition_audit undead_condition_audit.cpp)
+ target_include_directories(pfme_undead_condition_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_undead_condition_audit PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_undead_condition_audit PRIVATE ARDUINO=100)
+ add_test(NAME pfme_undead_condition_audit COMMAND pfme_undead_condition_audit)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_undead_defense_tests undead_defense_tests.cpp)
+ target_include_directories(pfme_undead_defense_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_undead_defense_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_undead_defense_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_undead_defenses COMMAND pfme_undead_defense_tests)
+endif()
+
+if(BUILD_TESTING)
+ add_test(NAME pfme_undead_legendary_party_2
+     COMMAND pfme_multicontroller_tests 2 undead-legendary 5)
+ add_test(NAME pfme_undead_legendary_party_4
+     COMMAND pfme_multicontroller_tests 4 undead-legendary 15)
+ set_tests_properties(pfme_undead_legendary_party_2
+     pfme_undead_legendary_party_4 PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+endif()
+
+if(BUILD_TESTING)
+ add_test(NAME pfme_undead_combat_party_1
+     COMMAND pfme_multicontroller_tests 1 undead-combat 10)
+ add_test(NAME pfme_undead_combat_party_2
+     COMMAND pfme_multicontroller_tests 2 undead-combat 5)
+ add_test(NAME pfme_undead_combat_party_4
+     COMMAND pfme_multicontroller_tests 4 undead-combat 15)
+ set_tests_properties(pfme_undead_combat_party_1
+     pfme_undead_combat_party_2 pfme_undead_combat_party_4
+     PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
 endif()

@@ -1,3 +1,4 @@
+#include "audio/audio.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
 #include "dungeon/riddlepuzzle.h"
@@ -5,7 +6,9 @@
 #include "dungeon/roomgen.h"
 #include "graphics/display.h"
 #include "graphics/sprites.h"
+#include "input/riddlemenu.h"
 #include "map/interaction.h"
+#include "map/playermovement.h"
 
 #include <array>
 #include <cstring>
@@ -30,6 +33,14 @@ Direction opposite(Direction direction)
         case DIR_WEST: return DIR_EAST;
         default: return DIR_WEST;
     }
+}
+
+Direction directionForDelta(int x, int y)
+{
+    if (x > 0 && y < 0) return DIR_NORTHEAST;
+    if (x > 0 && y > 0) return DIR_SOUTHEAST;
+    if (x < 0 && y > 0) return DIR_SOUTHWEST;
+    return DIR_NORTHWEST;
 }
 
 RoomConnection connectionFor(Direction direction)
@@ -173,6 +184,10 @@ void installStudy(const DungeonRoom& room, EncounterTheme theme)
 uint32_t renderStudy(const DungeonRoom& room, EncounterTheme theme)
 {
     installStudy(room, theme);
+    if (room.npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING)
+        updateCurrentRiddlemanDoorSequence(
+            millis() - RIDDLEMAN_DOOR_PRELUDE_MS -
+            RIDDLEMAN_DOOR_OPENING_MS / 2);
     const RoomMap before = dungeon.rooms[0].map;
     tft.fillScreen(ST77XX_BLACK);
     drawMapBackground();
@@ -221,19 +236,22 @@ void writeCaptures(const DungeonRoom& room, const char* directory)
         ENCOUNTER_SPIDER
     };
     for (EncounterTheme theme : THEMES)
-        for (uint8_t state = 0; state < 2; ++state)
+        for (uint8_t state = 0; state < 3; ++state)
         {
             DungeonRoom capture = room;
             capture.npcSpawn.puzzleState = state == 0
-                ? RIDDLE_ROOM_UNSOLVED : RIDDLE_ROOM_COMPLETE;
+                ? RIDDLE_ROOM_UNSOLVED
+                : (state == 1 ? RIDDLE_ROOM_DOOR_OPENING
+                              : RIDDLE_ROOM_COMPLETE);
             check(isRiddlemanExitLocked(
                       capture,
                       static_cast<Direction>(capture.npcSpawn.lockedExitDirection)) ==
-                      (state == 0),
+                      (state != 2),
                   "capture lock state");
             renderStudy(capture, theme);
             writeRaw(prefix + "bertram-" + themeName(theme) + "-" +
-                     (state == 0 ? "locked" : "unlocked") + ".rgb565");
+                     (state == 0 ? "closed" :
+                      (state == 1 ? "partial" : "open")) + ".rgb565");
         }
 }
 
@@ -265,6 +283,21 @@ void verifyOrientation(Direction direction)
         check(room.map.tiles[secondaryY + inwardY * depth]
                             [secondaryX + inwardX * depth] == TILE_FLOOR,
               "secondary hallway lane");
+
+        const int sideX = direction == DIR_NORTH || direction == DIR_SOUTH
+            ? 1 : 0;
+        const int sideY = direction == DIR_WEST || direction == DIR_EAST
+            ? 1 : 0;
+        const int lowX = primaryX < secondaryX ? primaryX : secondaryX;
+        const int lowY = primaryY < secondaryY ? primaryY : secondaryY;
+        const int highX = primaryX > secondaryX ? primaryX : secondaryX;
+        const int highY = primaryY > secondaryY ? primaryY : secondaryY;
+        check(room.map.tiles[lowY + inwardY * depth - sideY]
+                            [lowX + inwardX * depth - sideX] == TILE_WALL,
+              "first solid hallway wall");
+        check(room.map.tiles[highY + inwardY * depth + sideY]
+                            [highX + inwardX * depth + sideX] == TILE_WALL,
+              "second solid hallway wall");
     }
 
     const RoomConnection entry = connectionFor(opposite(direction));
@@ -299,6 +332,35 @@ void verifyOrientation(Direction direction)
           "orientation artwork renders");
 
     installStudy(room, ENCOUNTER_UNDEAD);
+    Entity* diagonalActor = getPlayerEntity(
+        dungeon.entities, dungeon.entityCount);
+    check(diagonalActor != nullptr, "diagonal collision actor");
+    const int sideX = direction == DIR_NORTH || direction == DIR_SOUTH ? 1 : 0;
+    const int sideY = direction == DIR_WEST || direction == DIR_EAST ? 1 : 0;
+    const int lowX = primaryX < secondaryX ? primaryX : secondaryX;
+    const int lowY = primaryY < secondaryY ? primaryY : secondaryY;
+    diagonalActor->x = static_cast<uint8_t>(lowX + inwardX * 6 - sideX);
+    diagonalActor->y = static_cast<uint8_t>(lowY + inwardY * 6 - sideY);
+    const int targetX = lowX + inwardX * 5;
+    const int targetY = lowY + inwardY * 5;
+    bool roomChanged = false;
+    check(!tryMovePlayerAuthoritative(
+              dungeon, SINGLE_PLAYER_ID,
+              directionForDelta(
+                  targetX - diagonalActor->x,
+                  targetY - diagonalActor->y),
+              false, roomChanged),
+          "hallway wall prevents diagonal corner clipping");
+
+    check(handleCurrentBertramRiddleResult(false),
+          "incorrect answer resolves normally");
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_UNSOLVED &&
+          isRiddlemanExitLocked(dungeon.rooms[0], direction) &&
+          dungeon.entityCount == 2,
+          "incorrect answer leaves closed doors and no reward");
+
+    installStudy(room, ENCOUNTER_UNDEAD);
+
     Direction found = DIR_NORTH;
     check(getCurrentRiddlemanExitDirectionAt(
               primaryX, primaryY, found) && found == direction,
@@ -314,10 +376,81 @@ void verifyOrientation(Direction direction)
           "secondary leaf uses puzzle interaction");
     check(!tryUnlockCurrentRiddleExit(direction),
           "unsolved riddle locks both leaves");
-    dungeon.rooms[0].npcSpawn.puzzleState = RIDDLE_ROOM_KEY_COLLECTED;
-    check(tryUnlockCurrentRiddleExit(direction) &&
+    const uint8_t entityCountBefore = dungeon.entityCount;
+    const RiddleDefinition* definition = getRiddleDefinition(
+        dungeon.rooms[0].npcSpawn.riddle.id);
+    check(definition != nullptr && openBertramRiddle(dungeon.entities[0]),
+          "Bertram riddle menu opens");
+    uint8_t correctDisplayIndex = 0;
+    while (correctDisplayIndex < 4 &&
+           dungeon.rooms[0].npcSpawn.riddle.answerOrder[correctDisplayIndex] !=
+               definition->correctAnswerIndex)
+        ++correctDisplayIndex;
+    check(correctDisplayIndex < 4, "displayed correct answer exists");
+    answerActiveBertramRiddle(correctDisplayIndex);
+    check(dungeon.rooms[0].npcSpawn.puzzleState ==
+              RIDDLE_ROOM_DOOR_OPENING &&
+          dungeon.entityCount == entityCountBefore,
+          "correct answer awards no puzzle key");
+    check(!tryUnlockCurrentRiddleExit(direction),
+          "opening leaves remain impassable");
+    const uint32_t startedAt = millis();
+    initAudio();
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS);
+    check(isSoundPlaying(), "ominous door sound begins once");
+    stopSound();
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS + 1);
+    check(!isSoundPlaying(), "door sound does not restart");
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS / 2);
+    const uint8_t partialFrame = getRiddlemanDoorAnimationFrame(
+        dungeon.rooms[0],
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS / 2);
+    check(partialFrame >= 3 && partialFrame <= 5,
+          "door reaches a partial animation frame");
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS);
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE &&
+          tryUnlockCurrentRiddleExit(direction),
+          "one completed sequence unlocks both leaves");
+    const DungeonRoom persistedOpen = dungeon.rooms[0];
+    installStudy(persistedOpen, ENCOUNTER_UNDEAD);
+    initAudio();
+    updateCurrentRiddlemanDoorSequence(millis());
+    check(!isSoundPlaying() &&
           dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE,
-          "one puzzle unlocks the shared connection");
+          "returning to persisted open room does not replay sequence");
+
+    DungeonRoom legacy = room;
+    legacy.npcSpawn.puzzleState = RIDDLE_ROOM_LEGACY_KEY_COLLECTED;
+    installStudy(legacy, ENCOUNTER_UNDEAD);
+    const uint32_t legacyStartedAt = millis();
+    updateCurrentRiddlemanDoorSequence(legacyStartedAt);
+    check(dungeon.rooms[0].npcSpawn.puzzleState ==
+              RIDDLE_ROOM_DOOR_OPENING,
+          "legacy collected-key state migrates to door opening");
+    updateCurrentRiddlemanDoorSequence(
+        legacyStartedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS);
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE,
+          "legacy state finishes as an open passage");
+    stopSound();
+
+    installStudy(room, ENCOUNTER_UNDEAD);
+    Entity* actor = getPlayerEntity(dungeon.entities, dungeon.entityCount);
+    check(actor != nullptr, "bypass actor");
+    actor->character.characterClass = CLASS_ROGUE;
+    check(attemptCurrentRiddlemanDoorBypass(direction, 100) ==
+              RIDDLEMAN_BYPASS_SUCCEEDED &&
+          dungeon.rooms[0].puzzleBypassed &&
+          dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING &&
+          isRiddlemanExitLocked(dungeon.rooms[0], direction),
+          "lock bypass uses the same opening sequence");
 }
 }
 
@@ -344,7 +477,8 @@ int main(int argc, char** argv)
               "lighting animation fits dirty-tile budget");
 
         std::array<uint32_t, 4> fingerprints{};
-        std::array<uint32_t, 4> unlockedFingerprints{};
+        std::array<uint32_t, 4> partialFingerprints{};
+        std::array<uint32_t, 4> openFingerprints{};
         static constexpr EncounterTheme THEMES[4] = {
             ENCOUNTER_GOBLIN,
             ENCOUNTER_UNDEAD,
@@ -354,11 +488,16 @@ int main(int argc, char** argv)
         for (size_t index = 0; index < fingerprints.size(); ++index)
         {
             fingerprints[index] = renderStudy(room, THEMES[index]);
-            DungeonRoom unlocked = room;
-            unlocked.npcSpawn.puzzleState = RIDDLE_ROOM_COMPLETE;
-            unlockedFingerprints[index] = renderStudy(unlocked, THEMES[index]);
-            check(fingerprints[index] != unlockedFingerprints[index],
-                  "locked and unlocked doors render distinctly");
+            DungeonRoom partial = room;
+            partial.npcSpawn.puzzleState = RIDDLE_ROOM_DOOR_OPENING;
+            partialFingerprints[index] = renderStudy(partial, THEMES[index]);
+            DungeonRoom open = room;
+            open.npcSpawn.puzzleState = RIDDLE_ROOM_COMPLETE;
+            openFingerprints[index] = renderStudy(open, THEMES[index]);
+            check(fingerprints[index] != partialFingerprints[index] &&
+                  partialFingerprints[index] != openFingerprints[index] &&
+                  fingerprints[index] != openFingerprints[index],
+                  "closed partial and open doors render distinctly");
         }
         for (size_t first = 0; first < fingerprints.size(); ++first)
             for (size_t second = first + 1;

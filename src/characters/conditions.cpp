@@ -6,6 +6,24 @@
 
 #include "characters.h"
 #include "data/dice.h"
+#include "dungeon/aberrationabilities.h"
+
+namespace {
+bool isSuppressibleMagicalBuff(ConditionType type) {
+    switch (type) {
+        case CONDITION_BLESSED: case CONDITION_HASTED:
+        case CONDITION_BLUR: case CONDITION_MAGE_ARMOR:
+        case CONDITION_BARKSKIN: case CONDITION_BUFF_AC:
+        case CONDITION_BUFF_ATTACK: case CONDITION_BUFF_SAVE:
+        case CONDITION_BULLS_STRENGTH: case CONDITION_CATS_GRACE:
+        case CONDITION_EAGLES_SPLENDOR: case CONDITION_OWLS_WISDOM:
+        case CONDITION_DIVINE_FAVOR: case CONDITION_SHIELD_OF_FAITH:
+        case CONDITION_HEROISM: case CONDITION_SHIELD:
+            return true;
+        default: return false;
+    }
+}
+}
 
 namespace
 {
@@ -17,9 +35,44 @@ ConditionModifiers getLegacyModifiers(ConditionType type, int value)
         case CONDITION_BLESSED:
         case CONDITION_BUFF_ATTACK: modifiers.attackBonus = value; break;
         case CONDITION_BUFF_AC:
-        case CONDITION_MAGE_ARMOR: modifiers.acBonus = value; break;
+        case CONDITION_MAGE_ARMOR:
+        case CONDITION_SHIELD:
+        case CONDITION_BARKSKIN:
+        case CONDITION_SHIELD_OF_FAITH: modifiers.acBonus = value; break;
+        case CONDITION_HASTED:
+            modifiers.attackBonus = 1;
+            modifiers.acBonus = 1;
+            modifiers.speedBonus = 6;
+            modifiers.bonusAttacks = 1;
+            break;
+        case CONDITION_BULLS_STRENGTH: modifiers.strBonus = value; break;
+        case CONDITION_CATS_GRACE: modifiers.dexBonus = value; break;
+        case CONDITION_EAGLES_SPLENDOR: modifiers.chaBonus = value; break;
+        case CONDITION_OWLS_WISDOM: modifiers.wisBonus = value; break;
+        case CONDITION_DIVINE_FAVOR:
+            modifiers.attackBonus = value;
+            modifiers.damageBonus = value;
+            break;
+        case CONDITION_HEROISM:
+            modifiers.attackBonus = value;
+            modifiers.saveBonus = value;
+            break;
+        case CONDITION_BANE:
+            modifiers.attackBonus = -value;
+            modifiers.saveBonus = -value;
+            break;
+        case CONDITION_ENFEEBLED: modifiers.strBonus = -value; break;
         case CONDITION_BUFF_SAVE: modifiers.saveBonus = value; break;
         case CONDITION_POISONED: modifiers.attackBonus = -value; break;
+        case CONDITION_SICKENED:
+            modifiers.attackBonus = -2;
+            modifiers.damageBonus = -2;
+            modifiers.saveBonus = -2;
+            break;
+        case CONDITION_LIFE_DRAIN:
+            modifiers.attackBonus = -2;
+            modifiers.saveBonus = -2;
+            break;
         case CONDITION_BLINDED: modifiers.attackBonus = -2; modifiers.acBonus = -2; break;
         case CONDITION_GRAPPLED:
             modifiers.attackBonus = -2;
@@ -71,12 +124,28 @@ bool canReceiveCondition(
     if (!isValidConditionType(type))
         return false;
 
-    if (type == CONDITION_SLEEPING &&
-        (character.creatureType == CREATURE_SKELETON ||
-         character.creatureType == CREATURE_ZOMBIE))
+    if ((character.creatureType == CREATURE_SKELETON ||
+         character.creatureType == CREATURE_ZOMBIE ||
+         character.creatureType == CREATURE_UNDEAD) &&
+        (type == CONDITION_SLEEPING || type == CONDITION_POISONED ||
+         type == CONDITION_SLOWING_VENOM || type == CONDITION_DISEASED ||
+         type == CONDITION_PARALYZED || type == CONDITION_SICKENED ||
+         type == CONDITION_LIFE_DRAIN || type == CONDITION_FRIGHTENED ||
+         type == CONDITION_CONFUSED ||
+         type == CONDITION_MENTAL_IMPAIRMENT))
     {
         return false;
     }
+
+    if (character.creatureType == CREATURE_OOZE &&
+        (type == CONDITION_SLEEPING || type == CONDITION_POISONED ||
+         type == CONDITION_SLOWING_VENOM || type == CONDITION_DISEASED ||
+         type == CONDITION_PARALYZED || type == CONDITION_STUNNED ||
+         type == CONDITION_SICKENED || type == CONDITION_FRIGHTENED ||
+         type == CONDITION_BLINDED || type == CONDITION_BANE ||
+         type == CONDITION_CONFUSED ||
+         type == CONDITION_MENTAL_IMPAIRMENT))
+        return false;
 
     return true;
 }
@@ -138,7 +207,7 @@ bool addCondition(Character& character,
                   const ConditionModifiers& modifiers,
                   int rounds)
 {
-    if (!isValidConditionType(type) || rounds < 0)
+    if (!canReceiveCondition(character, type) || rounds < 0)
         return false;
 
     int duration = rounds;
@@ -223,7 +292,7 @@ bool curePoison(Character& character)
 
 bool applySlowingVenom(Character& character, uint8_t saveDC)
 {
-    if (saveDC == 0)
+    if (saveDC == 0 || !canReceiveCondition(character, CONDITION_SLOWING_VENOM))
         return false;
     PoisonAffliction& poison = character.conditions.poison;
     poison.type = POISON_SLOWING_VENOM;
@@ -513,6 +582,10 @@ ConditionTurnResult processConditionsAtTurnStart(Character& character)
     // disabling condition therefore prevents exactly one turn even though it
     // expires during that turn's start processing.
     result.actionPrevented = !canCharacterAct(character);
+    // Confusion is brief and never authorizes inventory or travel actions.
+    // A one-in-three hesitation consumes this turn; other rolls act normally.
+    if (hasCondition(character, CONDITION_CONFUSED) && rollDie(3) == 1)
+        result.actionPrevented = true;
 
     for (uint8_t i = 0; i < character.conditions.timedDamageCount;)
     {
@@ -573,12 +646,15 @@ int getConditionDamageModifier(const Character& character)
 ConditionModifiers getActiveConditionModifiers(const Character& character)
 {
     ConditionModifiers modifiers;
+    const bool suppressed = isCharacterInBeholderAntimagic(character);
     uint8_t count = character.conditions.count;
     if (count > MAX_CONDITIONS_PER_CHARACTER)
         count = MAX_CONDITIONS_PER_CHARACTER;
 
     for (uint8_t i = 0; i < count; i++)
     {
+        if (suppressed && isSuppressibleMagicalBuff(
+            character.conditions.conditions[i].type)) continue;
         accumulateModifiers(modifiers, character.conditions.conditions[i].modifiers);
     }
     // Slow prevents temporary extra attacks while leaving ordinary iterative
@@ -601,6 +677,46 @@ int getConditionArmorClassModifier(const Character& character)
     return getActiveConditionModifiers(character).acBonus;
 }
 
+namespace
+{
+int getTypedArmorClassBonus(const Character& character, ConditionType type)
+{
+    if (isCharacterInBeholderAntimagic(character) &&
+        isSuppressibleMagicalBuff(type)) return 0;
+    const Condition* condition = getCondition(character, type);
+    return condition != nullptr ? condition->modifiers.acBonus : 0;
+}
+}
+
+int getConditionArmorBonus(const Character& character)
+{
+    return getTypedArmorClassBonus(character, CONDITION_MAGE_ARMOR);
+}
+
+int getConditionShieldBonus(const Character& character)
+{
+    return getTypedArmorClassBonus(character, CONDITION_SHIELD);
+}
+
+int getConditionNaturalArmorBonus(const Character& character)
+{
+    return getTypedArmorClassBonus(character, CONDITION_BARKSKIN);
+}
+
+int getConditionDeflectionBonus(const Character& character)
+{
+    return getTypedArmorClassBonus(character, CONDITION_SHIELD_OF_FAITH);
+}
+
+int getConditionDodgeArmorClassModifier(const Character& character)
+{
+    return getConditionArmorClassModifier(character) -
+        getConditionArmorBonus(character) -
+        getConditionShieldBonus(character) -
+        getConditionNaturalArmorBonus(character) -
+        getConditionDeflectionBonus(character);
+}
+
 int getConditionSaveModifier(const Character& character)
 {
     return getActiveConditionModifiers(character).saveBonus;
@@ -608,6 +724,14 @@ int getConditionSaveModifier(const Character& character)
 
 const char* getActionAffectingConditionMessage(const Character& character)
 {
+    if (hasCondition(character, CONDITION_PARALYZED))
+        return "You are paralyzed.";
+    if (hasCondition(character, CONDITION_FRIGHTENED))
+        return "You are frightened.";
+    if (hasCondition(character, CONDITION_SICKENED))
+        return "You are sickened (-2).";
+    if (hasCondition(character, CONDITION_LIFE_DRAIN))
+        return "Life drain weakens you (-2).";
     const bool prone = hasCondition(character, CONDITION_PRONE);
     const bool webbed = hasCondition(character, CONDITION_GRAPPLED) ||
         hasCondition(character, CONDITION_WEBBED);

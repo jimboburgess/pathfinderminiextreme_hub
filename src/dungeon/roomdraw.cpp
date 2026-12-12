@@ -28,6 +28,22 @@ constexpr uint16_t COLOR_VOID = ST77XX_BLACK;
 
 namespace
 {
+constexpr uint8_t NUMBER_DIGIT_ROWS[10][5] = {
+  {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7},
+  {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7},
+  {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7},
+  {7, 5, 7, 1, 7}
+};
+
+void drawCarvedDigit(int x, int y, uint8_t digit, uint16_t color)
+{
+  if (digit > 9) return;
+  for (uint8_t row = 0; row < 5; ++row)
+    for (uint8_t column = 0; column < 3; ++column)
+      if ((NUMBER_DIGIT_ROWS[digit][row] & (4u >> column)) != 0)
+        tft.fillRect(x + column * 2, y + row * 2, 2, 2, color);
+}
+
 void drawNumberTile(const DungeonRoom& room, int tileX, int tileY)
 {
   const int x = tileX * TILE_SIZE;
@@ -36,18 +52,36 @@ void drawNumberTile(const DungeonRoom& room, int tileX, int tileY)
       ? getPlayerEntity(dungeon.entities,dungeon.entityCount) : nullptr;
   const NumberTileVisualState state =
       getNumberTileVisualState(room, tileX, tileY, player);
-  const uint16_t background = state == NUMBER_TILE_FAILED ? 0x7800
-      : (state == NUMBER_TILE_SAFE_ACTIVE ? 0x03E0 : 0x3186);
+  const uint16_t background = state == NUMBER_TILE_FAILED ? 0x5800
+      : (state == NUMBER_TILE_SAFE_ACTIVE ? 0x02C0 : 0x18E3);
   const uint16_t border = state == NUMBER_TILE_FAILED ? 0xF800
-      : (state == NUMBER_TILE_SAFE_ACTIVE ? 0x07E0 : 0x7BEF);
+      : (state == NUMBER_TILE_SAFE_ACTIVE ? 0x07E0 : 0xBDF7);
   tft.fillRect(x, y, TILE_SIZE, TILE_SIZE, background);
   tft.drawRect(x, y, TILE_SIZE, TILE_SIZE, border);
-  tft.drawLine(x + 2, y + 2, x + 13, y + 2, border);
-  tft.setTextSize(1);
-  tft.setTextColor(ST77XX_WHITE, background);
-  tft.setCursor(x + 5, y + 4);
+  tft.drawRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4, 0x4208);
+  const NumberTilePuzzleState& puzzle = room.numberPuzzle;
+  const Direction exitDirection = static_cast<Direction>(
+      puzzle.lockedExitDirection);
+  const bool startEdge =
+      (exitDirection == DIR_EAST && tileX == puzzle.fieldX) ||
+      (exitDirection == DIR_WEST &&
+       tileX == puzzle.fieldX + puzzle.fieldWidth - 1) ||
+      (exitDirection == DIR_SOUTH && tileY == puzzle.fieldY) ||
+      (exitDirection == DIR_NORTH &&
+       tileY == puzzle.fieldY + puzzle.fieldHeight - 1);
+  const bool destinationEdge =
+      (exitDirection == DIR_EAST &&
+       tileX == puzzle.fieldX + puzzle.fieldWidth - 1) ||
+      (exitDirection == DIR_WEST && tileX == puzzle.fieldX) ||
+      (exitDirection == DIR_SOUTH &&
+       tileY == puzzle.fieldY + puzzle.fieldHeight - 1) ||
+      (exitDirection == DIR_NORTH && tileY == puzzle.fieldY);
+  if (startEdge)
+    tft.drawRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2, 0x07FF);
+  else if (destinationEdge)
+    tft.drawRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2, 0xFFE0);
   const uint8_t digit = getNumberPuzzleDigitAt(room, tileX, tileY);
-  if (digit <= 9) tft.print(static_cast<unsigned>(digit));
+  drawCarvedDigit(x + 5, y + 3, digit, ST77XX_WHITE);
 }
 
 void drawNumberCluePlaque(int tileX, int tileY)
@@ -56,12 +90,18 @@ void drawNumberCluePlaque(int tileX, int tileY)
   const int y = tileY * TILE_SIZE;
   tft.drawRGBBitmap(x, y, dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
                     TILE_SIZE, TILE_SIZE);
-  tft.fillRoundRect(x + 2, y + 3, 12, 10, 2, 0x7BEF);
-  tft.drawRoundRect(x + 2, y + 3, 12, 10, 2, 0xFFE0);
+  tft.fillRect(x + 2, y + 13, 12, 3, 0x3186);
+  tft.fillRect(x + 4, y + 11, 8, 3, 0x632C);
+  tft.fillRoundRect(x + 2, y + 1, 12, 11, 2, 0xA514);
+  tft.drawRoundRect(x + 2, y + 1, 12, 11, 2, 0xFFE0);
+  tft.drawLine(x + 4, y + 3, x + 11, y + 3, 0xD69A);
   tft.setTextSize(1);
-  tft.setTextColor(0x0000, 0x7BEF);
-  tft.setCursor(x + 5, y + 5);
+  tft.setTextColor(0x0000, 0xA514);
+  tft.setCursor(x + 6, y + 4);
   tft.print('?');
+  tft.drawFastHLine(x + 3, y + 8, 3, 0x4208);
+  tft.drawFastVLine(x + 4, y + 7, 3, 0x4208);
+  tft.drawFastHLine(x + 10, y + 8, 3, 0x4208);
 }
 
 // Muted colors keep environmental clues readable at 16x16 without turning
@@ -486,28 +526,39 @@ void drawBertramLight(
   if (distance > radius) return;
 
   static constexpr uint16_t LIGHT_COLORS[4][4] = {
-      {0xFD20, 0xB347, 0x7A85, 0x59E4},
-      {0xFC80, 0xAB06, 0x7265, 0x51C4},
-      {0xFBE0, 0xA306, 0x6A45, 0x49A4},
-      {0xFD80, 0xBB67, 0x7AA5, 0x5A04}};
+      {0xD3C4, 0x9AA4, 0x6A04, 0x49A4},
+      {0xCB84, 0x9264, 0x61E4, 0x4184},
+      {0xD3A4, 0x9A84, 0x6A24, 0x49A4},
+      {0xDBC4, 0xA2C4, 0x7244, 0x51C4}};
   const uint8_t frame = distance == 3
       ? 0 : getCurrentTorchAnimationFrame(sourcePhase);
   const uint16_t color = LIGHT_COLORS[frame][distance];
   const int x = tileX * TILE_SIZE;
   const int y = tileY * TILE_SIZE;
-  const uint8_t seed = static_cast<uint8_t>(tileX * 5 + tileY * 3 + frame);
-  tft.drawPixel(x + 2 + seed % 5, y + 3, color);
-  tft.drawPixel(x + 11, y + 5 + seed % 6, color);
-  tft.drawPixel(x + 4 + seed % 7, y + 13, color);
-  if (distance <= 2)
-  {
-    tft.drawFastHLine(x + 5, y + 8, distance == 0 ? 6 : 4, color);
-    tft.drawPixel(x + 13, y + 13 - (seed % 4), color);
-  }
+  const uint8_t phaseOffset = static_cast<uint8_t>(
+      (tileX * 3 + tileY * 5 + frame) & 1);
   if (distance == 0)
   {
-    tft.drawPixel(x + 8, y + 2, 0xFEA0);
-    tft.drawPixel(x + 3, y + 10, 0xFBE0);
+    for (int row = 3; row <= 12; row += 2)
+      tft.drawFastHLine(x + 3 + ((row + phaseOffset) & 1), y + row, 10, color);
+    tft.drawFastHLine(x + 5, y + 2, 6, 0xE4A4);
+  }
+  else if (distance == 1)
+  {
+    for (int row = 4; row <= 12; row += 4)
+      tft.drawFastHLine(x + 4 + ((row + phaseOffset) & 2), y + row, 7, color);
+    tft.drawFastVLine(x + 3, y + 6, 5, color);
+  }
+  else if (distance == 2)
+  {
+    tft.drawFastHLine(x + 5 + phaseOffset, y + 6, 5, color);
+    tft.drawFastHLine(x + 4, y + 10, 4, color);
+    tft.drawPixel(x + 11, y + 9, color);
+  }
+  else
+  {
+    tft.drawFastHLine(x + 6, y + 8, 3, color);
+    tft.drawPixel(x + 10 + phaseOffset, y + 11, color);
   }
 }
 
@@ -568,6 +619,54 @@ void drawBertramRunner(
     tft.drawFastHLine(x + 4, y + 7, 8, 0x7920);
     tft.drawPixel(x + 5, y + 6, 0xC5A0);
     tft.drawPixel(x + 10, y + 8, 0xC5A0);
+  }
+}
+
+void drawBertramHallWall(
+    int x,
+    int y,
+    const BertramPalette& palette,
+    EncounterTheme theme,
+    int tangent,
+    int bossDepth,
+    int firstLane,
+    int secondLane,
+    Direction direction)
+{
+  const bool firstSide = tangent == firstLane - 1;
+  tft.fillRect(x, y, 16, 16, 0x1082);
+  tft.drawFastHLine(x, y + 5 + (bossDepth & 1), 16, palette.stoneDark);
+  tft.drawFastHLine(x, y + 12, 16, palette.stone);
+  tft.drawFastVLine(x + 5 + ((bossDepth * 3) % 6), y, 6, palette.stone);
+  tft.drawFastVLine(x + 10 - ((bossDepth * 2) % 5), y + 7, 5,
+                    palette.stoneDark);
+  if (direction == DIR_NORTH || direction == DIR_SOUTH)
+    tft.drawFastVLine(x + (firstSide ? 15 : 0), y, 16, palette.stoneLight);
+  else
+    tft.drawFastHLine(x, y + (firstSide ? 15 : 0), 16, palette.stoneLight);
+  tft.drawPixel(x + 3 + (bossDepth % 8), y + 3, palette.stoneLight);
+
+  if (bossDepth != 3) return;
+  if (theme == ENCOUNTER_SPIDER)
+  {
+    tft.drawLine(x + 4, y + 3, x + 11, y + 10, 0x630C);
+    tft.drawLine(x + 11, y + 3, x + 7, y + 7, 0x8C71);
+  }
+  else if (theme == ENCOUNTER_UNDEAD)
+  {
+    tft.drawPixel(x + 6, y + 6, 0xBDF7);
+    tft.drawPixel(x + 9, y + 6, 0xBDF7);
+    tft.drawFastHLine(x + 6, y + 9, 4, 0x738E);
+  }
+  else if (theme == ENCOUNTER_ABERRATION)
+  {
+    tft.drawCircle(x + 8, y + 8, 4, palette.accent);
+    tft.drawPixel(x + 8, y + 8, 0x0010);
+  }
+  else if (theme == ENCOUNTER_GOBLIN)
+  {
+    tft.drawLine(x + 5, y + 5, x + 11, y + 11, 0x7920);
+    tft.drawLine(x + 11, y + 5, x + 5, y + 11, 0xC5A0);
   }
 }
 
@@ -754,92 +853,82 @@ void drawBertramBossDoor(
   const bool firstLeaf = coordinates.tangent == firstTangent;
   const bool horizontalLeaves =
       direction == DIR_NORTH || direction == DIR_SOUTH;
-  const bool locked = isRiddlemanExitLocked(room, direction);
+  const uint8_t frame = getRiddlemanDoorAnimationFrame(room, millis());
+  const bool locked = frame == 0;
+  const int openedPixels = frame * 9 / (RIDDLEMAN_DOOR_FRAME_COUNT - 1);
+  const int panelSpan = 13 - openedPixels;
   const int x = tileX * TILE_SIZE;
   const int y = tileY * TILE_SIZE;
-  tft.fillRect(x, y, 16, 16, palette.stoneDark);
+  tft.fillRect(x, y, 16, 16, 0x0000);
   if (horizontalLeaves)
   {
-    const int outerInset = firstLeaf ? 3 : 0;
-    tft.fillRect(x + outerInset, y + 3, 13, 13, palette.woodDark);
-    tft.fillRect(x + outerInset + 1, y + 4, 12, 12, palette.wood);
+    const int panelX = firstLeaf ? x + 3 : x + 13 - panelSpan;
+    tft.fillRect(panelX, y + 3, panelSpan, 13, palette.woodDark);
+    if (panelSpan > 2)
+      tft.fillRect(panelX + 1, y + 4, panelSpan - 1, 12, palette.wood);
     tft.drawFastHLine(x, y + 1, 16, palette.stoneLight);
     tft.drawFastHLine(x, y + 2, 16, palette.stone);
     tft.drawFastVLine(
         x + (firstLeaf ? 2 : 13), y + 2, 14, palette.stoneLight);
-    for (int plank = 0; plank < 3; ++plank)
-      tft.drawFastVLine(
-          x + outerInset + 3 + plank * 4, y + 4, 12,
-          plank == 1 ? palette.woodLight : palette.woodDark);
-    tft.drawFastHLine(x + outerInset + 1, y + 7, 12, 0x4208);
-    tft.drawFastHLine(x + outerInset + 1, y + 13, 12, 0x4208);
-    tft.drawPixel(x + (firstLeaf ? 5 : 11), y + 7, 0xBDF7);
-    tft.drawPixel(x + (firstLeaf ? 5 : 11), y + 13, 0xBDF7);
-    tft.drawFastVLine(x + (firstLeaf ? 15 : 0), y + 3, 13, 0x0000);
-    const int handleX = x + (firstLeaf ? 13 : 2);
-    tft.fillCircle(handleX, y + 10, 1, palette.accent);
-    tft.drawPixel(handleX, y + 11, 0x18E3);
+    if (panelSpan > 5)
+    {
+      for (int plank = 3; plank < panelSpan - 1; plank += 4)
+        tft.drawFastVLine(panelX + plank, y + 4, 12, palette.woodDark);
+      tft.drawFastHLine(panelX + 1, y + 7, panelSpan - 1, 0x4208);
+      tft.drawFastHLine(panelX + 1, y + 13, panelSpan - 1, 0x4208);
+      const int handleX = firstLeaf ? panelX + panelSpan - 2 : panelX + 2;
+      tft.fillCircle(handleX, y + 10, 1, palette.accent);
+    }
+    tft.drawFastVLine(
+        firstLeaf ? panelX + panelSpan - 1 : panelX,
+        y + 3, 13, palette.woodLight);
     if (locked)
     {
+      const int outerInset = firstLeaf ? 3 : 0;
       tft.fillRect(x + outerInset + 1, y + 9, 12, 3, 0x4208);
       tft.drawFastHLine(x + outerInset + 2, y + 9, 10, 0x8C71);
       tft.drawPixel(x + (firstLeaf ? 14 : 1), y + 10, 0xC5A0);
     }
-    else
-    {
-      tft.fillTriangle(
-          x + (firstLeaf ? 15 : 0), y + 4,
-          x + (firstLeaf ? 12 : 3), y + 15,
-          x + (firstLeaf ? 15 : 0), y + 15, 0x0000);
-      tft.drawFastVLine(
-          x + (firstLeaf ? 14 : 1), y + 5, 9, palette.woodLight);
-    }
   }
   else
   {
-    const int outerInset = firstLeaf ? 3 : 0;
-    tft.fillRect(x + 3, y + outerInset, 13, 13, palette.woodDark);
-    tft.fillRect(x + 4, y + outerInset + 1, 12, 12, palette.wood);
+    const int panelY = firstLeaf ? y + 3 : y + 13 - panelSpan;
+    tft.fillRect(x + 3, panelY, 13, panelSpan, palette.woodDark);
+    if (panelSpan > 2)
+      tft.fillRect(x + 4, panelY + 1, 12, panelSpan - 1, palette.wood);
     tft.drawFastVLine(x + 1, y, 16, palette.stoneLight);
     tft.drawFastVLine(x + 2, y, 16, palette.stone);
     tft.drawFastHLine(
         x + 2, y + (firstLeaf ? 2 : 13), 14, palette.stoneLight);
-    for (int plank = 0; plank < 3; ++plank)
-      tft.drawFastHLine(
-          x + 4, y + outerInset + 3 + plank * 4, 12,
-          plank == 1 ? palette.woodLight : palette.woodDark);
-    tft.drawFastVLine(x + 7, y + outerInset + 1, 12, 0x4208);
-    tft.drawFastVLine(x + 13, y + outerInset + 1, 12, 0x4208);
-    tft.drawPixel(x + 7, y + (firstLeaf ? 5 : 11), 0xBDF7);
-    tft.drawPixel(x + 13, y + (firstLeaf ? 5 : 11), 0xBDF7);
-    tft.drawFastHLine(x + 3, y + (firstLeaf ? 15 : 0), 13, 0x0000);
-    const int handleY = y + (firstLeaf ? 13 : 2);
-    tft.fillCircle(x + 10, handleY, 1, palette.accent);
-    tft.drawPixel(x + 11, handleY, 0x18E3);
+    if (panelSpan > 5)
+    {
+      for (int plank = 3; plank < panelSpan - 1; plank += 4)
+        tft.drawFastHLine(x + 4, panelY + plank, 12, palette.woodDark);
+      tft.drawFastVLine(x + 7, panelY + 1, panelSpan - 1, 0x4208);
+      tft.drawFastVLine(x + 13, panelY + 1, panelSpan - 1, 0x4208);
+      const int handleY = firstLeaf ? panelY + panelSpan - 2 : panelY + 2;
+      tft.fillCircle(x + 10, handleY, 1, palette.accent);
+    }
+    tft.drawFastHLine(
+        x + 3,
+        firstLeaf ? panelY + panelSpan - 1 : panelY,
+        13, palette.woodLight);
     if (locked)
     {
+      const int outerInset = firstLeaf ? 3 : 0;
       tft.fillRect(x + 9, y + outerInset + 1, 3, 12, 0x4208);
       tft.drawFastVLine(x + 9, y + outerInset + 2, 10, 0x8C71);
       tft.drawPixel(x + 10, y + (firstLeaf ? 14 : 1), 0xC5A0);
     }
-    else
-    {
-      tft.fillTriangle(
-          x + 4, y + (firstLeaf ? 15 : 0),
-          x + 15, y + (firstLeaf ? 12 : 3),
-          x + 15, y + (firstLeaf ? 15 : 0), 0x0000);
-      tft.drawFastHLine(
-          x + 5, y + (firstLeaf ? 14 : 1), 9, palette.woodLight);
-    }
   }
 
-  if (theme == ENCOUNTER_SPIDER)
+  if (frame < 5 && theme == ENCOUNTER_SPIDER)
   {
     tft.drawLine(x + 4, y + 4, x + 14, y + 14, 0x8C71);
     tft.drawLine(x + 14, y + 4, x + 9, y + 9, 0xBDF7);
     tft.drawLine(x + 14, y + 9, x + 9, y + 9, 0x8C71);
   }
-  else if (theme == ENCOUNTER_UNDEAD)
+  else if (frame < 5 && theme == ENCOUNTER_UNDEAD)
   {
     tft.drawPixel(x + 9, y + 5, 0xD69A);
     tft.drawFastHLine(x + 8, y + 7, 3, 0xD69A);
@@ -847,12 +936,12 @@ void drawBertramBossDoor(
     tft.drawPixel(x + 10, y + 6, 0xD69A);
     tft.drawPixel(x + 9, y + 8, 0x7BEF);
   }
-  else if (theme == ENCOUNTER_ABERRATION)
+  else if (frame < 5 && theme == ENCOUNTER_ABERRATION)
   {
     tft.drawCircle(x + 9, y + 7, 3, palette.accent);
     tft.drawPixel(x + 9, y + 7, 0x0010);
   }
-  else if (theme == ENCOUNTER_GOBLIN)
+  else if (frame < 5 && theme == ENCOUNTER_GOBLIN)
   {
     tft.drawLine(x + 6, y + 5, x + 12, y + 11, 0x7920);
     tft.drawLine(x + 12, y + 5, x + 6, y + 11, 0xC5A0);
@@ -960,6 +1049,14 @@ void drawBertramStudyTile(
        coordinates.tangent == secondaryCoordinates.tangent);
   if (tile == TILE_FLOOR && inHall)
     drawBertramRunner(
+        x, y, palette, theme,
+        coordinates.tangent, coordinates.bossDepth,
+        firstLane, secondLane, direction);
+  if (tile == TILE_WALL && coordinates.bossDepth >= 1 &&
+      coordinates.bossDepth <= 5 &&
+      (coordinates.tangent == firstLane - 1 ||
+       coordinates.tangent == secondLane + 1))
+    drawBertramHallWall(
         x, y, palette, theme,
         coordinates.tangent, coordinates.bossDepth,
         firstLane, secondLane, direction);
@@ -1286,6 +1383,10 @@ bool isBertramStudyAnimatedTile(
       tileY < 0 || tileY >= ROOM_HEIGHT)
     return false;
 
+  if (room.npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING &&
+      isRiddlemanBossDoorTile(room, tileX, tileY))
+    return true;
+
   const Direction direction = static_cast<Direction>(
       room.npcSpawn.lockedExitDirection);
   const int fireplaceCenter = getBertramFireplaceCenter(room, direction);
@@ -1406,6 +1507,25 @@ void drawTile(int tileX, int tileY, TileType tile) {
       drawSpriteTransparent(
           tileX * TILE_SIZE, tileY * TILE_SIZE, dungeonRubble16x16);
       return;
+
+    case TILE_BARREL_DEBRIS:
+    {
+      const int x = tileX * TILE_SIZE;
+      const int y = tileY * TILE_SIZE;
+      tft.drawRGBBitmap(x, y,
+                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
+                        TILE_SIZE, TILE_SIZE);
+      constexpr uint16_t woodDark = 0x59C3;
+      constexpr uint16_t wood = 0x9B66;
+      constexpr uint16_t woodLight = 0xCC89;
+      tft.fillRect(x + 2, y + 10, 7, 2, wood);
+      tft.drawFastHLine(x + 4, y + 9, 7, woodLight);
+      tft.fillRect(x + 9, y + 12, 5, 2, woodDark);
+      tft.drawLine(x + 3, y + 13, x + 8, y + 7, woodDark);
+      tft.drawLine(x + 11, y + 10, x + 13, y + 7, wood);
+      tft.drawPixel(x + 6, y + 13, woodLight);
+      return;
+    }
 
     case TILE_PILLAR:
       // Pillars are transparent blocking dressing over the normal floor.

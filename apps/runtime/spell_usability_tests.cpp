@@ -120,6 +120,16 @@ int main()
         enterTestDungeon();
         Entity* actor = prepareOpenRoom();
 
+        check(getAbilityDurationRounds(ABILITY_HASTE, 3, 5) == 3 &&
+              getAbilityDurationRounds(ABILITY_HASTE, 12, 5) == 12,
+              "rounds-per-level duration scales with caster level");
+        check(getAbilityDurationRounds(ABILITY_SHIELD, 5, 10) == 50,
+              "minutes-per-level duration converts to rounds");
+        check(getAbilityDurationRounds(ABILITY_MAGE_ARMOR, 5, 10) == 3000,
+              "hours-per-level duration converts to rounds");
+        check(getAbilityDurationRounds(ABILITY_CAUSE_FEAR, 20, 3) == 3,
+              "fixed spell duration remains fixed");
+
         const Ability* magicMissile = getAbility(ABILITY_MAGIC_MISSILE);
         const Ability* fireball = getAbility(ABILITY_FIREBALL);
         check(magicMissile != nullptr && fireball != nullptr,
@@ -233,6 +243,11 @@ int main()
               "selected-origin Fireball resolves around wall edge");
         check(burstTarget->character.health.currentHP < burstTargetHP,
               "Fireball resolver matches origin-based preview");
+        const AbilityVisualEvent& fireballVisual = getLastAbilityVisualEvent();
+        check(fireballVisual.type == SPELL_VISUAL_AREA &&
+              fireballVisual.damageType == DAMAGE_FIRE &&
+              fireballVisual.tileCount == 8,
+              "Fireball animation event matches its eight legal affected tiles");
         burstTarget->active = false;
         actor->character.magic.currentMP = burstCasterMP;
         dungeon.rooms[dungeon.currentRoom].map.tiles[6][9] = TILE_FLOOR;
@@ -255,14 +270,50 @@ int main()
               "exploration heal spends MP on commit");
 
         learnAbility(actor->character, ABILITY_SHIELD);
-        removeCondition(actor->character, CONDITION_BUFF_AC);
+        removeCondition(actor->character, CONDITION_SHIELD);
+        actor->character.equipment.equipped[SLOT_ARMOR] = {};
+        actor->character.equipment.equipped[SLOT_SHIELD] = {};
+        const int unprotectedAC = getArmorClass(actor->character);
         const int shieldMP = actor->character.magic.currentMP;
         beginPlayerAbility(ABILITY_SHIELD);
         check(!combat.active, "exploration buff does not start combat");
         check(actor->character.magic.currentMP == shieldMP - 2,
               "exploration buff spends MP");
-        check(hasCondition(actor->character, CONDITION_BUFF_AC),
-              "exploration buff applies shared condition");
+        check(hasCondition(actor->character, CONDITION_SHIELD),
+              "Shield applies its typed condition");
+        check(getArmorClass(actor->character) == unprotectedAC + 4,
+              "Shield immediately updates effective and displayed AC");
+        check(getCondition(actor->character, CONDITION_SHIELD)->roundsRemaining == 50,
+              "Shield uses caster-level duration");
+
+        actor->turn = TurnState{};
+        learnAbility(actor->character, ABILITY_MAGE_ARMOR);
+        AbilityResolution armor = resolveAbility(
+            *actor, actor, ABILITY_MAGE_ARMOR);
+        check(armor.result == ABILITY_RESULT_SUCCESS,
+              "Mage Armor resolves on its caster");
+        check(getArmorClass(actor->character) == unprotectedAC + 8,
+              "Mage Armor armor bonus stacks with Shield shield bonus");
+        const Condition* mageArmor = getCondition(
+            actor->character, CONDITION_MAGE_ARMOR);
+        check(mageArmor != nullptr && mageArmor->roundsRemaining == 3000,
+              "Mage Armor applies one hour per caster level");
+        const AbilityVisualEvent& armorVisual = getLastAbilityVisualEvent();
+        check(armorVisual.type == SPELL_VISUAL_PROTECTION &&
+              armorVisual.abilityID == ABILITY_MAGE_ARMOR &&
+              armorVisual.targetX == actor->x &&
+              armorVisual.targetY == actor->y,
+              "Mage Armor visual event matches the actual recipient");
+        actor->turn = TurnState{};
+        const int armorAC = getArmorClass(actor->character);
+        check(resolveAbility(*actor, actor, ABILITY_MAGE_ARMOR).result ==
+                  ABILITY_RESULT_SUCCESS,
+              "Mage Armor can be refreshed");
+        check(getArmorClass(actor->character) == armorAC,
+              "Mage Armor refresh does not stack its armor bonus");
+        removeCondition(actor->character, CONDITION_MAGE_ARMOR);
+        check(getArmorClass(actor->character) == unprotectedAC + 4,
+              "Mage Armor AC is removed when the condition expires");
 
         Entity remoteEnemy{};
         remoteEnemy.active = true;
@@ -289,7 +340,7 @@ int main()
               "empty-room area spell spends its normal MP");
 
         Entity* target = spawnTarget(10, 6);
-        removeCondition(actor->character, CONDITION_BUFF_AC);
+        removeCondition(actor->character, CONDITION_SHIELD);
         const int unawareBuffMP = actor->character.magic.currentMP;
         beginPlayerAbility(ABILITY_SHIELD);
         check(!combat.active,
@@ -299,7 +350,7 @@ int main()
         check(actor->character.magic.currentMP == unawareBuffMP - 2,
               "unaware-room buff spends normal MP");
 
-        removeCondition(actor->character, CONDITION_BUFF_AC);
+        removeCondition(actor->character, CONDITION_SHIELD);
         target->awareOfPlayer = true;
         actor->character.magic.currentMP = 40;
         actor->turn = TurnState{};

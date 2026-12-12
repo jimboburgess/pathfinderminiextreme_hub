@@ -356,8 +356,8 @@ void addLootItem(LootData& loot,
 
 ItemID rollEquipmentBaseItem(LootQuality quality)
 {
-    // Masterwork armor has no implemented mechanical benefit in this pass, so
-    // a masterwork-quality result deliberately selects a manufactured weapon.
+    // Preserve the established weapon-only masterwork drop distribution.
+    // createLootEquipment also supports explicit masterwork armor/shields.
     if (quality == LOOT_QUALITY_MASTERWORK)
     {
         return equipmentWeapons[random(
@@ -493,6 +493,11 @@ void addHumanoidEquipmentLoot(LootData& loot, const Monster& monster)
     {
         addLootItem(loot, monster.armor);
     }
+
+    const Item* shield = getItem(monster.shield);
+    if (shield != nullptr && shield->type == ITEMTYPE_SHIELD &&
+        random(100) < 55)
+        addLootItem(loot, monster.shield);
 }
 
 void addLootForTable(LootData& loot, LootTableID table)
@@ -623,10 +628,10 @@ ItemInstance createLootEquipment(ItemID baseItem,
                                  uint8_t desiredWeaponProperties)
 {
     const Item* definition = getItem(baseItem);
-    if (definition == nullptr)
+    if (definition == nullptr || isUniqueWeapon(baseItem))
         return makeItemInstance(ITEM_NONE);
     if (quality == LOOT_QUALITY_MASTERWORK)
-        return makeMasterworkWeapon(baseItem);
+        return makeMasterworkEquipment(baseItem);
 
     const uint8_t effectiveBonus = getLootQualityEffectiveBonus(quality);
     if (effectiveBonus == 0)

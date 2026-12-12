@@ -28,7 +28,7 @@ enum ShopPurchaseResult
 
 ShopPurchaseResult purchaseShopItem(Character& character,
                                     const ItemInstance& instance,
-                                    uint16_t price);
+                                    uint32_t price);
 
 void openTownShop();
 void openShopBuyMenu();

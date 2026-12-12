@@ -1,0 +1,917 @@
+level,party_size,boss_id,boss_name,escort_id,escort_name,count
+1,1,14,Goblin Chieftain,1,Goblin,1000
+1,1,14,Goblin Chieftain,2,Goblin Archer,1000
+1,2,14,Goblin Chieftain,1,Goblin,1000
+1,2,14,Goblin Chieftain,2,Goblin Archer,1000
+1,3,14,Goblin Chieftain,1,Goblin,1000
+1,3,14,Goblin Chieftain,2,Goblin Archer,1000
+1,4,14,Goblin Chieftain,1,Goblin,1000
+1,4,14,Goblin Chieftain,2,Goblin Archer,1000
+2,1,14,Goblin Chieftain,1,Goblin,1000
+2,1,14,Goblin Chieftain,2,Goblin Archer,1000
+2,2,14,Goblin Chieftain,1,Goblin,1000
+2,2,14,Goblin Chieftain,2,Goblin Archer,1000
+2,3,14,Goblin Chieftain,1,Goblin,1000
+2,3,14,Goblin Chieftain,2,Goblin Archer,1000
+2,4,14,Goblin Chieftain,1,Goblin,1000
+2,4,14,Goblin Chieftain,2,Goblin Archer,1000
+3,1,14,Goblin Chieftain,1,Goblin,463
+3,1,14,Goblin Chieftain,2,Goblin Archer,371
+3,1,14,Goblin Chieftain,17,Hobgoblin Soldier,458
+3,1,14,Goblin Chieftain,21,Goblin Shaman,708
+3,2,14,Goblin Chieftain,1,Goblin,488
+3,2,14,Goblin Chieftain,2,Goblin Archer,368
+3,2,14,Goblin Chieftain,17,Hobgoblin Soldier,452
+3,2,14,Goblin Chieftain,21,Goblin Shaman,692
+3,3,14,Goblin Chieftain,1,Goblin,448
+3,3,14,Goblin Chieftain,2,Goblin Archer,400
+3,3,14,Goblin Chieftain,17,Hobgoblin Soldier,457
+3,3,14,Goblin Chieftain,21,Goblin Shaman,695
+3,4,14,Goblin Chieftain,1,Goblin,456
+3,4,14,Goblin Chieftain,2,Goblin Archer,356
+3,4,14,Goblin Chieftain,17,Hobgoblin Soldier,489
+3,4,14,Goblin Chieftain,21,Goblin Shaman,699
+4,1,14,Goblin Chieftain,1,Goblin,335
+4,1,14,Goblin Chieftain,2,Goblin Archer,538
+4,1,14,Goblin Chieftain,17,Hobgoblin Soldier,333
+4,1,14,Goblin Chieftain,21,Goblin Shaman,794
+4,2,14,Goblin Chieftain,1,Goblin,293
+4,2,14,Goblin Chieftain,2,Goblin Archer,555
+4,2,14,Goblin Chieftain,17,Hobgoblin Soldier,329
+4,2,14,Goblin Chieftain,21,Goblin Shaman,823
+4,3,14,Goblin Chieftain,1,Goblin,314
+4,3,14,Goblin Chieftain,2,Goblin Archer,563
+4,3,14,Goblin Chieftain,17,Hobgoblin Soldier,318
+4,3,14,Goblin Chieftain,21,Goblin Shaman,805
+4,4,14,Goblin Chieftain,1,Goblin,345
+4,4,14,Goblin Chieftain,2,Goblin Archer,512
+4,4,14,Goblin Chieftain,17,Hobgoblin Soldier,368
+4,4,14,Goblin Chieftain,21,Goblin Shaman,775
+5,1,14,Goblin Chieftain,2,Goblin Archer,104
+5,1,14,Goblin Chieftain,3,Bugbear,254
+5,1,14,Goblin Chieftain,21,Goblin Shaman,176
+5,1,14,Goblin Chieftain,22,Goblin Sorcerer,326
+5,1,18,Hobgoblin Captain,1,Goblin,402
+5,1,18,Hobgoblin Captain,17,Hobgoblin Soldier,326
+5,1,18,Hobgoblin Captain,21,Goblin Shaman,250
+5,1,18,Hobgoblin Captain,22,Goblin Sorcerer,162
+5,2,14,Goblin Chieftain,2,Goblin Archer,100
+5,2,14,Goblin Chieftain,3,Bugbear,249
+5,2,14,Goblin Chieftain,21,Goblin Shaman,144
+5,2,14,Goblin Chieftain,22,Goblin Sorcerer,293
+5,2,18,Hobgoblin Captain,1,Goblin,419
+5,2,18,Hobgoblin Captain,17,Hobgoblin Soldier,334
+5,2,18,Hobgoblin Captain,21,Goblin Shaman,276
+5,2,18,Hobgoblin Captain,22,Goblin Sorcerer,185
+5,3,14,Goblin Chieftain,2,Goblin Archer,87
+5,3,14,Goblin Chieftain,3,Bugbear,242
+5,3,14,Goblin Chieftain,21,Goblin Shaman,170
+5,3,14,Goblin Chieftain,22,Goblin Sorcerer,325
+5,3,18,Hobgoblin Captain,1,Goblin,377
+5,3,18,Hobgoblin Captain,17,Hobgoblin Soldier,339
+5,3,18,Hobgoblin Captain,21,Goblin Shaman,254
+5,3,18,Hobgoblin Captain,22,Goblin Sorcerer,206
+5,4,14,Goblin Chieftain,2,Goblin Archer,107
+5,4,14,Goblin Chieftain,3,Bugbear,272
+5,4,14,Goblin Chieftain,21,Goblin Shaman,160
+5,4,14,Goblin Chieftain,22,Goblin Sorcerer,325
+5,4,18,Hobgoblin Captain,1,Goblin,404
+5,4,18,Hobgoblin Captain,17,Hobgoblin Soldier,312
+5,4,18,Hobgoblin Captain,21,Goblin Shaman,263
+5,4,18,Hobgoblin Captain,22,Goblin Sorcerer,157
+6,1,14,Goblin Chieftain,2,Goblin Archer,148
+6,1,14,Goblin Chieftain,3,Bugbear,345
+6,1,14,Goblin Chieftain,21,Goblin Shaman,65
+6,1,14,Goblin Chieftain,22,Goblin Sorcerer,600
+6,1,18,Hobgoblin Captain,1,Goblin,320
+6,1,18,Hobgoblin Captain,17,Hobgoblin Soldier,274
+6,1,18,Hobgoblin Captain,21,Goblin Shaman,248
+6,2,14,Goblin Chieftain,2,Goblin Archer,129
+6,2,14,Goblin Chieftain,3,Bugbear,349
+6,2,14,Goblin Chieftain,21,Goblin Shaman,77
+6,2,14,Goblin Chieftain,22,Goblin Sorcerer,625
+6,2,18,Hobgoblin Captain,1,Goblin,309
+6,2,18,Hobgoblin Captain,17,Hobgoblin Soldier,267
+6,2,18,Hobgoblin Captain,21,Goblin Shaman,243
+6,2,18,Hobgoblin Captain,22,Goblin Sorcerer,1
+6,3,14,Goblin Chieftain,2,Goblin Archer,142
+6,3,14,Goblin Chieftain,3,Bugbear,328
+6,3,14,Goblin Chieftain,21,Goblin Shaman,74
+6,3,14,Goblin Chieftain,22,Goblin Sorcerer,624
+6,3,18,Hobgoblin Captain,1,Goblin,313
+6,3,18,Hobgoblin Captain,17,Hobgoblin Soldier,270
+6,3,18,Hobgoblin Captain,21,Goblin Shaman,249
+6,4,14,Goblin Chieftain,2,Goblin Archer,135
+6,4,14,Goblin Chieftain,3,Bugbear,336
+6,4,14,Goblin Chieftain,21,Goblin Shaman,69
+6,4,14,Goblin Chieftain,22,Goblin Sorcerer,684
+6,4,18,Hobgoblin Captain,1,Goblin,283
+6,4,18,Hobgoblin Captain,17,Hobgoblin Soldier,267
+6,4,18,Hobgoblin Captain,21,Goblin Shaman,225
+6,4,18,Hobgoblin Captain,22,Goblin Sorcerer,1
+7,1,14,Goblin Chieftain,2,Goblin Archer,166
+7,1,14,Goblin Chieftain,3,Bugbear,263
+7,1,14,Goblin Chieftain,21,Goblin Shaman,112
+7,1,14,Goblin Chieftain,22,Goblin Sorcerer,259
+7,1,18,Hobgoblin Captain,1,Goblin,450
+7,1,18,Hobgoblin Captain,17,Hobgoblin Soldier,387
+7,1,18,Hobgoblin Captain,21,Goblin Shaman,349
+7,1,18,Hobgoblin Captain,22,Goblin Sorcerer,14
+7,2,14,Goblin Chieftain,2,Goblin Archer,150
+7,2,14,Goblin Chieftain,3,Bugbear,241
+7,2,14,Goblin Chieftain,21,Goblin Shaman,117
+7,2,14,Goblin Chieftain,22,Goblin Sorcerer,252
+7,2,18,Hobgoblin Captain,1,Goblin,464
+7,2,18,Hobgoblin Captain,17,Hobgoblin Soldier,406
+7,2,18,Hobgoblin Captain,21,Goblin Shaman,360
+7,2,18,Hobgoblin Captain,22,Goblin Sorcerer,10
+7,3,14,Goblin Chieftain,2,Goblin Archer,189
+7,3,14,Goblin Chieftain,3,Bugbear,290
+7,3,14,Goblin Chieftain,21,Goblin Shaman,118
+7,3,14,Goblin Chieftain,22,Goblin Sorcerer,275
+7,3,18,Hobgoblin Captain,1,Goblin,399
+7,3,18,Hobgoblin Captain,17,Hobgoblin Soldier,388
+7,3,18,Hobgoblin Captain,21,Goblin Shaman,327
+7,3,18,Hobgoblin Captain,22,Goblin Sorcerer,14
+7,4,14,Goblin Chieftain,2,Goblin Archer,139
+7,4,14,Goblin Chieftain,3,Bugbear,250
+7,4,14,Goblin Chieftain,21,Goblin Shaman,125
+7,4,14,Goblin Chieftain,22,Goblin Sorcerer,280
+7,4,18,Hobgoblin Captain,1,Goblin,454
+7,4,18,Hobgoblin Captain,17,Hobgoblin Soldier,398
+7,4,18,Hobgoblin Captain,21,Goblin Shaman,341
+7,4,18,Hobgoblin Captain,22,Goblin Sorcerer,13
+8,1,20,Hobgoblin Commander,1,Goblin,245
+8,1,20,Hobgoblin Commander,2,Goblin Archer,213
+8,1,20,Hobgoblin Commander,3,Bugbear,362
+8,1,20,Hobgoblin Commander,17,Hobgoblin Soldier,314
+8,1,20,Hobgoblin Commander,21,Goblin Shaman,402
+8,1,20,Hobgoblin Commander,22,Goblin Sorcerer,464
+8,2,20,Hobgoblin Commander,1,Goblin,268
+8,2,20,Hobgoblin Commander,2,Goblin Archer,230
+8,2,20,Hobgoblin Commander,3,Bugbear,378
+8,2,20,Hobgoblin Commander,17,Hobgoblin Soldier,292
+8,2,20,Hobgoblin Commander,21,Goblin Shaman,395
+8,2,20,Hobgoblin Commander,22,Goblin Sorcerer,437
+8,3,20,Hobgoblin Commander,1,Goblin,225
+8,3,20,Hobgoblin Commander,2,Goblin Archer,252
+8,3,20,Hobgoblin Commander,3,Bugbear,397
+8,3,20,Hobgoblin Commander,17,Hobgoblin Soldier,304
+8,3,20,Hobgoblin Commander,21,Goblin Shaman,379
+8,3,20,Hobgoblin Commander,22,Goblin Sorcerer,443
+8,4,20,Hobgoblin Commander,1,Goblin,248
+8,4,20,Hobgoblin Commander,2,Goblin Archer,274
+8,4,20,Hobgoblin Commander,3,Bugbear,402
+8,4,20,Hobgoblin Commander,17,Hobgoblin Soldier,303
+8,4,20,Hobgoblin Commander,21,Goblin Shaman,373
+8,4,20,Hobgoblin Commander,22,Goblin Sorcerer,400
+9,1,20,Hobgoblin Commander,1,Goblin,369
+9,1,20,Hobgoblin Commander,2,Goblin Archer,142
+9,1,20,Hobgoblin Commander,3,Bugbear,311
+9,1,20,Hobgoblin Commander,17,Hobgoblin Soldier,441
+9,1,20,Hobgoblin Commander,21,Goblin Shaman,393
+9,1,20,Hobgoblin Commander,22,Goblin Sorcerer,344
+9,2,20,Hobgoblin Commander,1,Goblin,351
+9,2,20,Hobgoblin Commander,2,Goblin Archer,146
+9,2,20,Hobgoblin Commander,3,Bugbear,325
+9,2,20,Hobgoblin Commander,17,Hobgoblin Soldier,415
+9,2,20,Hobgoblin Commander,21,Goblin Shaman,375
+9,2,20,Hobgoblin Commander,22,Goblin Sorcerer,388
+9,3,20,Hobgoblin Commander,1,Goblin,347
+9,3,20,Hobgoblin Commander,2,Goblin Archer,159
+9,3,20,Hobgoblin Commander,3,Bugbear,314
+9,3,20,Hobgoblin Commander,17,Hobgoblin Soldier,439
+9,3,20,Hobgoblin Commander,21,Goblin Shaman,393
+9,3,20,Hobgoblin Commander,22,Goblin Sorcerer,348
+9,4,20,Hobgoblin Commander,1,Goblin,349
+9,4,20,Hobgoblin Commander,2,Goblin Archer,140
+9,4,20,Hobgoblin Commander,3,Bugbear,325
+9,4,20,Hobgoblin Commander,17,Hobgoblin Soldier,451
+9,4,20,Hobgoblin Commander,21,Goblin Shaman,376
+9,4,20,Hobgoblin Commander,22,Goblin Sorcerer,359
+10,1,20,Hobgoblin Commander,2,Goblin Archer,132
+10,1,20,Hobgoblin Commander,3,Bugbear,143
+10,1,20,Hobgoblin Commander,19,Bugbear Brute,76
+10,1,20,Hobgoblin Commander,21,Goblin Shaman,59
+10,1,20,Hobgoblin Commander,22,Goblin Sorcerer,146
+10,1,23,Hobgoblin Warlord,1,Goblin,169
+10,1,23,Hobgoblin Warlord,2,Goblin Archer,142
+10,1,23,Hobgoblin Warlord,3,Bugbear,149
+10,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,173
+10,1,23,Hobgoblin Warlord,19,Bugbear Brute,339
+10,1,23,Hobgoblin Warlord,21,Goblin Shaman,265
+10,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,207
+10,2,20,Hobgoblin Commander,2,Goblin Archer,114
+10,2,20,Hobgoblin Commander,3,Bugbear,141
+10,2,20,Hobgoblin Commander,19,Bugbear Brute,63
+10,2,20,Hobgoblin Commander,21,Goblin Shaman,52
+10,2,20,Hobgoblin Commander,22,Goblin Sorcerer,142
+10,2,23,Hobgoblin Warlord,1,Goblin,155
+10,2,23,Hobgoblin Warlord,2,Goblin Archer,136
+10,2,23,Hobgoblin Warlord,3,Bugbear,147
+10,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,172
+10,2,23,Hobgoblin Warlord,19,Bugbear Brute,354
+10,2,23,Hobgoblin Warlord,21,Goblin Shaman,316
+10,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,208
+10,3,20,Hobgoblin Commander,2,Goblin Archer,119
+10,3,20,Hobgoblin Commander,3,Bugbear,140
+10,3,20,Hobgoblin Commander,19,Bugbear Brute,61
+10,3,20,Hobgoblin Commander,21,Goblin Shaman,60
+10,3,20,Hobgoblin Commander,22,Goblin Sorcerer,142
+10,3,23,Hobgoblin Warlord,1,Goblin,177
+10,3,23,Hobgoblin Warlord,2,Goblin Archer,146
+10,3,23,Hobgoblin Warlord,3,Bugbear,154
+10,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,167
+10,3,23,Hobgoblin Warlord,19,Bugbear Brute,331
+10,3,23,Hobgoblin Warlord,21,Goblin Shaman,283
+10,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,220
+10,4,20,Hobgoblin Commander,2,Goblin Archer,118
+10,4,20,Hobgoblin Commander,3,Bugbear,141
+10,4,20,Hobgoblin Commander,19,Bugbear Brute,62
+10,4,20,Hobgoblin Commander,21,Goblin Shaman,58
+10,4,20,Hobgoblin Commander,22,Goblin Sorcerer,143
+10,4,23,Hobgoblin Warlord,1,Goblin,161
+10,4,23,Hobgoblin Warlord,2,Goblin Archer,148
+10,4,23,Hobgoblin Warlord,3,Bugbear,161
+10,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,168
+10,4,23,Hobgoblin Warlord,19,Bugbear Brute,337
+10,4,23,Hobgoblin Warlord,21,Goblin Shaman,298
+10,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,205
+11,1,20,Hobgoblin Commander,2,Goblin Archer,120
+11,1,20,Hobgoblin Commander,3,Bugbear,108
+11,1,20,Hobgoblin Commander,19,Bugbear Brute,51
+11,1,20,Hobgoblin Commander,21,Goblin Shaman,37
+11,1,20,Hobgoblin Commander,22,Goblin Sorcerer,184
+11,1,23,Hobgoblin Warlord,1,Goblin,194
+11,1,23,Hobgoblin Warlord,2,Goblin Archer,51
+11,1,23,Hobgoblin Warlord,3,Bugbear,74
+11,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,261
+11,1,23,Hobgoblin Warlord,19,Bugbear Brute,350
+11,1,23,Hobgoblin Warlord,21,Goblin Shaman,472
+11,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,98
+11,2,20,Hobgoblin Commander,2,Goblin Archer,118
+11,2,20,Hobgoblin Commander,3,Bugbear,80
+11,2,20,Hobgoblin Commander,19,Bugbear Brute,43
+11,2,20,Hobgoblin Commander,21,Goblin Shaman,44
+11,2,20,Hobgoblin Commander,22,Goblin Sorcerer,135
+11,2,23,Hobgoblin Warlord,1,Goblin,205
+11,2,23,Hobgoblin Warlord,2,Goblin Archer,53
+11,2,23,Hobgoblin Warlord,3,Bugbear,86
+11,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,230
+11,2,23,Hobgoblin Warlord,19,Bugbear Brute,401
+11,2,23,Hobgoblin Warlord,21,Goblin Shaman,525
+11,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,80
+11,3,20,Hobgoblin Commander,2,Goblin Archer,122
+11,3,20,Hobgoblin Commander,3,Bugbear,95
+11,3,20,Hobgoblin Commander,19,Bugbear Brute,63
+11,3,20,Hobgoblin Commander,21,Goblin Shaman,32
+11,3,20,Hobgoblin Commander,22,Goblin Sorcerer,142
+11,3,23,Hobgoblin Warlord,1,Goblin,184
+11,3,23,Hobgoblin Warlord,2,Goblin Archer,47
+11,3,23,Hobgoblin Warlord,3,Bugbear,80
+11,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,259
+11,3,23,Hobgoblin Warlord,19,Bugbear Brute,361
+11,3,23,Hobgoblin Warlord,21,Goblin Shaman,524
+11,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,91
+11,4,20,Hobgoblin Commander,2,Goblin Archer,126
+11,4,20,Hobgoblin Commander,3,Bugbear,73
+11,4,20,Hobgoblin Commander,19,Bugbear Brute,64
+11,4,20,Hobgoblin Commander,21,Goblin Shaman,31
+11,4,20,Hobgoblin Commander,22,Goblin Sorcerer,122
+11,4,23,Hobgoblin Warlord,1,Goblin,188
+11,4,23,Hobgoblin Warlord,2,Goblin Archer,49
+11,4,23,Hobgoblin Warlord,3,Bugbear,84
+11,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,291
+11,4,23,Hobgoblin Warlord,19,Bugbear Brute,337
+11,4,23,Hobgoblin Warlord,21,Goblin Shaman,541
+11,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,94
+12,1,20,Hobgoblin Commander,2,Goblin Archer,141
+12,1,20,Hobgoblin Commander,3,Bugbear,87
+12,1,20,Hobgoblin Commander,19,Bugbear Brute,82
+12,1,20,Hobgoblin Commander,21,Goblin Shaman,84
+12,1,20,Hobgoblin Commander,22,Goblin Sorcerer,162
+12,1,23,Hobgoblin Warlord,1,Goblin,199
+12,1,23,Hobgoblin Warlord,2,Goblin Archer,71
+12,1,23,Hobgoblin Warlord,3,Bugbear,171
+12,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,120
+12,1,23,Hobgoblin Warlord,19,Bugbear Brute,365
+12,1,23,Hobgoblin Warlord,21,Goblin Shaman,391
+12,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,127
+12,2,20,Hobgoblin Commander,2,Goblin Archer,149
+12,2,20,Hobgoblin Commander,3,Bugbear,108
+12,2,20,Hobgoblin Commander,19,Bugbear Brute,97
+12,2,20,Hobgoblin Commander,21,Goblin Shaman,82
+12,2,20,Hobgoblin Commander,22,Goblin Sorcerer,204
+12,2,23,Hobgoblin Warlord,1,Goblin,191
+12,2,23,Hobgoblin Warlord,2,Goblin Archer,60
+12,2,23,Hobgoblin Warlord,3,Bugbear,149
+12,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,131
+12,2,23,Hobgoblin Warlord,19,Bugbear Brute,313
+12,2,23,Hobgoblin Warlord,21,Goblin Shaman,398
+12,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,118
+12,3,20,Hobgoblin Commander,2,Goblin Archer,183
+12,3,20,Hobgoblin Commander,3,Bugbear,93
+12,3,20,Hobgoblin Commander,19,Bugbear Brute,113
+12,3,20,Hobgoblin Commander,21,Goblin Shaman,103
+12,3,20,Hobgoblin Commander,22,Goblin Sorcerer,200
+12,3,23,Hobgoblin Warlord,1,Goblin,198
+12,3,23,Hobgoblin Warlord,2,Goblin Archer,73
+12,3,23,Hobgoblin Warlord,3,Bugbear,144
+12,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,125
+12,3,23,Hobgoblin Warlord,19,Bugbear Brute,327
+12,3,23,Hobgoblin Warlord,21,Goblin Shaman,321
+12,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,120
+12,4,20,Hobgoblin Commander,2,Goblin Archer,180
+12,4,20,Hobgoblin Commander,3,Bugbear,92
+12,4,20,Hobgoblin Commander,19,Bugbear Brute,113
+12,4,20,Hobgoblin Commander,21,Goblin Shaman,85
+12,4,20,Hobgoblin Commander,22,Goblin Sorcerer,174
+12,4,23,Hobgoblin Warlord,1,Goblin,195
+12,4,23,Hobgoblin Warlord,2,Goblin Archer,58
+12,4,23,Hobgoblin Warlord,3,Bugbear,140
+12,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,139
+12,4,23,Hobgoblin Warlord,19,Bugbear Brute,341
+12,4,23,Hobgoblin Warlord,21,Goblin Shaman,364
+12,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,119
+13,1,23,Hobgoblin Warlord,1,Goblin,10
+13,1,23,Hobgoblin Warlord,2,Goblin Archer,124
+13,1,23,Hobgoblin Warlord,3,Bugbear,141
+13,1,23,Hobgoblin Warlord,19,Bugbear Brute,174
+13,1,23,Hobgoblin Warlord,21,Goblin Shaman,85
+13,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,252
+13,1,24,Bugbear Champion,1,Goblin,292
+13,1,24,Bugbear Champion,2,Goblin Archer,38
+13,1,24,Bugbear Champion,3,Bugbear,19
+13,1,24,Bugbear Champion,17,Hobgoblin Soldier,245
+13,1,24,Bugbear Champion,19,Bugbear Brute,273
+13,1,24,Bugbear Champion,21,Goblin Shaman,315
+13,1,24,Bugbear Champion,22,Goblin Sorcerer,32
+13,2,23,Hobgoblin Warlord,1,Goblin,7
+13,2,23,Hobgoblin Warlord,2,Goblin Archer,129
+13,2,23,Hobgoblin Warlord,3,Bugbear,120
+13,2,23,Hobgoblin Warlord,19,Bugbear Brute,200
+13,2,23,Hobgoblin Warlord,21,Goblin Shaman,70
+13,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,242
+13,2,24,Bugbear Champion,1,Goblin,288
+13,2,24,Bugbear Champion,2,Goblin Archer,32
+13,2,24,Bugbear Champion,3,Bugbear,27
+13,2,24,Bugbear Champion,17,Hobgoblin Soldier,236
+13,2,24,Bugbear Champion,19,Bugbear Brute,273
+13,2,24,Bugbear Champion,21,Goblin Shaman,328
+13,2,24,Bugbear Champion,22,Goblin Sorcerer,48
+13,3,23,Hobgoblin Warlord,1,Goblin,9
+13,3,23,Hobgoblin Warlord,2,Goblin Archer,139
+13,3,23,Hobgoblin Warlord,3,Bugbear,132
+13,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,3
+13,3,23,Hobgoblin Warlord,19,Bugbear Brute,200
+13,3,23,Hobgoblin Warlord,21,Goblin Shaman,88
+13,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,273
+13,3,24,Bugbear Champion,1,Goblin,251
+13,3,24,Bugbear Champion,2,Goblin Archer,37
+13,3,24,Bugbear Champion,3,Bugbear,19
+13,3,24,Bugbear Champion,17,Hobgoblin Soldier,219
+13,3,24,Bugbear Champion,19,Bugbear Brute,251
+13,3,24,Bugbear Champion,21,Goblin Shaman,327
+13,3,24,Bugbear Champion,22,Goblin Sorcerer,52
+13,4,23,Hobgoblin Warlord,1,Goblin,16
+13,4,23,Hobgoblin Warlord,2,Goblin Archer,143
+13,4,23,Hobgoblin Warlord,3,Bugbear,134
+13,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,1
+13,4,23,Hobgoblin Warlord,19,Bugbear Brute,209
+13,4,23,Hobgoblin Warlord,21,Goblin Shaman,82
+13,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,265
+13,4,24,Bugbear Champion,1,Goblin,278
+13,4,24,Bugbear Champion,2,Goblin Archer,39
+13,4,24,Bugbear Champion,3,Bugbear,21
+13,4,24,Bugbear Champion,17,Hobgoblin Soldier,203
+13,4,24,Bugbear Champion,19,Bugbear Brute,275
+13,4,24,Bugbear Champion,21,Goblin Shaman,297
+13,4,24,Bugbear Champion,22,Goblin Sorcerer,37
+14,1,23,Hobgoblin Warlord,1,Goblin,32
+14,1,23,Hobgoblin Warlord,2,Goblin Archer,219
+14,1,23,Hobgoblin Warlord,3,Bugbear,212
+14,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,13
+14,1,23,Hobgoblin Warlord,19,Bugbear Brute,225
+14,1,23,Hobgoblin Warlord,21,Goblin Shaman,202
+14,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,159
+14,1,24,Bugbear Champion,1,Goblin,152
+14,1,24,Bugbear Champion,2,Goblin Archer,48
+14,1,24,Bugbear Champion,3,Bugbear,35
+14,1,24,Bugbear Champion,17,Hobgoblin Soldier,147
+14,1,24,Bugbear Champion,19,Bugbear Brute,211
+14,1,24,Bugbear Champion,21,Goblin Shaman,108
+14,1,24,Bugbear Champion,22,Goblin Sorcerer,237
+14,2,23,Hobgoblin Warlord,1,Goblin,38
+14,2,23,Hobgoblin Warlord,2,Goblin Archer,222
+14,2,23,Hobgoblin Warlord,3,Bugbear,213
+14,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,9
+14,2,23,Hobgoblin Warlord,19,Bugbear Brute,235
+14,2,23,Hobgoblin Warlord,21,Goblin Shaman,206
+14,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,157
+14,2,24,Bugbear Champion,1,Goblin,144
+14,2,24,Bugbear Champion,2,Goblin Archer,65
+14,2,24,Bugbear Champion,3,Bugbear,32
+14,2,24,Bugbear Champion,17,Hobgoblin Soldier,137
+14,2,24,Bugbear Champion,19,Bugbear Brute,204
+14,2,24,Bugbear Champion,21,Goblin Shaman,114
+14,2,24,Bugbear Champion,22,Goblin Sorcerer,224
+14,3,23,Hobgoblin Warlord,1,Goblin,36
+14,3,23,Hobgoblin Warlord,2,Goblin Archer,214
+14,3,23,Hobgoblin Warlord,3,Bugbear,232
+14,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,13
+14,3,23,Hobgoblin Warlord,19,Bugbear Brute,230
+14,3,23,Hobgoblin Warlord,21,Goblin Shaman,210
+14,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,171
+14,3,24,Bugbear Champion,1,Goblin,162
+14,3,24,Bugbear Champion,2,Goblin Archer,47
+14,3,24,Bugbear Champion,3,Bugbear,31
+14,3,24,Bugbear Champion,17,Hobgoblin Soldier,146
+14,3,24,Bugbear Champion,19,Bugbear Brute,200
+14,3,24,Bugbear Champion,21,Goblin Shaman,97
+14,3,24,Bugbear Champion,22,Goblin Sorcerer,211
+14,4,23,Hobgoblin Warlord,1,Goblin,41
+14,4,23,Hobgoblin Warlord,2,Goblin Archer,221
+14,4,23,Hobgoblin Warlord,3,Bugbear,218
+14,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,17
+14,4,23,Hobgoblin Warlord,19,Bugbear Brute,224
+14,4,23,Hobgoblin Warlord,21,Goblin Shaman,220
+14,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,165
+14,4,24,Bugbear Champion,1,Goblin,151
+14,4,24,Bugbear Champion,2,Goblin Archer,47
+14,4,24,Bugbear Champion,3,Bugbear,28
+14,4,24,Bugbear Champion,17,Hobgoblin Soldier,152
+14,4,24,Bugbear Champion,19,Bugbear Brute,203
+14,4,24,Bugbear Champion,21,Goblin Shaman,113
+14,4,24,Bugbear Champion,22,Goblin Sorcerer,200
+15,1,23,Hobgoblin Warlord,1,Goblin,26
+15,1,23,Hobgoblin Warlord,2,Goblin Archer,62
+15,1,23,Hobgoblin Warlord,3,Bugbear,108
+15,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,31
+15,1,23,Hobgoblin Warlord,19,Bugbear Brute,28
+15,1,23,Hobgoblin Warlord,21,Goblin Shaman,100
+15,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,59
+15,1,24,Bugbear Champion,1,Goblin,176
+15,1,24,Bugbear Champion,2,Goblin Archer,75
+15,1,24,Bugbear Champion,3,Bugbear,11
+15,1,24,Bugbear Champion,17,Hobgoblin Soldier,186
+15,1,24,Bugbear Champion,19,Bugbear Brute,167
+15,1,24,Bugbear Champion,21,Goblin Shaman,263
+15,1,25,Goblin Archmage,1,Goblin,67
+15,1,25,Goblin Archmage,2,Goblin Archer,69
+15,1,25,Goblin Archmage,3,Bugbear,108
+15,1,25,Goblin Archmage,17,Hobgoblin Soldier,40
+15,1,25,Goblin Archmage,19,Bugbear Brute,123
+15,1,25,Goblin Archmage,21,Goblin Shaman,21
+15,1,25,Goblin Archmage,22,Goblin Sorcerer,280
+15,2,23,Hobgoblin Warlord,1,Goblin,24
+15,2,23,Hobgoblin Warlord,2,Goblin Archer,46
+15,2,23,Hobgoblin Warlord,3,Bugbear,91
+15,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,34
+15,2,23,Hobgoblin Warlord,19,Bugbear Brute,36
+15,2,23,Hobgoblin Warlord,21,Goblin Shaman,113
+15,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,70
+15,2,24,Bugbear Champion,1,Goblin,154
+15,2,24,Bugbear Champion,2,Goblin Archer,57
+15,2,24,Bugbear Champion,3,Bugbear,9
+15,2,24,Bugbear Champion,17,Hobgoblin Soldier,179
+15,2,24,Bugbear Champion,19,Bugbear Brute,180
+15,2,24,Bugbear Champion,21,Goblin Shaman,271
+15,2,25,Goblin Archmage,1,Goblin,63
+15,2,25,Goblin Archmage,2,Goblin Archer,79
+15,2,25,Goblin Archmage,3,Bugbear,109
+15,2,25,Goblin Archmage,17,Hobgoblin Soldier,28
+15,2,25,Goblin Archmage,19,Bugbear Brute,148
+15,2,25,Goblin Archmage,21,Goblin Shaman,27
+15,2,25,Goblin Archmage,22,Goblin Sorcerer,282
+15,3,23,Hobgoblin Warlord,1,Goblin,24
+15,3,23,Hobgoblin Warlord,2,Goblin Archer,58
+15,3,23,Hobgoblin Warlord,3,Bugbear,88
+15,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,44
+15,3,23,Hobgoblin Warlord,19,Bugbear Brute,39
+15,3,23,Hobgoblin Warlord,21,Goblin Shaman,121
+15,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,56
+15,3,24,Bugbear Champion,1,Goblin,154
+15,3,24,Bugbear Champion,2,Goblin Archer,59
+15,3,24,Bugbear Champion,3,Bugbear,12
+15,3,24,Bugbear Champion,17,Hobgoblin Soldier,179
+15,3,24,Bugbear Champion,19,Bugbear Brute,168
+15,3,24,Bugbear Champion,21,Goblin Shaman,264
+15,3,25,Goblin Archmage,1,Goblin,71
+15,3,25,Goblin Archmage,2,Goblin Archer,70
+15,3,25,Goblin Archmage,3,Bugbear,109
+15,3,25,Goblin Archmage,17,Hobgoblin Soldier,25
+15,3,25,Goblin Archmage,19,Bugbear Brute,138
+15,3,25,Goblin Archmage,21,Goblin Shaman,29
+15,3,25,Goblin Archmage,22,Goblin Sorcerer,292
+15,4,23,Hobgoblin Warlord,1,Goblin,20
+15,4,23,Hobgoblin Warlord,2,Goblin Archer,59
+15,4,23,Hobgoblin Warlord,3,Bugbear,99
+15,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,43
+15,4,23,Hobgoblin Warlord,19,Bugbear Brute,38
+15,4,23,Hobgoblin Warlord,21,Goblin Shaman,99
+15,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,68
+15,4,24,Bugbear Champion,1,Goblin,152
+15,4,24,Bugbear Champion,2,Goblin Archer,76
+15,4,24,Bugbear Champion,3,Bugbear,5
+15,4,24,Bugbear Champion,17,Hobgoblin Soldier,175
+15,4,24,Bugbear Champion,19,Bugbear Brute,157
+15,4,24,Bugbear Champion,21,Goblin Shaman,261
+15,4,25,Goblin Archmage,1,Goblin,81
+15,4,25,Goblin Archmage,2,Goblin Archer,60
+15,4,25,Goblin Archmage,3,Bugbear,104
+15,4,25,Goblin Archmage,17,Hobgoblin Soldier,28
+15,4,25,Goblin Archmage,19,Bugbear Brute,144
+15,4,25,Goblin Archmage,21,Goblin Shaman,22
+15,4,25,Goblin Archmage,22,Goblin Sorcerer,309
+16,1,23,Hobgoblin Warlord,1,Goblin,126
+16,1,23,Hobgoblin Warlord,2,Goblin Archer,63
+16,1,23,Hobgoblin Warlord,3,Bugbear,59
+16,1,23,Hobgoblin Warlord,17,Hobgoblin Soldier,86
+16,1,23,Hobgoblin Warlord,19,Bugbear Brute,111
+16,1,23,Hobgoblin Warlord,21,Goblin Shaman,202
+16,1,23,Hobgoblin Warlord,22,Goblin Sorcerer,9
+16,1,24,Bugbear Champion,1,Goblin,21
+16,1,24,Bugbear Champion,2,Goblin Archer,115
+16,1,24,Bugbear Champion,3,Bugbear,174
+16,1,24,Bugbear Champion,17,Hobgoblin Soldier,26
+16,1,24,Bugbear Champion,19,Bugbear Brute,211
+16,1,24,Bugbear Champion,21,Goblin Shaman,165
+16,1,24,Bugbear Champion,22,Goblin Sorcerer,244
+16,1,25,Goblin Archmage,1,Goblin,29
+16,1,25,Goblin Archmage,2,Goblin Archer,61
+16,1,25,Goblin Archmage,3,Bugbear,37
+16,1,25,Goblin Archmage,17,Hobgoblin Soldier,65
+16,1,25,Goblin Archmage,19,Bugbear Brute,77
+16,1,25,Goblin Archmage,21,Goblin Shaman,65
+16,1,25,Goblin Archmage,22,Goblin Sorcerer,54
+16,2,23,Hobgoblin Warlord,1,Goblin,112
+16,2,23,Hobgoblin Warlord,2,Goblin Archer,89
+16,2,23,Hobgoblin Warlord,3,Bugbear,47
+16,2,23,Hobgoblin Warlord,17,Hobgoblin Soldier,80
+16,2,23,Hobgoblin Warlord,19,Bugbear Brute,100
+16,2,23,Hobgoblin Warlord,21,Goblin Shaman,208
+16,2,23,Hobgoblin Warlord,22,Goblin Sorcerer,4
+16,2,24,Bugbear Champion,1,Goblin,16
+16,2,24,Bugbear Champion,2,Goblin Archer,107
+16,2,24,Bugbear Champion,3,Bugbear,187
+16,2,24,Bugbear Champion,17,Hobgoblin Soldier,26
+16,2,24,Bugbear Champion,19,Bugbear Brute,231
+16,2,24,Bugbear Champion,21,Goblin Shaman,151
+16,2,24,Bugbear Champion,22,Goblin Sorcerer,278
+16,2,25,Goblin Archmage,1,Goblin,25
+16,2,25,Goblin Archmage,2,Goblin Archer,48
+16,2,25,Goblin Archmage,3,Bugbear,40
+16,2,25,Goblin Archmage,17,Hobgoblin Soldier,55
+16,2,25,Goblin Archmage,19,Bugbear Brute,68
+16,2,25,Goblin Archmage,21,Goblin Shaman,55
+16,2,25,Goblin Archmage,22,Goblin Sorcerer,73
+16,3,23,Hobgoblin Warlord,1,Goblin,106
+16,3,23,Hobgoblin Warlord,2,Goblin Archer,73
+16,3,23,Hobgoblin Warlord,3,Bugbear,62
+16,3,23,Hobgoblin Warlord,17,Hobgoblin Soldier,69
+16,3,23,Hobgoblin Warlord,19,Bugbear Brute,102
+16,3,23,Hobgoblin Warlord,21,Goblin Shaman,206
+16,3,23,Hobgoblin Warlord,22,Goblin Sorcerer,6
+16,3,24,Bugbear Champion,1,Goblin,27
+16,3,24,Bugbear Champion,2,Goblin Archer,98
+16,3,24,Bugbear Champion,3,Bugbear,166
+16,3,24,Bugbear Champion,17,Hobgoblin Soldier,36
+16,3,24,Bugbear Champion,19,Bugbear Brute,217
+16,3,24,Bugbear Champion,21,Goblin Shaman,184
+16,3,24,Bugbear Champion,22,Goblin Sorcerer,244
+16,3,25,Goblin Archmage,1,Goblin,26
+16,3,25,Goblin Archmage,2,Goblin Archer,56
+16,3,25,Goblin Archmage,3,Bugbear,37
+16,3,25,Goblin Archmage,17,Hobgoblin Soldier,56
+16,3,25,Goblin Archmage,19,Bugbear Brute,88
+16,3,25,Goblin Archmage,21,Goblin Shaman,70
+16,3,25,Goblin Archmage,22,Goblin Sorcerer,71
+16,4,23,Hobgoblin Warlord,1,Goblin,117
+16,4,23,Hobgoblin Warlord,2,Goblin Archer,70
+16,4,23,Hobgoblin Warlord,3,Bugbear,51
+16,4,23,Hobgoblin Warlord,17,Hobgoblin Soldier,74
+16,4,23,Hobgoblin Warlord,19,Bugbear Brute,97
+16,4,23,Hobgoblin Warlord,21,Goblin Shaman,186
+16,4,23,Hobgoblin Warlord,22,Goblin Sorcerer,11
+16,4,24,Bugbear Champion,1,Goblin,24
+16,4,24,Bugbear Champion,2,Goblin Archer,103
+16,4,24,Bugbear Champion,3,Bugbear,181
+16,4,24,Bugbear Champion,17,Hobgoblin Soldier,43
+16,4,24,Bugbear Champion,19,Bugbear Brute,210
+16,4,24,Bugbear Champion,21,Goblin Shaman,171
+16,4,24,Bugbear Champion,22,Goblin Sorcerer,258
+16,4,25,Goblin Archmage,1,Goblin,26
+16,4,25,Goblin Archmage,2,Goblin Archer,54
+16,4,25,Goblin Archmage,3,Bugbear,33
+16,4,25,Goblin Archmage,17,Hobgoblin Soldier,64
+16,4,25,Goblin Archmage,19,Bugbear Brute,81
+16,4,25,Goblin Archmage,21,Goblin Shaman,61
+16,4,25,Goblin Archmage,22,Goblin Sorcerer,85
+17,1,24,Bugbear Champion,1,Goblin,29
+17,1,24,Bugbear Champion,2,Goblin Archer,60
+17,1,24,Bugbear Champion,3,Bugbear,86
+17,1,24,Bugbear Champion,17,Hobgoblin Soldier,49
+17,1,24,Bugbear Champion,19,Bugbear Brute,127
+17,1,24,Bugbear Champion,21,Goblin Shaman,100
+17,1,24,Bugbear Champion,22,Goblin Sorcerer,111
+17,1,25,Goblin Archmage,1,Goblin,84
+17,1,25,Goblin Archmage,2,Goblin Archer,77
+17,1,25,Goblin Archmage,3,Bugbear,31
+17,1,25,Goblin Archmage,17,Hobgoblin Soldier,72
+17,1,25,Goblin Archmage,19,Bugbear Brute,73
+17,1,25,Goblin Archmage,21,Goblin Shaman,150
+17,1,25,Goblin Archmage,22,Goblin Sorcerer,117
+17,1,26,Legendary Warlord,1,Goblin,164
+17,1,26,Legendary Warlord,2,Goblin Archer,26
+17,1,26,Legendary Warlord,3,Bugbear,62
+17,1,26,Legendary Warlord,17,Hobgoblin Soldier,77
+17,1,26,Legendary Warlord,19,Bugbear Brute,201
+17,1,26,Legendary Warlord,21,Goblin Shaman,262
+17,1,26,Legendary Warlord,22,Goblin Sorcerer,42
+17,2,24,Bugbear Champion,1,Goblin,25
+17,2,24,Bugbear Champion,2,Goblin Archer,63
+17,2,24,Bugbear Champion,3,Bugbear,83
+17,2,24,Bugbear Champion,17,Hobgoblin Soldier,50
+17,2,24,Bugbear Champion,19,Bugbear Brute,132
+17,2,24,Bugbear Champion,21,Goblin Shaman,118
+17,2,24,Bugbear Champion,22,Goblin Sorcerer,133
+17,2,25,Goblin Archmage,1,Goblin,96
+17,2,25,Goblin Archmage,2,Goblin Archer,54
+17,2,25,Goblin Archmage,3,Bugbear,17
+17,2,25,Goblin Archmage,17,Hobgoblin Soldier,98
+17,2,25,Goblin Archmage,19,Bugbear Brute,73
+17,2,25,Goblin Archmage,21,Goblin Shaman,161
+17,2,25,Goblin Archmage,22,Goblin Sorcerer,63
+17,2,26,Legendary Warlord,1,Goblin,139
+17,2,26,Legendary Warlord,2,Goblin Archer,21
+17,2,26,Legendary Warlord,3,Bugbear,65
+17,2,26,Legendary Warlord,17,Hobgoblin Soldier,67
+17,2,26,Legendary Warlord,19,Bugbear Brute,182
+17,2,26,Legendary Warlord,21,Goblin Shaman,305
+17,2,26,Legendary Warlord,22,Goblin Sorcerer,55
+17,3,24,Bugbear Champion,1,Goblin,33
+17,3,24,Bugbear Champion,2,Goblin Archer,53
+17,3,24,Bugbear Champion,3,Bugbear,71
+17,3,24,Bugbear Champion,17,Hobgoblin Soldier,59
+17,3,24,Bugbear Champion,19,Bugbear Brute,135
+17,3,24,Bugbear Champion,21,Goblin Shaman,119
+17,3,24,Bugbear Champion,22,Goblin Sorcerer,126
+17,3,25,Goblin Archmage,1,Goblin,72
+17,3,25,Goblin Archmage,2,Goblin Archer,54
+17,3,25,Goblin Archmage,3,Bugbear,32
+17,3,25,Goblin Archmage,17,Hobgoblin Soldier,81
+17,3,25,Goblin Archmage,19,Bugbear Brute,60
+17,3,25,Goblin Archmage,21,Goblin Shaman,147
+17,3,25,Goblin Archmage,22,Goblin Sorcerer,84
+17,3,26,Legendary Warlord,1,Goblin,156
+17,3,26,Legendary Warlord,2,Goblin Archer,18
+17,3,26,Legendary Warlord,3,Bugbear,72
+17,3,26,Legendary Warlord,17,Hobgoblin Soldier,74
+17,3,26,Legendary Warlord,19,Bugbear Brute,231
+17,3,26,Legendary Warlord,21,Goblin Shaman,250
+17,3,26,Legendary Warlord,22,Goblin Sorcerer,73
+17,4,24,Bugbear Champion,1,Goblin,26
+17,4,24,Bugbear Champion,2,Goblin Archer,52
+17,4,24,Bugbear Champion,3,Bugbear,63
+17,4,24,Bugbear Champion,17,Hobgoblin Soldier,57
+17,4,24,Bugbear Champion,19,Bugbear Brute,141
+17,4,24,Bugbear Champion,21,Goblin Shaman,120
+17,4,24,Bugbear Champion,22,Goblin Sorcerer,115
+17,4,25,Goblin Archmage,1,Goblin,70
+17,4,25,Goblin Archmage,2,Goblin Archer,56
+17,4,25,Goblin Archmage,3,Bugbear,26
+17,4,25,Goblin Archmage,17,Hobgoblin Soldier,83
+17,4,25,Goblin Archmage,19,Bugbear Brute,78
+17,4,25,Goblin Archmage,21,Goblin Shaman,147
+17,4,25,Goblin Archmage,22,Goblin Sorcerer,70
+17,4,26,Legendary Warlord,1,Goblin,143
+17,4,26,Legendary Warlord,2,Goblin Archer,20
+17,4,26,Legendary Warlord,3,Bugbear,74
+17,4,26,Legendary Warlord,17,Hobgoblin Soldier,66
+17,4,26,Legendary Warlord,19,Bugbear Brute,205
+17,4,26,Legendary Warlord,21,Goblin Shaman,316
+17,4,26,Legendary Warlord,22,Goblin Sorcerer,72
+18,1,24,Bugbear Champion,1,Goblin,61
+18,1,24,Bugbear Champion,2,Goblin Archer,14
+18,1,24,Bugbear Champion,3,Bugbear,78
+18,1,24,Bugbear Champion,17,Hobgoblin Soldier,31
+18,1,24,Bugbear Champion,19,Bugbear Brute,149
+18,1,24,Bugbear Champion,21,Goblin Shaman,147
+18,1,24,Bugbear Champion,22,Goblin Sorcerer,82
+18,1,25,Goblin Archmage,1,Goblin,68
+18,1,25,Goblin Archmage,2,Goblin Archer,69
+18,1,25,Goblin Archmage,3,Bugbear,75
+18,1,25,Goblin Archmage,17,Hobgoblin Soldier,68
+18,1,25,Goblin Archmage,19,Bugbear Brute,165
+18,1,25,Goblin Archmage,21,Goblin Shaman,72
+18,1,25,Goblin Archmage,22,Goblin Sorcerer,99
+18,1,26,Legendary Warlord,1,Goblin,73
+18,1,26,Legendary Warlord,2,Goblin Archer,120
+18,1,26,Legendary Warlord,3,Bugbear,49
+18,1,26,Legendary Warlord,17,Hobgoblin Soldier,75
+18,1,26,Legendary Warlord,19,Bugbear Brute,148
+18,1,26,Legendary Warlord,21,Goblin Shaman,174
+18,1,26,Legendary Warlord,22,Goblin Sorcerer,183
+18,2,24,Bugbear Champion,1,Goblin,70
+18,2,24,Bugbear Champion,2,Goblin Archer,24
+18,2,24,Bugbear Champion,3,Bugbear,85
+18,2,24,Bugbear Champion,17,Hobgoblin Soldier,35
+18,2,24,Bugbear Champion,19,Bugbear Brute,141
+18,2,24,Bugbear Champion,21,Goblin Shaman,138
+18,2,24,Bugbear Champion,22,Goblin Sorcerer,53
+18,2,25,Goblin Archmage,1,Goblin,71
+18,2,25,Goblin Archmage,2,Goblin Archer,99
+18,2,25,Goblin Archmage,3,Bugbear,102
+18,2,25,Goblin Archmage,17,Hobgoblin Soldier,71
+18,2,25,Goblin Archmage,19,Bugbear Brute,149
+18,2,25,Goblin Archmage,21,Goblin Shaman,64
+18,2,25,Goblin Archmage,22,Goblin Sorcerer,88
+18,2,26,Legendary Warlord,1,Goblin,69
+18,2,26,Legendary Warlord,2,Goblin Archer,102
+18,2,26,Legendary Warlord,3,Bugbear,52
+18,2,26,Legendary Warlord,17,Hobgoblin Soldier,76
+18,2,26,Legendary Warlord,19,Bugbear Brute,146
+18,2,26,Legendary Warlord,21,Goblin Shaman,172
+18,2,26,Legendary Warlord,22,Goblin Sorcerer,193
+18,3,24,Bugbear Champion,1,Goblin,68
+18,3,24,Bugbear Champion,2,Goblin Archer,27
+18,3,24,Bugbear Champion,3,Bugbear,87
+18,3,24,Bugbear Champion,17,Hobgoblin Soldier,23
+18,3,24,Bugbear Champion,19,Bugbear Brute,145
+18,3,24,Bugbear Champion,21,Goblin Shaman,137
+18,3,24,Bugbear Champion,22,Goblin Sorcerer,73
+18,3,25,Goblin Archmage,1,Goblin,52
+18,3,25,Goblin Archmage,2,Goblin Archer,75
+18,3,25,Goblin Archmage,3,Bugbear,85
+18,3,25,Goblin Archmage,17,Hobgoblin Soldier,52
+18,3,25,Goblin Archmage,19,Bugbear Brute,141
+18,3,25,Goblin Archmage,21,Goblin Shaman,67
+18,3,25,Goblin Archmage,22,Goblin Sorcerer,84
+18,3,26,Legendary Warlord,1,Goblin,84
+18,3,26,Legendary Warlord,2,Goblin Archer,124
+18,3,26,Legendary Warlord,3,Bugbear,47
+18,3,26,Legendary Warlord,17,Hobgoblin Soldier,97
+18,3,26,Legendary Warlord,19,Bugbear Brute,148
+18,3,26,Legendary Warlord,21,Goblin Shaman,202
+18,3,26,Legendary Warlord,22,Goblin Sorcerer,182
+18,4,24,Bugbear Champion,1,Goblin,77
+18,4,24,Bugbear Champion,2,Goblin Archer,26
+18,4,24,Bugbear Champion,3,Bugbear,92
+18,4,24,Bugbear Champion,17,Hobgoblin Soldier,35
+18,4,24,Bugbear Champion,19,Bugbear Brute,151
+18,4,24,Bugbear Champion,21,Goblin Shaman,151
+18,4,24,Bugbear Champion,22,Goblin Sorcerer,74
+18,4,25,Goblin Archmage,1,Goblin,62
+18,4,25,Goblin Archmage,2,Goblin Archer,78
+18,4,25,Goblin Archmage,3,Bugbear,82
+18,4,25,Goblin Archmage,17,Hobgoblin Soldier,63
+18,4,25,Goblin Archmage,19,Bugbear Brute,147
+18,4,25,Goblin Archmage,21,Goblin Shaman,65
+18,4,25,Goblin Archmage,22,Goblin Sorcerer,87
+18,4,26,Legendary Warlord,1,Goblin,67
+18,4,26,Legendary Warlord,2,Goblin Archer,103
+18,4,26,Legendary Warlord,3,Bugbear,49
+18,4,26,Legendary Warlord,17,Hobgoblin Soldier,85
+18,4,26,Legendary Warlord,19,Bugbear Brute,135
+18,4,26,Legendary Warlord,21,Goblin Shaman,179
+18,4,26,Legendary Warlord,22,Goblin Sorcerer,192
+19,1,24,Bugbear Champion,1,Goblin,87
+19,1,24,Bugbear Champion,2,Goblin Archer,76
+19,1,24,Bugbear Champion,3,Bugbear,25
+19,1,24,Bugbear Champion,17,Hobgoblin Soldier,91
+19,1,24,Bugbear Champion,19,Bugbear Brute,139
+19,1,24,Bugbear Champion,21,Goblin Shaman,104
+19,1,24,Bugbear Champion,22,Goblin Sorcerer,62
+19,1,25,Goblin Archmage,1,Goblin,141
+19,1,25,Goblin Archmage,2,Goblin Archer,48
+19,1,25,Goblin Archmage,3,Bugbear,46
+19,1,25,Goblin Archmage,17,Hobgoblin Soldier,138
+19,1,25,Goblin Archmage,19,Bugbear Brute,99
+19,1,25,Goblin Archmage,21,Goblin Shaman,208
+19,1,25,Goblin Archmage,22,Goblin Sorcerer,72
+19,1,26,Legendary Warlord,1,Goblin,70
+19,1,26,Legendary Warlord,2,Goblin Archer,45
+19,1,26,Legendary Warlord,3,Bugbear,81
+19,1,26,Legendary Warlord,17,Hobgoblin Soldier,75
+19,1,26,Legendary Warlord,19,Bugbear Brute,165
+19,1,26,Legendary Warlord,21,Goblin Shaman,113
+19,1,26,Legendary Warlord,22,Goblin Sorcerer,115
+19,2,24,Bugbear Champion,1,Goblin,81
+19,2,24,Bugbear Champion,2,Goblin Archer,71
+19,2,24,Bugbear Champion,3,Bugbear,31
+19,2,24,Bugbear Champion,17,Hobgoblin Soldier,84
+19,2,24,Bugbear Champion,19,Bugbear Brute,135
+19,2,24,Bugbear Champion,21,Goblin Shaman,113
+19,2,24,Bugbear Champion,22,Goblin Sorcerer,89
+19,2,25,Goblin Archmage,1,Goblin,105
+19,2,25,Goblin Archmage,2,Goblin Archer,53
+19,2,25,Goblin Archmage,3,Bugbear,54
+19,2,25,Goblin Archmage,17,Hobgoblin Soldier,146
+19,2,25,Goblin Archmage,19,Bugbear Brute,72
+19,2,25,Goblin Archmage,21,Goblin Shaman,204
+19,2,25,Goblin Archmage,22,Goblin Sorcerer,84
+19,2,26,Legendary Warlord,1,Goblin,84
+19,2,26,Legendary Warlord,2,Goblin Archer,54
+19,2,26,Legendary Warlord,3,Bugbear,78
+19,2,26,Legendary Warlord,17,Hobgoblin Soldier,92
+19,2,26,Legendary Warlord,19,Bugbear Brute,162
+19,2,26,Legendary Warlord,21,Goblin Shaman,115
+19,2,26,Legendary Warlord,22,Goblin Sorcerer,93
+19,3,24,Bugbear Champion,1,Goblin,73
+19,3,24,Bugbear Champion,2,Goblin Archer,80
+19,3,24,Bugbear Champion,3,Bugbear,17
+19,3,24,Bugbear Champion,17,Hobgoblin Soldier,78
+19,3,24,Bugbear Champion,19,Bugbear Brute,147
+19,3,24,Bugbear Champion,21,Goblin Shaman,112
+19,3,24,Bugbear Champion,22,Goblin Sorcerer,69
+19,3,25,Goblin Archmage,1,Goblin,124
+19,3,25,Goblin Archmage,2,Goblin Archer,44
+19,3,25,Goblin Archmage,3,Bugbear,45
+19,3,25,Goblin Archmage,17,Hobgoblin Soldier,134
+19,3,25,Goblin Archmage,19,Bugbear Brute,94
+19,3,25,Goblin Archmage,21,Goblin Shaman,185
+19,3,25,Goblin Archmage,22,Goblin Sorcerer,72
+19,3,26,Legendary Warlord,1,Goblin,82
+19,3,26,Legendary Warlord,2,Goblin Archer,65
+19,3,26,Legendary Warlord,3,Bugbear,103
+19,3,26,Legendary Warlord,17,Hobgoblin Soldier,88
+19,3,26,Legendary Warlord,19,Bugbear Brute,164
+19,3,26,Legendary Warlord,21,Goblin Shaman,103
+19,3,26,Legendary Warlord,22,Goblin Sorcerer,121
+19,4,24,Bugbear Champion,1,Goblin,75
+19,4,24,Bugbear Champion,2,Goblin Archer,81
+19,4,24,Bugbear Champion,3,Bugbear,36
+19,4,24,Bugbear Champion,17,Hobgoblin Soldier,78
+19,4,24,Bugbear Champion,19,Bugbear Brute,151
+19,4,24,Bugbear Champion,21,Goblin Shaman,113
+19,4,24,Bugbear Champion,22,Goblin Sorcerer,96
+19,4,25,Goblin Archmage,1,Goblin,97
+19,4,25,Goblin Archmage,2,Goblin Archer,42
+19,4,25,Goblin Archmage,3,Bugbear,56
+19,4,25,Goblin Archmage,17,Hobgoblin Soldier,128
+19,4,25,Goblin Archmage,19,Bugbear Brute,71
+19,4,25,Goblin Archmage,21,Goblin Shaman,178
+19,4,25,Goblin Archmage,22,Goblin Sorcerer,74
+19,4,26,Legendary Warlord,1,Goblin,69
+19,4,26,Legendary Warlord,2,Goblin Archer,61
+19,4,26,Legendary Warlord,3,Bugbear,93
+19,4,26,Legendary Warlord,17,Hobgoblin Soldier,83
+19,4,26,Legendary Warlord,19,Bugbear Brute,181
+19,4,26,Legendary Warlord,21,Goblin Shaman,118
+19,4,26,Legendary Warlord,22,Goblin Sorcerer,119
+20,1,25,Goblin Archmage,1,Goblin,109
+20,1,25,Goblin Archmage,2,Goblin Archer,79
+20,1,25,Goblin Archmage,3,Bugbear,62
+20,1,25,Goblin Archmage,17,Hobgoblin Soldier,122
+20,1,25,Goblin Archmage,19,Bugbear Brute,74
+20,1,25,Goblin Archmage,21,Goblin Shaman,230
+20,1,25,Goblin Archmage,22,Goblin Sorcerer,140
+20,1,26,Legendary Warlord,1,Goblin,84
+20,1,26,Legendary Warlord,2,Goblin Archer,152
+20,1,26,Legendary Warlord,3,Bugbear,194
+20,1,26,Legendary Warlord,17,Hobgoblin Soldier,77
+20,1,26,Legendary Warlord,19,Bugbear Brute,266
+20,1,26,Legendary Warlord,21,Goblin Shaman,203
+20,1,26,Legendary Warlord,22,Goblin Sorcerer,208
+20,2,25,Goblin Archmage,1,Goblin,95
+20,2,25,Goblin Archmage,2,Goblin Archer,97
+20,2,25,Goblin Archmage,3,Bugbear,70
+20,2,25,Goblin Archmage,17,Hobgoblin Soldier,119
+20,2,25,Goblin Archmage,19,Bugbear Brute,73
+20,2,25,Goblin Archmage,21,Goblin Shaman,225
+20,2,25,Goblin Archmage,22,Goblin Sorcerer,147
+20,2,26,Legendary Warlord,1,Goblin,67
+20,2,26,Legendary Warlord,2,Goblin Archer,154
+20,2,26,Legendary Warlord,3,Bugbear,195
+20,2,26,Legendary Warlord,17,Hobgoblin Soldier,65
+20,2,26,Legendary Warlord,19,Bugbear Brute,274
+20,2,26,Legendary Warlord,21,Goblin Shaman,192
+20,2,26,Legendary Warlord,22,Goblin Sorcerer,227
+20,3,25,Goblin Archmage,1,Goblin,91
+20,3,25,Goblin Archmage,2,Goblin Archer,88
+20,3,25,Goblin Archmage,3,Bugbear,67
+20,3,25,Goblin Archmage,17,Hobgoblin Soldier,101
+20,3,25,Goblin Archmage,19,Bugbear Brute,73
+20,3,25,Goblin Archmage,21,Goblin Shaman,216
+20,3,25,Goblin Archmage,22,Goblin Sorcerer,138
+20,3,26,Legendary Warlord,1,Goblin,82
+20,3,26,Legendary Warlord,2,Goblin Archer,163
+20,3,26,Legendary Warlord,3,Bugbear,214
+20,3,26,Legendary Warlord,17,Hobgoblin Soldier,75
+20,3,26,Legendary Warlord,19,Bugbear Brute,283
+20,3,26,Legendary Warlord,21,Goblin Shaman,199
+20,3,26,Legendary Warlord,22,Goblin Sorcerer,210
+20,4,25,Goblin Archmage,1,Goblin,104
+20,4,25,Goblin Archmage,2,Goblin Archer,99
+20,4,25,Goblin Archmage,3,Bugbear,47
+20,4,25,Goblin Archmage,17,Hobgoblin Soldier,134
+20,4,25,Goblin Archmage,19,Bugbear Brute,65
+20,4,25,Goblin Archmage,21,Goblin Shaman,248
+20,4,25,Goblin Archmage,22,Goblin Sorcerer,111
+20,4,26,Legendary Warlord,1,Goblin,83
+20,4,26,Legendary Warlord,2,Goblin Archer,167
+20,4,26,Legendary Warlord,3,Bugbear,198
+20,4,26,Legendary Warlord,17,Hobgoblin Soldier,65
+20,4,26,Legendary Warlord,19,Bugbear Brute,295
+20,4,26,Legendary Warlord,21,Goblin Shaman,173
+20,4,26,Legendary Warlord,22,Goblin Sorcerer,211

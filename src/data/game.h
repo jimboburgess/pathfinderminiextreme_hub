@@ -34,6 +34,7 @@ enum TownOption : uint8_t
     TOWN_BARN,
     TOWN_CASTLE,
     TOWN_MYSTERIOUS_ALLEY,
+    TOWN_FOUNTAIN,
     TOWN_OPTION_COUNT
 };
 

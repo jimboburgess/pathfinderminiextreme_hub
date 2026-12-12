@@ -6,14 +6,14 @@
 
 struct Entity;
 
-// Player/NPC level is their effective HD. Monsters retain the hit dice from
-// their static definition rather than borrowing caster level or deriving HD
-// from rolled hit points.
+// Player/NPC level is their effective HD. Monsters use the definition's HD
+// plus their stored progression tier, independently of rolled hit points.
 uint8_t getEffectiveHitDice(const Entity& entity);
 
 // Monster definitions own their tuned normal AC; player and NPC AC continues
 // through the shared character/equipment calculation.
 int getEntityArmorClass(const Entity& entity, int dodgeBonus = 0);
+int getEntitySavingThrowBonus(const Entity& entity, SaveType saveType);
 
 // One shared visual-perception query for naturally sightless monsters and
 // temporary blindness. Map line of sight remains a separate geometry rule.

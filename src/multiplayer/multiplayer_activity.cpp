@@ -7,7 +7,13 @@
 #include "data/entityspawn.h"
 #include "data/entitytraits.h"
 #include "data/game.h"
+#include "data/progression.h"
 #include "dungeon/combat.h"
+#include "dungeon/combatpolicy.h"
+#include "dungeon/supernaturalundead.h"
+#include "dungeon/aberrationabilities.h"
+#include "dungeon/corrosion.h"
+#include "dungeon/uniqueweaponeffects.h"
 #include "dungeon/actioneconomy.h"
 #include "dungeon/abilityresolver.h"
 #include "dungeon/bellpuzzle.h"
@@ -21,6 +27,7 @@
 #include "dungeon/riddlepuzzle.h"
 #include "dungeon/traps.h"
 #include "forest/forest.h"
+#include "characters/combat_rules.h"
 #include "characters/items.h"
 #include "data/dice.h"
 #include "graphics/display.h"
@@ -62,8 +69,8 @@ constexpr uint32_t READY_RETRY_MS = 500;
 constexpr uint32_t START_REPEAT_MS = 700;
 constexpr uint8_t START_REPEAT_COUNT = 4;
 constexpr uint32_t DEBUG_SUMMARY_INTERVAL_MS = 5000;
-constexpr uint8_t WORLD_SNAPSHOT_VERSION = 2;
-constexpr uint8_t DUNGEON_GRAPH_VERSION = 1;
+constexpr uint8_t WORLD_SNAPSHOT_VERSION = 5;
+constexpr uint8_t DUNGEON_GRAPH_VERSION = 2;
 constexpr uint8_t WORLD_ENTITY_RECORD_SIZE = 10;
 
 enum class ActivityPhase : uint8_t
@@ -170,6 +177,7 @@ struct MultiplayerCombatSlot
     bool standardActionUsed = false;
     bool fullDefense = false;
     bool initialUnawareTurn = false;
+    bool supernaturalProcessed = false;
 };
 
 struct ExplorationAbilityNetworkState
@@ -914,7 +922,8 @@ bool encodeDungeonGraph(uint8_t* destination, size_t capacity, size_t& size)
         !writer.u8(dungeon.bossRoom) || !writer.u8(dungeon.treasureRoom) ||
         !writer.u8(dungeon.riddleRoom) ||
         !writer.u8(static_cast<uint8_t>(dungeon.encounterTheme)) ||
-        !writer.u8(dungeon.hasRubbleTheme ? 1 : 0)) return false;
+        !writer.u8(dungeon.hasRubbleTheme ? 1 : 0) ||
+        !writer.u8(dungeon.encounterLevel)) return false;
 
     for (uint8_t roomID = 0; roomID < dungeon.roomCount; ++roomID)
     {
@@ -950,7 +959,9 @@ bool applyDungeonGraph(const uint8_t* source, size_t size)
     uint8_t roomCount = 0;
     uint8_t encounterTheme = 0;
     uint8_t rubble = 0;
-    if (!reader.u8(version) || version != DUNGEON_GRAPH_VERSION ||
+    uint8_t encounterLevel = 1;
+    if (!reader.u8(version) || (version != 1 &&
+                                version != DUNGEON_GRAPH_VERSION) ||
         !reader.u8(roomCount) || roomCount < MIN_DUNGEON_ROOMS ||
         roomCount > MAX_DUNGEON_ROOMS)
         return false;
@@ -959,12 +970,18 @@ bool applyDungeonGraph(const uint8_t* source, size_t size)
     dungeon.roomCount = roomCount;
     if (!reader.u8(dungeon.bossRoom) ||
         !reader.u8(dungeon.treasureRoom) || !reader.u8(dungeon.riddleRoom) ||
-        !reader.u8(encounterTheme) || !reader.u8(rubble)) return false;
+        !reader.u8(encounterTheme) || !reader.u8(rubble) ||
+        (version >= 2 && !reader.u8(encounterLevel))) return false;
     if (dungeon.bossRoom >= roomCount || dungeon.treasureRoom >= roomCount ||
         dungeon.riddleRoom >= roomCount ||
-        encounterTheme > static_cast<uint8_t>(ENCOUNTER_SPIDER) || rubble > 1)
+        (encounterTheme != ENCOUNTER_NONE &&
+         getDungeonThemeDefinition(
+             static_cast<EncounterTheme>(encounterTheme)) == nullptr) ||
+        rubble > 1 || encounterLevel < 1 ||
+        encounterLevel > MAX_CHARACTER_LEVEL)
         return false;
     dungeon.encounterTheme = static_cast<EncounterTheme>(encounterTheme);
+    dungeon.encounterLevel = encounterLevel;
     dungeon.hasRubbleTheme = rubble != 0;
     dungeon.runActive = true;
 
@@ -987,7 +1004,10 @@ bool applyDungeonGraph(const uint8_t* source, size_t size)
             !reader.u8(room.south) || !reader.u8(room.west) ||
             !reader.u8(x) || !reader.u8(y) ||
             !reader.u8(connectionCount) ||
-            roomType > ROOM_BOSS || theme > ENCOUNTER_SPIDER ||
+            roomType > ROOM_BOSS ||
+            (theme != ENCOUNTER_NONE &&
+             getDungeonThemeDefinition(
+                 static_cast<EncounterTheme>(theme)) == nullptr) ||
             connectionCount > MAX_ROOM_CONNECTIONS)
             return false;
         room.type = static_cast<RoomType>(roomType);
@@ -1017,7 +1037,7 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     BufferWriter writer(destination, capacity);
-    if (!writer.u8(1)) return false;
+    if (!writer.u8(2)) return false;
 
     uint8_t trapCount = 0;
     for (const TrapInstance& trap : room.traps)
@@ -1075,6 +1095,26 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
         !writer.u8((room.fountain.active ? 1 : 0) |
                    (room.fountain.used ? 2 : 0))) return false;
 
+    if (!writer.u8((room.completed ? 1 : 0) |
+                   (room.puzzleBypassed ? 2 : 0)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.id)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.x)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.y)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.riddle.id)))
+        return false;
+    for (uint8_t answer : room.npcSpawn.riddle.answerOrder)
+        if (!writer.u8(answer)) return false;
+    if (!writer.u8(room.npcSpawn.riddle.selectedAnswer) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.riddle.result)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.puzzleState)) ||
+        !writer.u8(room.npcSpawn.lockedExitDirection) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.keyX)) ||
+        !writer.u8(static_cast<uint8_t>(room.npcSpawn.keyY)) ||
+        !writer.u8(room.npcSpawn.riddleFlags) ||
+        !writer.u8(room.npcSpawn.riddleAttemptsMade) ||
+        !writer.u8(room.npcSpawn.catForcedEscapeThreshold) ||
+        !writer.u8(room.npcSpawn.catCatchAttempts)) return false;
+
     for (BellToneID tone : room.bellPuzzle.sequence)
         if (!writer.u8(static_cast<uint8_t>(tone))) return false;
     if (!writer.u8(room.bellPuzzle.sequenceLength) ||
@@ -1128,7 +1168,7 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
     BufferReader reader(source, size);
     uint8_t version = 0;
     uint8_t count = 0;
-    if (!reader.u8(version) || version != 1 || !reader.u8(count) ||
+    if (!reader.u8(version) || version != 2 || !reader.u8(count) ||
         count > MAX_TRAPS_PER_ROOM) return false;
     for (TrapInstance& trap : room.traps) trap = TrapInstance{};
     for (uint8_t index = 0; index < count; ++index)
@@ -1186,7 +1226,15 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
 
     if (!reader.u8(count) || count > MAX_FURNITURE_PER_ROOM) return false;
     for (DungeonFurnitureInstance& furniture : room.furniture)
+    {
+        if (furniture.type != FURNITURE_NONE && furniture.x >= 0 &&
+            furniture.x < ROOM_WIDTH && furniture.y >= 0 &&
+            furniture.y < ROOM_HEIGHT)
+        {
+            room.map.tiles[furniture.y][furniture.x] = TILE_FLOOR;
+        }
         furniture = DungeonFurnitureInstance{};
+    }
     for (uint8_t index = 0; index < count; ++index)
     {
         uint8_t type = 0;
@@ -1194,11 +1242,16 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
         uint8_t y = 0;
         uint16_t hp = 0;
         if (!reader.u8(type) || !reader.u8(x) || !reader.u8(y) ||
-            !reader.u16(hp) || type > FURNITURE_BELL_HIGH) return false;
+            !reader.u16(hp) || type > FURNITURE_BARREL_DEBRIS) return false;
         room.furniture[index].type = static_cast<DungeonFurnitureType>(type);
         room.furniture[index].x = static_cast<int8_t>(x);
         room.furniture[index].y = static_cast<int8_t>(y);
         room.furniture[index].hp = static_cast<int16_t>(hp);
+        const DungeonFurnitureDefinition* definition =
+            getDungeonFurnitureDefinition(room.furniture[index].type);
+        if (definition == nullptr || x >= ROOM_WIDTH || y >= ROOM_HEIGHT)
+            return false;
+        room.map.tiles[y][x] = definition->tile;
     }
 
     uint8_t fountainX = 0;
@@ -1210,6 +1263,59 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
     room.fountain.y = static_cast<int8_t>(fountainY);
     room.fountain.active = (fountainFlags & 1) != 0;
     room.fountain.used = (fountainFlags & 2) != 0;
+
+    uint8_t roomFlags = 0;
+    uint8_t npcID = 0;
+    uint8_t npcX = 0;
+    uint8_t npcY = 0;
+    uint8_t riddleID = 0;
+    if (!reader.u8(roomFlags) || roomFlags > 3 ||
+        !reader.u8(npcID) || npcID > NPC_BERTRAM_RIDDLEMAN ||
+        !reader.u8(npcX) || !reader.u8(npcY) ||
+        !reader.u8(riddleID) ||
+        (riddleID >= RIDDLE_COUNT && riddleID != RIDDLE_NONE))
+        return false;
+    if (npcID == NPC_BERTRAM_RIDDLEMAN &&
+        (npcX >= ROOM_WIDTH || npcY >= ROOM_HEIGHT))
+        return false;
+    room.completed = (roomFlags & 1) != 0;
+    room.puzzleBypassed = (roomFlags & 2) != 0;
+    room.npcSpawn.id = static_cast<NPCID>(npcID);
+    room.npcSpawn.x = static_cast<int8_t>(npcX);
+    room.npcSpawn.y = static_cast<int8_t>(npcY);
+    room.npcSpawn.riddle.id = static_cast<RiddleID>(riddleID);
+    for (uint8_t& answer : room.npcSpawn.riddle.answerOrder)
+        if (!reader.u8(answer) || answer >= 4) return false;
+    uint8_t riddleResult = 0;
+    uint8_t puzzleState = 0;
+    uint8_t keyX = 0;
+    uint8_t keyY = 0;
+    if (!reader.u8(room.npcSpawn.riddle.selectedAnswer) ||
+        (room.npcSpawn.riddle.selectedAnswer >= 4 &&
+         room.npcSpawn.riddle.selectedAnswer != 255) ||
+        !reader.u8(riddleResult) || riddleResult > RIDDLE_ANSWERED_CORRECT ||
+        !reader.u8(puzzleState) || puzzleState > RIDDLE_ROOM_COMPLETE ||
+        !reader.u8(room.npcSpawn.lockedExitDirection) ||
+        room.npcSpawn.lockedExitDirection >= 8 ||
+        (room.npcSpawn.lockedExitDirection & 1) != 0 ||
+        !reader.u8(keyX) || !reader.u8(keyY) ||
+        !reader.u8(room.npcSpawn.riddleFlags) ||
+        (room.npcSpawn.riddleFlags & ~(
+             RIDDLE_FLAG_BYPASS_REACTION_SHOWN |
+             RIDDLE_FLAG_ATTACK_REFUSED |
+             RIDDLE_FLAG_RETRY_REQUIRED |
+             RIDDLE_FLAG_CAT_CHASE_ACTIVE |
+             RIDDLE_FLAG_CAT_JUST_CAUGHT)) != 0 ||
+        !reader.u8(room.npcSpawn.riddleAttemptsMade) ||
+        room.npcSpawn.riddleAttemptsMade > MAX_RIDDLE_ATTEMPTS ||
+        !reader.u8(room.npcSpawn.catForcedEscapeThreshold) ||
+        !reader.u8(room.npcSpawn.catCatchAttempts)) return false;
+    room.npcSpawn.riddle.result = static_cast<RiddleResult>(riddleResult);
+    room.npcSpawn.puzzleState = static_cast<RiddleRoomState>(puzzleState);
+    room.npcSpawn.keyX = static_cast<int8_t>(keyX);
+    room.npcSpawn.keyY = static_cast<int8_t>(keyY);
+    if (room.npcSpawn.id == NPC_BERTRAM_RIDDLEMAN &&
+        !isValidRiddleAnswerOrder(room.npcSpawn.riddle)) return false;
 
     for (BellToneID& tone : room.bellPuzzle.sequence)
     {
@@ -1291,7 +1397,7 @@ bool writeMapEffectSnapshot(BufferWriter& writer, const MapEffect& effect)
         !writer.u16(static_cast<uint16_t>(effect.sourceAbility)) ||
         !writer.u8(static_cast<uint8_t>(effect.x)) ||
         !writer.u8(static_cast<uint8_t>(effect.y)) ||
-        !writer.u8(effect.radius) || !writer.u8(effect.roundsRemaining) ||
+        !writer.u8(effect.radius) || !writer.u16(effect.roundsRemaining) ||
         !writer.u8(effect.expiresWithCombat ? 1 : 0) ||
         !writer.u8(static_cast<uint8_t>(effect.saveType)) ||
         !writer.u16(static_cast<uint16_t>(effect.saveDC)) ||
@@ -1326,7 +1432,7 @@ bool readMapEffectSnapshot(BufferReader& reader, MapEffect& effect)
     uint8_t saveEffect = 0;
     if (!reader.u8(type) || !reader.u16(ability) ||
         !reader.u8(x) || !reader.u8(y) || !reader.u8(effect.radius) ||
-        !reader.u8(effect.roundsRemaining) || !reader.u8(expires) ||
+        !reader.u16(effect.roundsRemaining) || !reader.u8(expires) ||
         !reader.u8(saveType) || !reader.u16(saveDC) ||
         !reader.u8(conditionType) || !reader.u16(conditionValue) ||
         !reader.u8(effect.conditionDuration) || !reader.u8(effect.tileCount) ||
@@ -1384,17 +1490,27 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
         uint16_t subtype = 0;
         uint8_t flags = 0;
         if (entity.type == ENTITY_MONSTER)
-            subtype = static_cast<uint16_t>(entity.monsterID);
+            subtype = static_cast<uint16_t>(entity.monsterID) |
+                (static_cast<uint16_t>(entity.monsterVariant) << 8);
         else if (entity.type == ENTITY_NPC)
             subtype = static_cast<uint16_t>(entity.npcID);
         else if (entity.type == ENTITY_CHEST)
             flags = (entity.locked ? 1 : 0) | (entity.opened ? 2 : 0) |
                 ((entity.loot.itemCount > 0 || entity.loot.gold > 0) ? 4 : 0);
+        if (isAbolethImage(entity)) flags |= 8;
         if (!writer.u8(static_cast<uint8_t>(entity.type)) ||
             !writer.u8(entity.x) || !writer.u8(entity.y) ||
             !writer.u16(subtype) || !writer.u8(flags) ||
             !writer.u16(static_cast<uint16_t>(entity.character.health.currentHP)) ||
-            !writer.u16(static_cast<uint16_t>(entity.character.health.maxHP)))
+            !writer.u16(static_cast<uint16_t>(entity.character.health.maxHP)) ||
+            !writer.u16(static_cast<uint16_t>(
+                entity.character.magic.currentMP < 0 ? 0 :
+                entity.character.magic.currentMP)))
+            return false;
+        const Condition* facing = entity.type == ENTITY_MONSTER
+            ? getCondition(entity.character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING) : nullptr;
+        if (!writer.u8(facing ? static_cast<uint8_t>(facing->value) : 255))
             return false;
     }
     uint8_t effectCount = 0;
@@ -1403,6 +1519,21 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
     if (!writer.u8(effectCount)) return false;
     for (const MapEffect& effect : activeMapEffects)
         if (effect.active && !writeMapEffectSnapshot(writer, effect))
+            return false;
+    const AbilityVisualEvent& visual = getLastAbilityVisualEvent();
+    if (!writer.u16(visual.serial) ||
+        !writer.u8(static_cast<uint8_t>(visual.type)) ||
+        !writer.u8(static_cast<uint8_t>(visual.damageType)) ||
+        !writer.u8(static_cast<uint8_t>(visual.animation)) ||
+        !writer.u16(static_cast<uint16_t>(visual.abilityID)) ||
+        !writer.u8(static_cast<uint8_t>(visual.sourceX)) ||
+        !writer.u8(static_cast<uint8_t>(visual.sourceY)) ||
+        !writer.u8(static_cast<uint8_t>(visual.targetX)) ||
+        !writer.u8(static_cast<uint8_t>(visual.targetY)) ||
+        !writer.u8(visual.tileCount)) return false;
+    for (uint8_t index = 0; index < visual.tileCount; ++index)
+        if (!writer.u8(static_cast<uint8_t>(visual.tiles[index].x)) ||
+            !writer.u8(static_cast<uint8_t>(visual.tiles[index].y)))
             return false;
     size = writer.size();
     return true;
@@ -1415,7 +1546,9 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
     uint8_t width = 0;
     uint8_t height = 0;
     uint8_t entityCount = 0;
-    if (!reader.u8(version) || version != WORLD_SNAPSHOT_VERSION ||
+    if (!reader.u8(version) ||
+        (version != 3 && version != 4 &&
+         version != WORLD_SNAPSHOT_VERSION) ||
         !reader.u8(width) || !reader.u8(height) || !reader.u8(entityCount) ||
         entityCount > MAX_ENTITIES - 1)
         return false;
@@ -1447,7 +1580,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         for (uint8_t x = 0; x < width; ++x)
         {
             uint8_t tile = 0;
-            if (!reader.u8(tile) || tile > TILE_MEDIUM_SPIDER_START) return false;
+            if (!reader.u8(tile) || tile > TILE_BARREL_DEBRIS) return false;
             if (runtime.type == MultiplayerActivityType::FOREST)
                 setForestTileAuthoritative(x, y, static_cast<TileType>(tile));
             else
@@ -1469,18 +1602,25 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         uint8_t flags = 0;
         uint16_t currentHP = 0;
         uint16_t maxHP = 0;
+        uint16_t currentMP = 0;
+        uint8_t antimagicFacing = 255;
         if (!reader.u8(typeValue) || !reader.u8(x) || !reader.u8(y) ||
             !reader.u16(subtype) || !reader.u8(flags) ||
             !reader.u16(currentHP) || !reader.u16(maxHP) ||
             typeValue == ENTITY_PLAYER || typeValue > ENTITY_RIDDLE_CAT ||
             x >= width || y >= height)
             return false;
+        if (version >= 4 && !reader.u16(currentMP)) return false;
+        if (version >= 5 && !reader.u8(antimagicFacing)) return false;
         const EntityType type = static_cast<EntityType>(typeValue);
         Entity* entity = spawnEntity(entities, activeCount, type, x, y);
         if (entity == nullptr) return false;
         if (type == ENTITY_MONSTER &&
             !initializeMonsterDefinitionState(
-                *entity, static_cast<MonsterID>(subtype))) return false;
+                *entity, static_cast<MonsterID>(subtype & 0xff),
+                version >= 4
+                    ? static_cast<MonsterVariant>(subtype >> 8)
+                    : MONSTER_STANDARD)) return false;
         if (type == ENTITY_NPC &&
             !initializeNPCDefinitionState(*entity, static_cast<NPCID>(subtype)))
             return false;
@@ -1500,6 +1640,22 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         }
         entity->character.health.currentHP = static_cast<int16_t>(currentHP);
         entity->character.health.maxHP = static_cast<int16_t>(maxHP);
+        if (version >= 4 && type == ENTITY_MONSTER)
+            entity->character.magic.currentMP = currentMP;
+        if (version >= 5 && type == ENTITY_MONSTER &&
+            (entity->monsterID == MONSTER_ABOLETH ||
+             entity->monsterID == MONSTER_ANCIENT_ABOLETH) && (flags & 8)) {
+            addCondition(entity->character,CONDITION_ABOLETH_IMAGE,0,4);
+            entity->revealedToPlayer=true;
+            entity->visibleToPlayer=true;
+        }
+        if (version >= 5 && type == ENTITY_MONSTER &&
+            (entity->monsterID == MONSTER_BEHOLDER ||
+             entity->monsterID == MONSTER_ELDER_BEHOLDER) &&
+            antimagicFacing < 4)
+            addCondition(entity->character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING,
+                antimagicFacing, 0);
     }
     uint8_t effectCount = 0;
     if (!reader.u8(effectCount) || effectCount > MAX_MAP_EFFECTS) return false;
@@ -1509,6 +1665,45 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         MapEffect effect{};
         if (!readMapEffectSnapshot(reader, effect) || addMapEffect(effect) == nullptr)
             return false;
+    }
+    AbilityVisualEvent visual{};
+    uint8_t visualType = 0;
+    uint8_t damageType = 0;
+    uint8_t animation = 0;
+    uint16_t abilityID = 0;
+    uint8_t sourceX = 0;
+    uint8_t sourceY = 0;
+    uint8_t targetX = 0;
+    uint8_t targetY = 0;
+    if (!reader.u16(visual.serial) || !reader.u8(visualType) ||
+        !reader.u8(damageType) || !reader.u8(animation) ||
+        !reader.u16(abilityID) || !reader.u8(sourceX) ||
+        !reader.u8(sourceY) || !reader.u8(targetX) ||
+        !reader.u8(targetY) || !reader.u8(visual.tileCount) ||
+        visualType > SPELL_VISUAL_PROTECTION || damageType > DAMAGE_SLASHING ||
+        animation > ANIM_BREATH || abilityID >= ABILITY_MAX ||
+        visual.tileCount > MAX_DIRTY_TILES) return false;
+    visual.type = static_cast<SpellVisualType>(visualType);
+    visual.damageType = static_cast<DamageType>(damageType);
+    visual.animation = static_cast<AbilityAnimation>(animation);
+    visual.abilityID = static_cast<AbilityID>(abilityID);
+    visual.sourceX = static_cast<int8_t>(sourceX);
+    visual.sourceY = static_cast<int8_t>(sourceY);
+    visual.targetX = static_cast<int8_t>(targetX);
+    visual.targetY = static_cast<int8_t>(targetY);
+    for (uint8_t index = 0; index < visual.tileCount; ++index)
+    {
+        uint8_t x = 0;
+        uint8_t y = 0;
+        if (!reader.u8(x) || !reader.u8(y)) return false;
+        visual.tiles[index] = { static_cast<int8_t>(x),
+                                static_cast<int8_t>(y) };
+    }
+    static uint16_t lastReplayedVisualSerial = 0;
+    if (visual.serial != 0 && visual.serial != lastReplayedVisualSerial)
+    {
+        replayAbilityVisualEvent(visual);
+        lastReplayedVisualSerial = visual.serial;
     }
     return reader.finished();
 }
@@ -3335,8 +3530,53 @@ void clearMultiplayerCombatTurnStates()
     {
         Entity* entity = resolveVisibleCombatant(
             multiplayerCombat->slots[index].initiative.combatant);
-        if (entity != nullptr) entity->turn = TurnState{};
+        if (entity != nullptr) {
+            entity->turn = TurnState{};
+            clearCombatCorrosion(entity->character);
+            removeCondition(entity->character,
+                CONDITION_ABERRATION_GRABBED);
+            removeCondition(entity->character,
+                CONDITION_GIBBERING_RESOLVED);
+            removeCondition(entity->character,
+                CONDITION_ELDRITCH_TERROR_RESOLVED);
+            removeCondition(entity->character,
+                CONDITION_MOUTHER_GROUND_USED);
+            removeCondition(entity->character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+            removeCondition(entity->character,CONDITION_ABOLETH_DOMINATED);
+            removeCondition(entity->character,
+                CONDITION_ABOLETH_DOMINATION_IMMUNE);
+            removeCondition(entity->character,
+                CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+            removeCondition(entity->character,
+                CONDITION_ABOLETH_ILLUSIONS_USED);
+            const MultiplayerCombatantRef& reference =
+                multiplayerCombat->slots[index].initiative.combatant;
+            if (multiplayerSession.isHost() &&
+                reference.kind == MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(reference.playerID,
+                    entity->character,
+                    participantCharacter(reference.playerID));
+        }
     }
+    uint8_t entityCount=0;
+    Entity* entities=getActiveMapEntities(entityCount);
+    for(uint8_t i=0;entities&&i<entityCount;++i) {
+        if(isAbolethImage(entities[i])) {
+            markEntityFootprintDirty(entities[i]);
+            removeEntity(entities[i]);
+            continue;
+        }
+        removeCondition(entities[i].character,CONDITION_ABOLETH_DOMINATED);
+        removeCondition(entities[i].character,
+            CONDITION_ABOLETH_DOMINATION_IMMUNE);
+        removeCondition(entities[i].character,
+            CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+        removeCondition(entities[i].character,
+            CONDITION_ABOLETH_ILLUSIONS_USED);
+    }
+    backgroundNeedsRedraw = true;
+    redrawType = REDRAW_FULL;
 }
 
 const MultiplayerCombatantRef* currentCombatRef()
@@ -3856,6 +4096,7 @@ void resetMultiplayerTurnState(MultiplayerCombatSlot& slot)
     slot.moveActionUsed = false;
     slot.standardActionUsed = false;
     slot.fullDefense = false;
+    slot.supernaturalProcessed = false;
     const MultiplayerCombatantRef& reference = slot.initiative.combatant;
     if (reference.kind == MultiplayerCombatantKind::PLAYER &&
         reference.playerID == multiplayerCombat->openingAbilityPlayerID)
@@ -4049,27 +4290,67 @@ bool emitCombatEvent(
 
 bool prepareCombatantRoom(const MultiplayerCombatantRef& reference)
 {
-    if (runtime.type != MultiplayerActivityType::DUNGEON ||
-        reference.roomID == dungeon.loadedRoom) return true;
-    if (!activateAuthoritativeDungeonRoom(reference.roomID, ENTRY_START))
-        return false;
-    for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
-    {
-        MultiplayerCombatSlot& slot = multiplayerCombat->slots[index];
-        if (slot.initiative.combatant.roomID != reference.roomID) continue;
-        Entity* entity = resolveVisibleCombatant(slot.initiative.combatant);
-        if (entity == nullptr) continue;
-        entity->turn.turnActive = true;
-        entity->turn.movementRemaining = slot.movementRemaining;
-        entity->turn.moveActionUsed = slot.moveActionUsed;
-        entity->turn.standardActionUsed = slot.standardActionUsed;
-        entity->turn.fullDefense = slot.fullDefense;
+    if (runtime.type != MultiplayerActivityType::DUNGEON) return true;
+    if (reference.roomID != dungeon.loadedRoom) {
+        if (!activateAuthoritativeDungeonRoom(reference.roomID, ENTRY_START))
+            return false;
+        for (uint8_t index = 0; index < multiplayerCombat->combatantCount; ++index)
+        {
+            MultiplayerCombatSlot& slot = multiplayerCombat->slots[index];
+            if (slot.initiative.combatant.roomID != reference.roomID) continue;
+            Entity* entity = resolveVisibleCombatant(slot.initiative.combatant);
+            if (entity == nullptr) continue;
+            entity->turn.turnActive = true;
+            entity->turn.movementRemaining = slot.movementRemaining;
+            entity->turn.moveActionUsed = slot.moveActionUsed;
+            entity->turn.standardActionUsed = slot.standardActionUsed;
+            entity->turn.fullDefense = slot.fullDefense;
+        }
+    }
+    uint8_t count = 0;
+    Entity* entities = getActiveMapEntities(count);
+    for (uint8_t source = 0; entities != nullptr && source < count; ++source) {
+        Entity& undead = entities[source];
+        if (!undead.active ||
+            (undead.monsterID != MONSTER_GHAST &&
+             !hasUndeadFearAura(undead.monsterID))) continue;
+        for (uint8_t targetIndex = 0; targetIndex < count; ++targetIndex) {
+            Entity& victim = entities[targetIndex];
+            if (victim.type != ENTITY_PLAYER ||
+                victim.ownerPlayerID == INVALID_PLAYER_ID) continue;
+            UndeadEffectResult result = UNDEAD_EFFECT_NONE;
+            if (undead.monsterID == MONSTER_GHAST &&
+                !hasUndeadSourceSave(victim.character,
+                    CONDITION_STENCH_RESOLVED, source) &&
+                getEntityGridDistance(undead, victim) <= 2)
+                result = resolveGhastStench(undead, victim, source,
+                    rollDie(20));
+            if (hasUndeadFearAura(undead.monsterID) &&
+                undead.awareOfPlayer &&
+                !hasUndeadSourceSave(victim.character,
+                    CONDITION_DESPAIR_RESOLVED, source))
+                result = resolveMummyDespair(undead, victim, source,
+                    rollDie(20));
+            if (result != UNDEAD_EFFECT_APPLIED &&
+                result != UNDEAD_EFFECT_RESISTED) continue;
+            copyCharacterToNetwork(victim.ownerPlayerID, victim.character,
+                participantCharacter(victim.ownerPlayerID));
+            if (result == UNDEAD_EFFECT_APPLIED)
+                publishSharedGameplayMessage(undead.monsterID == MONSTER_GHAST
+                    ? "Ghast stench sickens a player (-2)."
+                    : "An undead fear aura frightens a player.");
+            else
+                publishSharedGameplayMessage(undead.monsterID == MONSTER_GHAST
+                    ? "A player resists the Ghast's stench."
+                    : "A player resists the undead fear aura.");
+        }
     }
     return true;
 }
 
 void saveCombatRoomAndRestoreHost(uint8_t changedRoom)
 {
+    pruneAbolethIllusions();
     if (runtime.type == MultiplayerActivityType::DUNGEON &&
         changedRoom < NETWORK_MAX_DUNGEON_ROOMS)
     {
@@ -4145,9 +4426,69 @@ bool resolveMultiplayerAttack(
     if (!prepareCombatantRoom(request.actor)) return false;
     Entity* actor = resolveVisibleCombatant(request.actor);
     Entity* target = resolveVisibleCombatant(request.target);
-    if (actor == nullptr || target == nullptr ||
+    if (actor == nullptr || actor->character.state != STATE_ALIVE ||
+        !canCharacterAct(actor->character))
+    {
+        restoreHostDungeonRoom();
+        return false;
+    }
+    if (target == nullptr && request.targetX >= 0 && request.targetY >= 0 &&
+        request.actor.roomID == dungeon.currentRoom)
+    {
+        DungeonFurnitureInstance* furniture = getDungeonFurnitureAt(
+            dungeon.rooms[dungeon.currentRoom], request.targetX,
+            request.targetY);
+        const EquipmentSlot slot = ranged
+            ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON;
+        const ItemInstance& item = actor->character.equipment.equipped[slot];
+        const Weapon* weapon = getWeapon(item.itemID);
+        const int dx = abs(static_cast<int>(actor->x) - request.targetX);
+        const int dy = abs(static_cast<int>(actor->y) - request.targetY);
+        bool valid = furniture != nullptr &&
+            furniture->type == FURNITURE_BARREL && weapon != nullptr;
+        if (!ranged) valid = valid && dx <= 1 && dy <= 1;
+        else
+        {
+            const int distanceFeet = std::max(dx, dy) * 5;
+            const int increments = weapon != nullptr &&
+                weapon->rangeIncrement > 0
+                    ? (distanceFeet - 1) / weapon->rangeIncrement : 10;
+            valid = valid && canSee(*actor) && increments < 10 &&
+                hasLineOfSight(actor->x, actor->y,
+                               request.targetX, request.targetY);
+        }
+        if (!valid)
+        {
+            restoreHostDungeonRoom();
+            return false;
+        }
+        int damage = rollDice(weapon->damageDice, weapon->damageSides) +
+            getEffectiveWeaponDamageBonus(actor->character, item) -
+            getEquipmentCorrosionPenalty(actor->character,
+                ranged ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON);
+        if (!ranged)
+            damage += getAbilityModifier(actor->character, ABILITY_STRENGTH);
+        if (damage < 1) damage = 1;
+        const DungeonFurnitureDamageResult result =
+            damageCurrentDungeonFurniture(
+                request.targetX, request.targetY, damage, weapon->damageType);
+        MultiplayerCombatSlot& combatSlot = multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex];
+        combatSlot.standardActionUsed = true;
+        actor->turn.standardActionUsed = true;
+        const bool advance =
+            shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
+        saveCombatRoomAndRestoreHost(request.actor.roomID);
+        if (advance) advanceMultiplayerTurn();
+        return emitCombatEvent(
+            NetworkPacketType::COMBAT_ACTION_RESULT,
+            MultiplayerCombatEventType::ACTION_RESULT,
+            request.actor, request.target,
+            result.destroyed ? "The barrel shatters!"
+                             : "The barrel splinters.", true);
+    }
+    if (target == nullptr ||
         request.actor.roomID != request.target.roomID ||
-        actor->character.state != STATE_ALIVE ||
         target->character.state != STATE_ALIVE ||
         !multiplayerCombatantsAreHostile(*actor, *target))
     {
@@ -4156,7 +4497,9 @@ bool resolveMultiplayerAttack(
     }
     const int dx = abs(static_cast<int>(actor->x) - target->x);
     const int dy = abs(static_cast<int>(actor->y) - target->y);
-    if (!ranged && (dx > 1 || dy > 1))
+    if (!ranged &&
+        (actor->monster != nullptr ?
+            !canMonsterReachTarget(*actor, *target) : (dx > 1 || dy > 1)))
     {
         restoreHostDungeonRoom();
         return false;
@@ -4192,38 +4535,219 @@ bool resolveMultiplayerAttack(
         rangePenalty = -2 * increments;
     }
     const int roll = rollDie(20);
-    const int bonus = (ranged ? getRangedAttackBonus(actor->character)
-                              : getMeleeAttackBonus(actor->character)) +
-                      rangePenalty;
-    const int armorClass = getEntityArmorClass(
-        *target, target->turn.fullDefense ? 4 : 0);
-    const bool hit = roll == 20 || (roll != 1 && roll + bonus >= armorClass);
-    bool critical = false;
-    if (hit && roll >= weapon->criticalThreat)
-    {
-        const int confirmation = rollDie(20);
-        critical = confirmation == 20 ||
-            (confirmation != 1 && confirmation + bonus >= armorClass);
+    const bool spectralTouch = (actor->monsterID == MONSTER_WRAITH &&
+        item.itemID == ITEM_SPECTRAL_TOUCH) ||
+        actor->monsterID == MONSTER_LICH ||
+        actor->monsterID == MONSTER_ANCIENT_LICH;
+    const int monsterBAB = actor->monster != nullptr
+        ? getMonsterVariantBAB(*actor->monster, actor->monsterVariant) : 0;
+    const int powerAttackPenalty = actor->monster != nullptr && !ranged &&
+        monsterHasSpecialAbility(*actor->monster, ABILITY_POWER_ATTACK)
+        ? calculatePowerAttackPenalty(CLASS_FIGHTER,
+            getEffectiveHitDice(*actor), monsterBAB) : 0;
+    const int bonus = (actor->monster != nullptr
+        ? monsterBAB + getAbilityModifier(actor->character,
+            ranged || spectralTouch ? ABILITY_DEXTERITY : ABILITY_STRENGTH) +
+          getEffectiveWeaponAttackBonus(actor->character, item) +
+          getConditionAttackModifier(actor->character) + powerAttackPenalty
+        : (ranged ? getRangedAttackBonus(actor->character)
+                  : getMeleeAttackBonus(actor->character))) + rangePenalty;
+    const int armorClass = supernaturalAttackTargetAC(*actor, *target,
+        target->turn.fullDefense ? 4 : 0);
+    const bool automaticConfirmation = fighterAutomaticallyConfirmsCritical(
+        actor->character, *weapon);
+    const uint8_t threatMinimum = getWeaponCriticalThreatMinimum(
+        actor->character, *weapon, &item);
+    AttackRollResult attack = resolveAttackRoll(roll, bonus, armorClass,
+        threatMinimum, automaticConfirmation);
+    if (attack.criticalThreat && !automaticConfirmation)
+        attack = resolveAttackRoll(roll, bonus, armorClass, threatMinimum,
+            false, rollDie(20));
+    const bool hit = attack.hit;
+    if (isAbolethImage(*target)) {
+        if (hit) {
+            playAbilityImpactFlash(IMPACT_CONDITION,DAMAGE_FORCE,
+                target->x,target->y);
+            markEntityFootprintDirty(*target);
+            removeEntity(*target);
+        }
+        MultiplayerCombatSlot& slot=multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex];
+        slot.standardActionUsed=true;
+        actor->turn.standardActionUsed=true;
+        const bool advance=shouldAdvanceAfterStandardAction(
+            slot.moveActionUsed);
+        saveCombatRoomAndRestoreHost(request.actor.roomID);
+        if (advance) advanceMultiplayerTurn();
+        return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+            MultiplayerCombatEventType::ACTION_RESULT,request.actor,
+            request.target,hit ? "The Aboleth image vanishes!" :
+                "The attack misses the Aboleth image.",true);
     }
+    const bool critical = attack.criticalConfirmed &&
+        !isImmuneToCriticalHits(*target);
     int damage = 0;
+    WeaponEnergyResult energy{};
+    UniqueWeaponHitResult unique{};
+    UndeadEffectResult contact = UNDEAD_EFFECT_NONE;
+    AberrationEffect aberrationContact = ABERRATION_NONE;
+    const bool aberrationBite = actor->monster != nullptr && !ranged &&
+        actor->monster->biteDamageSides > 0 &&
+        getEntityGridDistance(*actor, *target) == 1 &&
+        (hasCondition(target->character, CONDITION_PARALYZED) ||
+         (actor->monsterID == MONSTER_OTYUGH &&
+          hasCondition(target->character, CONDITION_ABERRATION_GRABBED)));
+      VampireBloodDrainResult blood{};
     if (hit)
     {
-        damage = rollDice(weapon->damageDice, weapon->damageSides) +
-                 getItemWeaponDamageBonus(item);
-        if (!ranged)
+        damage = (aberrationBite
+            ? rollDice(1, actor->monster->biteDamageSides)
+            : actor->monster != nullptr &&
+              actor->monster->primaryNaturalDamageSides > 0 &&
+              isNaturalWeaponItem(item.itemID)
+                ? rollDice(actor->monster->primaryNaturalDamageDice > 0 ?
+                    actor->monster->primaryNaturalDamageDice : 1,
+                    actor->monster->primaryNaturalDamageSides)
+                : rollDice(weapon->damageDice, weapon->damageSides)) +
+            getEffectiveWeaponDamageBonus(actor->character, item) -
+            getEquipmentCorrosionPenalty(actor->character, equipmentSlot);
+        if (!ranged && !spectralTouch)
             damage += getAbilityModifier(actor->character, ABILITY_STRENGTH);
+        if (actor->monster != nullptr)
+            damage += calculatePowerAttackDamageBonus(powerAttackPenalty,
+                weapon->type, weapon->properties) +
+                getConditionDamageModifier(actor->character);
         if (damage < 1) damage = 1;
         if (critical) damage *= weapon->criticalMultiplier;
-        damage += rollWeaponEnergyDamage(item, target->character);
+        if (target->character.creatureType == CREATURE_SKELETON &&
+            (weapon->damageType == DAMAGE_SLASHING ||
+             weapon->damageType == DAMAGE_PIERCING))
+            damage = damage > 5 ? damage - 5 : 0;
+          damage = mitigateUndeadBossPhysicalDamage(*target,
+              weapon->damageType, damage, item.enhancementBonus > 0);
+        damage = modifySupernaturalUndeadDamage(*target,
+            weapon->damageType, damage, item.enhancementBonus > 0);
+        energy = rollWeaponEnergyHit(item, target->character,
+            critical, weapon->criticalMultiplier);
+        if (energy.damage[0] > 0)
+            suppressEldritchHealing(*target, DAMAGE_FIRE, energy.damage[0]);
+        const DamageType energyTypes[] = {
+            DAMAGE_FIRE, DAMAGE_COLD, DAMAGE_ELECTRIC};
+        energy.total = 0;
+        for (uint8_t i = 0; i < 3; ++i) {
+            energy.damage[i] = modifySupernaturalUndeadDamage(*target,
+                energyTypes[i], energy.damage[i], true);
+            energy.total += energy.damage[i];
+        }
+        if (actor->monster != nullptr) {
+            energy.acidDamage = rollMonsterNaturalAcidDamage(
+                *actor->monster, item.itemID, target->character,
+                monsterVariantSpecialDCBonus(actor->monsterVariant));
+            energy.total += energy.acidDamage;
+        }
+        damage += energy.total;
+        unique = resolveUniqueWeaponHit(item, target->character, critical);
+        unique.bonusDamage = modifySupernaturalUndeadDamage(*target,
+            weapon->damageType, unique.bonusDamage, item.enhancementBonus > 0);
+        damage += unique.bonusDamage;
+        playWeaponEnergyVisual(energy, target->x, target->y);
         damageCharacter(target->character, damage);
-        triggerEntityHitPose(*target);
+          if (!ranged && actor->monsterID == MONSTER_VAMPIRE &&
+              item.itemID == ITEM_SLAM &&
+              damage > 0 && target->character.health.currentHP > 0) {
+              blood = resolveVampireBloodDrain(*actor, *target, damage,
+                  rollDie(20));
+              damage += blood.damage;
+          }
+        if (damage > 0) triggerEntityHitPose(*target);
         if (target->character.health.currentHP <= 0)
         {
             target->character.health.currentHP = 0;
             target->character.state = target->type == ENTITY_PLAYER
                 ? STATE_UNCONSCIOUS : STATE_DEAD;
         }
+        else if (!ranged && damage > 0 && actor->type == ENTITY_MONSTER &&
+                 (actor->monsterID == MONSTER_GHOUL ||
+                  actor->monsterID == MONSTER_GHAST ||
+                  actor->monsterID == MONSTER_WIGHT ||
+                    actor->monsterID == MONSTER_WRAITH ||
+                    actor->monsterID == MONSTER_VAMPIRE ||
+                    actor->monsterID == MONSTER_DEATH_KNIGHT ||
+                    actor->monsterID == MONSTER_LICH ||
+                    actor->monsterID == MONSTER_ANCIENT_LICH))
+            contact = resolveUndeadContact(*actor, *target, damage,
+                rollDie(20));
+        if (!ranged && damage > 0 && actor->monster != nullptr &&
+            target->character.health.currentHP > 0)
+            aberrationContact = resolveAberrationContact(*actor, *target,
+                damage, aberrationBite, rollDie(20), rollDie(20));
+        if (target->character.state != STATE_ALIVE)
+            releaseAberrationGrabsFrom(*target);
         markEntityFootprintDirty(*target);
+    }
+    // A stationary high-level boss uses its normal full-attack sequence.
+    // Each follow-up rolls separately at the existing iterative BAB penalty;
+    // movement consumes the move action and permits only the first strike.
+    bool anyHit = hit;
+    if (!ranged && actor->monster != nullptr &&
+        (actor->monsterID == MONSTER_DEATH_KNIGHT ||
+         actor->monsterID == MONSTER_LICH ||
+         actor->monsterID == MONSTER_ANCIENT_LICH) &&
+        !multiplayerCombat->slots[multiplayerCombat->currentTurnIndex]
+            .moveActionUsed) {
+        const int strikes = calculateIterativeAttackCount(monsterBAB);
+        for (int index = 1; index < strikes &&
+             target->character.health.currentHP > 0; ++index) {
+            const int iterativeBAB = calculateSequenceAttackBAB(monsterBAB,
+                index, 0);
+            const int iterativeBonus = bonus + iterativeBAB - monsterBAB;
+            const int nextRoll = rollDie(20);
+            AttackRollResult next = resolveAttackRoll(nextRoll,
+                iterativeBonus, armorClass, threatMinimum,
+                automaticConfirmation);
+            if (next.criticalThreat && !automaticConfirmation)
+                next = resolveAttackRoll(nextRoll, iterativeBonus,
+                    armorClass, threatMinimum, false, rollDie(20));
+            if (!next.hit) continue;
+            anyHit = true;
+            int nextDamage = rollDice(weapon->damageDice,
+                weapon->damageSides) +
+                getEffectiveWeaponDamageBonus(actor->character, item) +
+                getConditionDamageModifier(actor->character) +
+                calculatePowerAttackDamageBonus(powerAttackPenalty,
+                    weapon->type, weapon->properties);
+            if (!spectralTouch)
+                nextDamage += getAbilityModifier(actor->character,
+                    ABILITY_STRENGTH);
+            if (nextDamage < 1) nextDamage = 1;
+            if (next.criticalConfirmed)
+                nextDamage *= weapon->criticalMultiplier;
+            if (target->character.creatureType == CREATURE_SKELETON &&
+                (weapon->damageType == DAMAGE_SLASHING ||
+                 weapon->damageType == DAMAGE_PIERCING))
+                nextDamage = nextDamage > 5 ? nextDamage - 5 : 0;
+            nextDamage = mitigateUndeadBossPhysicalDamage(*target,
+                weapon->damageType,nextDamage,item.enhancementBonus > 0);
+            nextDamage = modifySupernaturalUndeadDamage(*target,
+                weapon->damageType,nextDamage,item.enhancementBonus > 0);
+            if (nextDamage <= 0) continue;
+            damageCharacter(target->character,nextDamage);
+            damage += nextDamage;
+            if (target->character.health.currentHP > 0) {
+                const UndeadEffectResult nextContact =
+                    resolveUndeadContact(*actor,*target,nextDamage,
+                        rollDie(20));
+                if (contact != UNDEAD_EFFECT_APPLIED)
+                    contact = nextContact;
+            }
+            triggerEntityHitPose(*target);
+            if (target->character.health.currentHP <= 0) {
+                target->character.health.currentHP = 0;
+                target->character.state = target->type == ENTITY_PLAYER
+                    ? STATE_UNCONSCIOUS : STATE_DEAD;
+            }
+            markEntityFootprintDirty(*target);
+        }
     }
     if (request.actor.kind == MultiplayerCombatantKind::PLAYER)
         copyCharacterToNetwork(request.actor.playerID, actor->character,
@@ -4232,7 +4756,7 @@ bool resolveMultiplayerAttack(
         copyCharacterToNetwork(request.target.playerID, target->character,
                                participantCharacter(request.target.playerID));
     char message[SHARED_MESSAGE_TEXT_SIZE] = {};
-    if (hit)
+    if (anyHit)
         snprintf(message, sizeof(message), "%s hits %s for %d.",
                  combatantDisplayName(request.actor, actor),
                  combatantDisplayName(request.target, target), damage);
@@ -4240,6 +4764,72 @@ bool resolveMultiplayerAttack(
         snprintf(message, sizeof(message), "%s misses %s.",
                  combatantDisplayName(request.actor, actor),
                  combatantDisplayName(request.target, target));
+    if (anyHit) {
+        const char* aberrationStatus = aberrationContact ==
+            ABERRATION_GRABBED_PARALYZED ? " Grabbed and paralyzed!" :
+            aberrationContact == ABERRATION_APPLIED
+            ? (actor->monsterID == MONSTER_CARRION_CRAWLER
+                ? " Paralyzed!" : actor->monsterID == MONSTER_OTYUGH &&
+                  aberrationBite ? " Sickened!" :
+                  actor->monsterID == MONSTER_CLOAKER ?
+                  " Engulfed!" : " Grabbed!")
+            : aberrationContact == ABERRATION_RESISTED ? " Resisted." : "";
+        const size_t aberrationAt = strlen(message);
+        if (aberrationAt < sizeof(message) - 1)
+            snprintf(message + aberrationAt,
+                sizeof(message) - aberrationAt, "%s", aberrationStatus);
+        const char* status = contact == UNDEAD_EFFECT_APPLIED
+            ? (actor->monsterID == MONSTER_GHOUL ||
+               actor->monsterID == MONSTER_GHAST ||
+               actor->monsterID == MONSTER_LICH ||
+               actor->monsterID == MONSTER_ANCIENT_LICH
+                ? " Paralyzed!" : " Life drained!")
+            : contact == UNDEAD_EFFECT_RESISTED ? " Fortitude save succeeds." :
+              target->monsterID == MONSTER_WRAITH && damage == 0
+                  ? " Attack passes through!" :
+              target->monsterID == MONSTER_WRAITH && damage > 0
+                  ? " Incorporeal defense reduces damage." : "";
+        const size_t statusAt = strlen(message);
+        if (statusAt < sizeof(message) - 1)
+            snprintf(message + statusAt, sizeof(message) - statusAt,
+                "%s", status);
+          if ((target->monsterID == MONSTER_VAMPIRE ||
+               target->monsterID == MONSTER_DEATH_KNIGHT ||
+               target->monsterID == MONSTER_LICH ||
+               target->monsterID == MONSTER_ANCIENT_LICH) &&
+              damage == 0) {
+              const size_t used = strlen(message);
+              if (used < sizeof(message) - 1)
+                  snprintf(message + used, sizeof(message) - used,
+                      " Undead damage reduction applies.");
+          }
+        char energyText[64];
+        formatWeaponEnergySummary(energy, energyText, sizeof(energyText));
+        const size_t used = strlen(message);
+        if (used < sizeof(message) - 1)
+            snprintf(message + used, sizeof(message) - used, "%s", energyText);
+          if (blood.damage > 0) {
+              const size_t afterEnergy = strlen(message);
+              if (afterEnergy < sizeof(message) - 1)
+                  snprintf(message + afterEnergy,
+                      sizeof(message) - afterEnergy,
+                      " Blood Drain +%d, heals %d.",
+                      blood.damage, blood.healing);
+          }
+          else if (blood.save == UNDEAD_EFFECT_RESISTED) {
+              const size_t afterEnergy = strlen(message);
+              if (afterEnergy < sizeof(message) - 1)
+                  snprintf(message + afterEnergy,
+                      sizeof(message) - afterEnergy,
+                      " Blood Drain resisted.");
+          }
+        char uniqueText[64];
+        formatUniqueWeaponHit(unique, uniqueText, sizeof(uniqueText));
+        const size_t afterEnergy = strlen(message);
+        if (afterEnergy < sizeof(message) - 1)
+            snprintf(message + afterEnergy, sizeof(message) - afterEnergy,
+                "%s", uniqueText);
+    }
     MultiplayerCombatSlot& combatSlot = multiplayerCombat->slots[
         multiplayerCombat->currentTurnIndex];
     combatSlot.standardActionUsed = true;
@@ -4287,14 +4877,18 @@ bool resolveMultiplayerAbility(
     if (!prepareCombatantRoom(request.actor)) return false;
     Entity* actor = resolveVisibleCombatant(request.actor);
     Entity* target = resolveVisibleCombatant(request.target);
-    if (actor == nullptr || actor->character.state != STATE_ALIVE)
+    if (actor == nullptr || actor->character.state != STATE_ALIVE ||
+        !canCharacterAct(actor->character))
     {
         if (outcome != nullptr) *outcome = ABILITY_RESULT_INVALID_CASTER;
         restoreHostDungeonRoom();
         return false;
     }
     const AbilityID abilityID = static_cast<AbilityID>(request.abilityID);
-    if (!canCharacterAccessAbility(actor->character, abilityID))
+      if (actor->type == ENTITY_MONSTER
+              ? (actor->monster == nullptr ||
+                 !monsterHasSpecialAbility(*actor->monster, abilityID))
+              : !canCharacterAccessAbility(actor->character, abilityID))
     {
         if (outcome != nullptr) *outcome = ABILITY_RESULT_INVALID_ABILITY;
         restoreHostDungeonRoom();
@@ -4324,8 +4918,18 @@ bool resolveMultiplayerAbility(
         restoreHostDungeonRoom();
         return false;
     }
-    copyCharacterToNetwork(request.actor.playerID, actor->character,
-                           participantCharacter(request.actor.playerID));
+    {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+            if (entities[i].active && entities[i].type == ENTITY_MONSTER &&
+                (entities[i].character.state != STATE_ALIVE ||
+                 entities[i].character.health.currentHP <= 0))
+                releaseAberrationGrabsFrom(entities[i]);
+    }
+      if (request.actor.kind == MultiplayerCombatantKind::PLAYER)
+          copyCharacterToNetwork(request.actor.playerID, actor->character,
+                                 participantCharacter(request.actor.playerID));
     if (target != nullptr && request.target.kind == MultiplayerCombatantKind::PLAYER)
         copyCharacterToNetwork(request.target.playerID, target->character,
                                participantCharacter(request.target.playerID));
@@ -4347,8 +4951,18 @@ bool resolveMultiplayerAbility(
     char message[SHARED_MESSAGE_TEXT_SIZE] = {};
     const bool advanceAfterAction = !openingAction &&
         shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
-    snprintf(message, sizeof(message), "%s casts %s.",
-             combatantDisplayName(request.actor, actor), getAbilityName(abilityID));
+      if (result.healing > 0)
+          snprintf(message, sizeof(message), "%s casts %s: heals %d HP.",
+              combatantDisplayName(request.actor, actor),
+              getAbilityName(abilityID), result.healing);
+      else if (result.damage > 0)
+          snprintf(message, sizeof(message), "%s casts %s: %d damage.",
+              combatantDisplayName(request.actor, actor),
+              getAbilityName(abilityID), result.damage);
+      else
+          snprintf(message, sizeof(message), "%s casts %s.",
+              combatantDisplayName(request.actor, actor),
+              getAbilityName(abilityID));
     const uint8_t roomID = request.actor.roomID;
     refreshHostParticipantCharacters();
     saveCombatRoomAndRestoreHost(roomID);
@@ -4686,7 +5300,9 @@ bool processAuthoritativeCombatAction(
         multiplayerCombat->currentTurnIndex];
     if ((request.action == MultiplayerCombatActionType::MELEE_ATTACK ||
          request.action == MultiplayerCombatActionType::RANGED_ATTACK ||
-         request.action == MultiplayerCombatActionType::CAST_ABILITY) &&
+         request.action == MultiplayerCombatActionType::CAST_ABILITY ||
+         request.action == MultiplayerCombatActionType::ESCAPE_GRAB ||
+         request.action == MultiplayerCombatActionType::DISMISS_ILLUSIONS) &&
         currentSlot.standardActionUsed)
         return false;
     if (request.action == MultiplayerCombatActionType::FULL_DEFENSE &&
@@ -4770,6 +5386,68 @@ bool processAuthoritativeCombatAction(
             return resolveMultiplayerAttack(request, true);
         case MultiplayerCombatActionType::CAST_ABILITY:
             return resolveMultiplayerAbility(request);
+        case MultiplayerCombatActionType::DISMISS_ILLUSIONS:
+        {
+            if (!prepareCombatantRoom(request.actor)) return false;
+            Entity* actor=resolveVisibleCombatant(request.actor);
+            if (!actor || !canCharacterAct(actor->character) ||
+                actor->turn.standardActionUsed) {
+                restoreHostDungeonRoom();
+                return false;
+            }
+            const int result=attemptDismissAbolethIllusions(*actor,
+                rollDie(20));
+            if (result<0) {restoreHostDungeonRoom();return false;}
+            MultiplayerCombatSlot& slot=multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex];
+            slot.standardActionUsed=true;
+            copyCharacterToNetwork(sender,actor->character,
+                participantCharacter(sender));
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            if (shouldAdvanceAfterStandardAction(slot.moveActionUsed))
+                advanceMultiplayerTurn();
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,request.actor,
+                MultiplayerCombatantRef{},result>0
+                    ? "Aboleth illusions are dispelled!"
+                    : "The Aboleth illusions remain.",true);
+        }
+        case MultiplayerCombatActionType::ESCAPE_GRAB:
+        {
+            if (!prepareCombatantRoom(request.actor)) return false;
+            Entity* actor = resolveVisibleCombatant(request.actor);
+            if (actor == nullptr || !canCharacterAct(actor->character) ||
+                !canEscapeAberrationGrab(*actor) ||
+                getValidGrabber(*actor) == nullptr) {
+                restoreHostDungeonRoom();
+                return false;
+            }
+            const int acrobatics = getSkillBonus(actor->character,
+                SKILL_ACROBATICS);
+            const int strength = getBaseAttackBonus(
+                actor->character.characterClass,
+                actor->character.level) + getAbilityModifier(
+                    actor->character, ABILITY_STRENGTH);
+            const int total = rollDie(20) +
+                (acrobatics > strength ? acrobatics : strength);
+            const bool escaped = attemptEscapeAberrationGrab(*actor, total);
+            MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex];
+            slot.standardActionUsed = true;
+            actor->turn.standardActionUsed = true;
+            copyCharacterToNetwork(sender, actor->character,
+                participantCharacter(sender));
+            char message[SHARED_MESSAGE_TEXT_SIZE] = {};
+            snprintf(message, sizeof(message), escaped
+                ? "%s escapes the grab." : "%s fails to escape the grab.",
+                combatantDisplayName(request.actor, actor));
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            if (shouldAdvanceAfterStandardAction(slot.moveActionUsed))
+                advanceMultiplayerTurn();
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,
+                request.actor, MultiplayerCombatantRef{}, message, true);
+        }
         case MultiplayerCombatActionType::DOUBLE_MOVE:
         {
             if (!prepareCombatantRoom(request.actor)) return false;
@@ -5346,7 +6024,7 @@ bool handleMultiplayerLocalMove(uint8_t direction, bool& moved)
         const TileType tile = getActiveMapTile(targetX, targetY);
         bool simpleTile = runtime.type == MultiplayerActivityType::FOREST
             ? tile != TILE_TREE && tile != TILE_WATER && tile != TILE_VOID
-            : (tile == TILE_FLOOR || tile == TILE_RUBBLE);
+            : isDungeonFloorTerrain(tile);
         if (runtime.type == MultiplayerActivityType::DUNGEON &&
             dungeon.currentRoom < dungeon.roomCount)
         {
@@ -5516,6 +6194,47 @@ bool startMultiplayerCombatFromCurrentRoom()
     multiplayerCombat->nextEventSequence = 2;
     multiplayerCombat->combatantCount = 0;
 
+    {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+        {
+            resetUndeadEncounterImmunities(entities[i]);
+            clearCombatCorrosion(entities[i].character);
+            removeCondition(entities[i].character,
+                CONDITION_GIBBERING_RESOLVED);
+            removeCondition(entities[i].character,
+                CONDITION_ELDRITCH_TERROR_RESOLVED);
+            removeCondition(entities[i].character,
+                CONDITION_MOUTHER_GROUND_USED);
+            removeCondition(entities[i].character,
+                CONDITION_CLOAKER_MOAN_USED);
+            removeCondition(entities[i].character,
+                CONDITION_DEVOURER_CONTROL_USED);
+            removeCondition(entities[i].character,
+                CONDITION_DEVOURER_ASSAULT_COOLDOWN);
+            removeCondition(entities[i].character,
+                CONDITION_BEHOLDER_RAY_INDEX);
+            removeCondition(entities[i].character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+            removeCondition(entities[i].character,
+                CONDITION_ABERRATION_GRABBED);
+            removeCondition(entities[i].character,
+                CONDITION_DARKMANTLE_SHROUD_USED);
+            if(isAbolethImage(entities[i])) {
+                markEntityFootprintDirty(entities[i]);
+                removeEntity(entities[i]);
+            }
+            removeCondition(entities[i].character,
+                CONDITION_ABOLETH_DOMINATED);
+            removeCondition(entities[i].character,
+                CONDITION_ABOLETH_DOMINATION_IMMUNE);
+            removeCondition(entities[i].character,
+                CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+            removeCondition(entities[i].character,
+                CONDITION_ABOLETH_ILLUSIONS_USED);
+        }
+    }
     refreshHostParticipantCharacters();
     for (PlayerID playerID = 0; playerID < MAX_MULTIPLAYER_PLAYERS; ++playerID)
     {
@@ -5660,15 +6379,19 @@ bool submitMultiplayerCombatRequest(MultiplayerCombatActionRequestPayload reques
                       NETWORK_FLAG_CONTROL_EVENT);
 }
 
-bool requestMultiplayerCombatAttack(bool ranged, const Entity* target)
+bool requestMultiplayerCombatAttack(
+    bool ranged, const Entity* target, int8_t targetX, int8_t targetY)
 {
-    if (target == nullptr) return false;
+    if (target == nullptr && (targetX < 0 || targetY < 0)) return false;
     MultiplayerCombatActionRequestPayload request{};
     request.action = ranged ? MultiplayerCombatActionType::RANGED_ATTACK
                             : MultiplayerCombatActionType::MELEE_ATTACK;
-    request.target = combatRefForEntity(*target);
+    if (target != nullptr) request.target = combatRefForEntity(*target);
+    request.targetX = targetX;
+    request.targetY = targetY;
     request.direction = static_cast<uint8_t>(moveDirection);
-    return request.target.kind != MultiplayerCombatantKind::NONE &&
+    return (target == nullptr ||
+            request.target.kind != MultiplayerCombatantKind::NONE) &&
            submitMultiplayerCombatRequest(request);
 }
 
@@ -5686,6 +6409,20 @@ bool requestMultiplayerDoubleMove()
     MultiplayerCombatActionRequestPayload request{};
     request.action = MultiplayerCombatActionType::DOUBLE_MOVE;
     request.direction = static_cast<uint8_t>(moveDirection);
+    return submitMultiplayerCombatRequest(request);
+}
+
+bool requestMultiplayerEscapeGrab()
+{
+    MultiplayerCombatActionRequestPayload request{};
+    request.action = MultiplayerCombatActionType::ESCAPE_GRAB;
+    return submitMultiplayerCombatRequest(request);
+}
+
+bool requestMultiplayerDismissIllusions()
+{
+    MultiplayerCombatActionRequestPayload request{};
+    request.action = MultiplayerCombatActionType::DISMISS_ILLUSIONS;
     return submitMultiplayerCombatRequest(request);
 }
 
@@ -5708,6 +6445,11 @@ bool requestMultiplayerCombatAbility(
     request.damageType = damageType;
     request.flags = flags;
     return submitMultiplayerCombatRequest(request);
+}
+
+bool canAuthoritativelyChangeMultiplayerRoom()
+{
+    return !isMultiplayerExplorationActive() || multiplayerSession.isHost();
 }
 
 bool requestMultiplayerExplorationAbility(
@@ -5916,6 +6658,56 @@ void updateMultiplayerCombat(uint32_t now)
             skipped, MultiplayerCombatantRef{}, "Turn skipped.");
         return;
     }
+    if (current != nullptr && current->kind == MultiplayerCombatantKind::PLAYER) {
+        MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex];
+        if (!slot.supernaturalProcessed) {
+            if (!prepareCombatantRoom(*current)) return;
+            Entity* actor = resolveVisibleCombatant(*current);
+            if (actor != nullptr) {
+                slot.supernaturalProcessed = true;
+                getValidGrabber(*actor);
+                uint8_t auraCount = 0;
+                Entity* auraEntities = getActiveMapEntities(auraCount);
+                for (uint8_t i = 0; auraEntities != nullptr &&
+                     i < auraCount; ++i)
+                    if (auraEntities[i].monsterID ==
+                        MONSTER_ELDRITCH_HORROR)
+                        resolveEldritchTerror(auraEntities[i],*actor,
+                            i,rollDie(20));
+                for (uint8_t i = 0; auraEntities != nullptr &&
+                     i < auraCount; ++i)
+                    if (auraEntities[i].monsterID ==
+                            MONSTER_GIBBERING_MOUTHER ||
+                        auraEntities[i].monsterID ==
+                            MONSTER_ELDRITCH_HORROR)
+                        resolveGibbering(auraEntities[i], *actor,
+                            i, rollDie(20));
+                const bool prevented =
+                    advanceSupernaturalConditionsAtTurnStart(actor->character);
+                const bool dominated = resolveAbolethDominatedTurn(*actor);
+                if (dominated) {
+                    slot.moveActionUsed=true;
+                    slot.standardActionUsed=true;
+                    slot.movementRemaining=0;
+                }
+                copyCharacterToNetwork(current->playerID, actor->character,
+                    participantCharacter(current->playerID));
+                const MultiplayerCombatantRef skipped = *current;
+                saveCombatRoomAndRestoreHost(current->roomID);
+                if (prevented || dominated) {
+                    advanceMultiplayerTurn();
+                    emitCombatEvent(NetworkPacketType::COMBAT_TURN,
+                        MultiplayerCombatEventType::TURN_ADVANCE,
+                        skipped, MultiplayerCombatantRef{},
+                        dominated ? "Aboleth domination controls a turn." :
+                            "Player loses a turn to a condition.");
+                    return;
+                }
+            }
+        }
+        return;
+    }
     if (current == nullptr || current->kind != MultiplayerCombatantKind::MONSTER)
         return;
     MultiplayerCombatSlot& currentSlot = multiplayerCombat->slots[
@@ -5923,6 +6715,79 @@ void updateMultiplayerCombat(uint32_t now)
     const bool moveOnlyTurn = currentSlot.standardActionUsed;
     if (!prepareCombatantRoom(*current)) return;
     Entity* monster = resolveVisibleCombatant(*current);
+    if (monster != nullptr && !currentSlot.supernaturalProcessed) {
+        currentSlot.supernaturalProcessed = true;
+        if (monster->monsterID==MONSTER_ABOLETH ||
+            monster->monsterID==MONSTER_ANCIENT_ABOLETH)
+            ageAbolethIllusions(*monster);
+        if (monster->monsterID==MONSTER_ABOLETH ||
+            monster->monsterID==MONSTER_ANCIENT_ABOLETH) {
+            Condition* cooldown=getCondition(monster->character,
+                CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining>0 &&
+                --cooldown->roundsRemaining==0)
+                removeCondition(monster->character,
+                    CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+        }
+        if (monster->monsterID==MONSTER_ANCIENT_ABOLETH ||
+            monster->monsterID==MONSTER_ELDRITCH_HORROR) {
+            Condition* cooldown=getCondition(monster->character,
+                CONDITION_DEVOURER_ASSAULT_COOLDOWN);
+            if(cooldown && cooldown->roundsRemaining>0 &&
+               --cooldown->roundsRemaining==0)
+                removeCondition(monster->character,
+                    CONDITION_DEVOURER_ASSAULT_COOLDOWN);
+        }
+        const Condition* previousFacing = getCondition(monster->character,
+            CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+        const int oldFacing = previousFacing ? previousFacing->value : -1;
+        faceBeholderAntimagic(*monster);
+        const Condition* currentFacing = getCondition(monster->character,
+            CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+        if (currentFacing && currentFacing->value != oldFacing &&
+            runtime.type == MultiplayerActivityType::DUNGEON &&
+            current->roomID < NETWORK_MAX_DUNGEON_ROOMS) {
+            uint16_t& revision = runtime.roomRevisions[current->roomID];
+            if (++revision == 0) revision = 1;
+            capturePlayersInLoadedDungeonRoom();
+            scheduleRoomRefreshForClients(current->roomID);
+        }
+        const int constriction = applyAberrationConstriction(*monster);
+        if (constriction > 0)
+            publishSharedGameplayMessage(
+                "A grabbed victim takes constriction damage.");
+        if (constriction > 0) {
+            uint8_t count = 0;
+            Entity* entities = getActiveMapEntities(count);
+            for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                if (entities[i].active &&
+                    entities[i].character.state == STATE_ALIVE &&
+                    entities[i].character.health.currentHP <= 0) {
+                    entities[i].character.health.currentHP = 0;
+                    entities[i].character.state = entities[i].type ==
+                        ENTITY_PLAYER ? STATE_UNCONSCIOUS : STATE_DEAD;
+                }
+            for (PlayerID id = 0; id < MAX_MULTIPLAYER_PLAYERS; ++id) {
+                Entity* player = entities ?
+                    getPlayerEntityByOwner(entities, count, id) : nullptr;
+                if (player)
+                    copyCharacterToNetwork(id, player->character,
+                        participantCharacter(id));
+            }
+        }
+        const bool suppressed = hasCondition(monster->character,
+            CONDITION_VAMPIRE_HEAL_SUPPRESSED);
+        const int healed = beginVampireTurn(*monster);
+        const int horrorHealed=beginEldritchHorrorTurn(*monster);
+        if (healed > 0)
+            publishSharedGameplayMessage("Vampire fast healing restores HP.");
+        else if (suppressed && monster->monsterID==MONSTER_VAMPIRE)
+            publishSharedGameplayMessage("Positive energy suppresses Vampire healing.");
+        if(horrorHealed>0)
+            publishSharedGameplayMessage("Eldritch Horror regenerates HP.");
+        else if(suppressed && monster->monsterID==MONSTER_ELDRITCH_HORROR)
+            publishSharedGameplayMessage("Fire or acid suppresses Horror healing.");
+    }
     Entity* target = nullptr;
     MultiplayerCombatantRef targetRef{};
     int bestDistance = 1000;
@@ -5958,13 +6823,453 @@ void updateMultiplayerCombat(uint32_t now)
     {
         target = nullptr;
     }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_RUST_MONSTER) {
+        EquipmentSlot affected = NUM_EQUIPMENT_SLOTS;
+        const CorrosionResult rust = tryRustAntennae(*monster, *target,
+            rollDie(20), rollDie(20), &affected);
+        if (rust != CORROSION_UNAVAILABLE) {
+            currentSlot.standardActionUsed = true;
+            if (targetRef.kind == MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character, participantCharacter(targetRef.playerID));
+            const MultiplayerCombatantRef actor = *current;
+            const char* itemName = affected == SLOT_ARMOR ? "armor" :
+                affected == SLOT_SHIELD ? "shield" : "weapon";
+            char message[SHARED_MESSAGE_TEXT_SIZE];
+            snprintf(message, sizeof(message),
+                rust == CORROSION_APPLIED
+                    ? "Rust Monster corrodes %s (-1)!" :
+                  rust == CORROSION_RESISTED
+                    ? "%s resists corrosion!" :
+                      "Rust antennae miss %s!", itemName);
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,
+                actor, targetRef, message, true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_GIBBERING_MOUTHER) {
+        bool ground = getEntityGridDistance(*monster, *target) <= 2 &&
+            tryMoutherGround(*monster);
+        int acid = -1;
+        if (!ground)
+            acid = tryMoutherAcidSpit(*monster, *target,
+                rollDie(20), rollDie(6));
+        if (ground || acid >= 0) {
+            currentSlot.standardActionUsed = true;
+            if (acid >= 0 && targetRef.kind ==
+                MultiplayerCombatantKind::PLAYER)
+            {
+                if (target->character.health.currentHP <= 0) {
+                    target->character.health.currentHP = 0;
+                    target->character.state = STATE_UNCONSCIOUS;
+                }
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character, participantCharacter(targetRef.playerID));
+            }
+            if (acid > 0) {
+                WeaponEnergyResult effect{};
+                effect.acidDamage = acid;
+                playWeaponEnergyVisual(effect, target->x, target->y);
+                triggerEntityHitPose(*target);
+            }
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed = pruneDefeatedMultiplayerCombatants();
+            char message[SHARED_MESSAGE_TEXT_SIZE];
+            if (ground) snprintf(message, sizeof(message),
+                "Mouther churns the ground!");
+            else if (acid > 0) snprintf(message, sizeof(message),
+                "Mouther spits acid for %d damage!", acid);
+            else snprintf(message, sizeof(message),
+                "Mouther's acid spit misses.");
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending = true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    actor, targetRef, "Combat ends.", true);
+            } else {
+                if (removed && multiplayerCombat->combatantCount > 0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,
+                    actor, targetRef, message, true);
+            }
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_ABOLETH ||
+         monster->monsterID == MONSTER_ANCIENT_ABOLETH)) {
+        const int images=tryAbolethIllusions(*monster);
+        const int dominated=images>0 ? -1 :
+            tryAbolethDomination(*monster,*target,rollDie(20));
+        if (images>0 || dominated>=0) {
+            currentSlot.standardActionUsed=true;
+            if (dominated>0 && targetRef.kind==
+                MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character,participantCharacter(targetRef.playerID));
+            const MultiplayerCombatantRef actor=*current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,actor,targetRef,
+                images>0 ? "Aboleth creates illusory doubles!" :
+                dominated>0 ? "Aboleth dominates its target!" :
+                    "The target resists Aboleth domination.",true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_BEHOLDER ||
+         monster->monsterID == MONSTER_ELDER_BEHOLDER)) {
+        const BeholderRayResult ray=tryBeholderRay(*monster,*target,
+            rollDie(20),rollDice(3,6));
+        if(ray.cast) {
+            currentSlot.standardActionUsed=true;
+            if(ray.damage>0) triggerEntityHitPose(*target);
+            if(target->character.health.currentHP<=0) {
+                target->character.health.currentHP=0;
+                target->character.state=target->type==ENTITY_PLAYER
+                    ? STATE_UNCONSCIOUS : STATE_DEAD;
+            }
+            if(targetRef.kind==MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character,
+                    participantCharacter(targetRef.playerID));
+            char message[SHARED_MESSAGE_TEXT_SIZE];
+            formatBeholderRayMessage(ray,message,sizeof(message),
+                monster->monster->name);
+            const MultiplayerCombatantRef actor=*current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed=pruneDefeatedMultiplayerCombatants();
+            if(!hasLivingMultiplayerHostile() ||
+               !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending=true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    actor,targetRef,message,true);
+            } else {
+                if(removed && multiplayerCombat->combatantCount>0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,
+                    actor,targetRef,message,true);
+            }
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_INTELLECT_DEVOURER ||
+         monster->monsterID == MONSTER_ANCIENT_ABOLETH ||
+         monster->monsterID == MONSTER_ELDRITCH_HORROR)) {
+        const int assault = tryIntellectMentalAssault(*monster, *target,
+            rollDie(20), rollDice(monster->monsterID ==
+                MONSTER_ELDRITCH_HORROR ? 6 : monster->monsterID ==
+                MONSTER_ANCIENT_ABOLETH ? 5 : 3, 6));
+        const int control = assault < 0 && monster->monsterID ==
+            MONSTER_INTELLECT_DEVOURER
+            ? tryIntellectMindControl(*monster, *target, rollDie(20)) : -1;
+        if (assault >= 0 || control >= 0) {
+            currentSlot.standardActionUsed = true;
+            if (assault > 0) triggerEntityHitPose(*target);
+            if (target->character.health.currentHP <= 0) {
+                target->character.health.currentHP = 0;
+                target->character.state = target->type == ENTITY_PLAYER
+                    ? STATE_UNCONSCIOUS : STATE_DEAD;
+            }
+            if (targetRef.kind == MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character,
+                    participantCharacter(targetRef.playerID));
+            const bool impaired = hasCondition(target->character,
+                CONDITION_MENTAL_IMPAIRMENT);
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed = pruneDefeatedMultiplayerCombatants();
+            char message[SHARED_MESSAGE_TEXT_SIZE];
+            if (assault >= 0)
+                snprintf(message, sizeof(message),
+                    "Mental Assault deals %d mental damage%s",
+                    assault, impaired ? "; target impaired." : ".");
+            else snprintf(message, sizeof(message), "%s",
+                control > 0 ? "Mind Control confuses the target." :
+                    "The target resists Mind Control.");
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending = true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    actor, targetRef, "Combat ends.", true);
+            } else {
+                if (removed && multiplayerCombat->combatantCount > 0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,
+                    actor, targetRef, message, true);
+            }
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_CLOAKER) {
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        if (tryCloakerMoan(*monster, actors, count) >= 0) {
+            currentSlot.standardActionUsed = true;
+            for (PlayerID id = 0; id < MAX_MULTIPLAYER_PLAYERS; ++id) {
+                if (!isParticipant(id)) continue;
+                Entity* player = getPlayerEntityByOwner(actors, count, id);
+                if (player) copyCharacterToNetwork(id, player->character,
+                    participantCharacter(id));
+            }
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, actor,
+                MultiplayerCombatantRef{},
+                "Cloaker emits a terrifying moan!", true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_DARKMANTLE) {
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        if (tryDarkmantleShroud(*monster, actors, count) > 0) {
+            currentSlot.standardActionUsed = true;
+            for (PlayerID id = 0; id < MAX_MULTIPLAYER_PLAYERS; ++id) {
+                if (!isParticipant(id)) continue;
+                Entity* player = getPlayerEntityByOwner(actors, count, id);
+                if (player != nullptr)
+                    copyCharacterToNetwork(id, player->character,
+                        participantCharacter(id));
+            }
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,
+                actor, MultiplayerCombatantRef{},
+                "Darkmantle releases a blinding shadow!", true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr &&
+        hasUndeadFearAura(monster->monsterID))
+        prepareCombatantRoom(*current);
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_VAMPIRE ||
+         monster->monsterID == MONSTER_MUMMY_LORD ||
+         monster->monsterID == MONSTER_DEATH_KNIGHT ||
+         monster->monsterID == MONSTER_LICH ||
+         monster->monsterID == MONSTER_ANCIENT_LICH)) {
+        auto cast = [&](Entity* chosen, AbilityID id) {
+            const Ability* spell = getAbility(id);
+            if (chosen == nullptr || spell == nullptr ||
+                !isAbilitySupported(id) ||
+                !monsterHasSpecialAbility(*monster->monster, id) ||
+                monster->character.magic.currentMP < spell->mpCost ||
+                validateAbility(*monster, chosen, id) !=
+                    ABILITY_RESULT_SUCCESS) return false;
+            MultiplayerCombatActionRequestPayload spellRequest = request;
+            spellRequest.target = combatRefForEntity(*chosen);
+            spellRequest.abilityID = id;
+            return resolveMultiplayerAbility(spellRequest);
+        };
+        if (monster->monsterID == MONSTER_VAMPIRE) {
+            if ((monster->character.health.currentHP * 2 <
+                     monster->character.health.maxHP &&
+                 cast(monster, ABILITY_INFLICT_MODERATE_WOUNDS)) ||
+                (!hasCondition(target->character, CONDITION_BANE) &&
+                 cast(target, ABILITY_BANE)) ||
+                (!hasCondition(target->character, CONDITION_ENFEEBLED) &&
+                 cast(target, ABILITY_RAY_OF_ENFEEBLEMENT)) ||
+                (!hasCondition(target->character, CONDITION_SLOWED) &&
+                 cast(target, ABILITY_SLOW)) ||
+                cast(target, ABILITY_INFLICT_MODERATE_WOUNDS)) return;
+        } else if (monster->monsterID == MONSTER_MUMMY_LORD) {
+            uint8_t count = 0;
+            Entity* actors = getActiveMapEntities(count);
+            Entity* wounded = nullptr;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                Entity& ally = actors[i];
+                if (!ally.active || ally.character.team != TEAM_MONSTER ||
+                    ally.character.state != STATE_ALIVE ||
+                    !isUndeadCreature(ally) ||
+                    ally.character.health.currentHP * 2 >=
+                        ally.character.health.maxHP) continue;
+                if (wounded == nullptr ||
+                    ally.character.health.currentHP *
+                        wounded->character.health.maxHP <
+                    wounded->character.health.currentHP *
+                        ally.character.health.maxHP) wounded = &ally;
+            }
+            if ((wounded != nullptr &&
+                 cast(wounded, ABILITY_INFLICT_SERIOUS_WOUNDS)) ||
+                (!hasCondition(monster->character, CONDITION_DIVINE_FAVOR) &&
+                 cast(monster, ABILITY_DIVINE_FAVOR)) ||
+                (!hasCondition(target->character, CONDITION_BANE) &&
+                 cast(target, ABILITY_BANE))) return;
+            bool allyNearby = false;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                if (actors[i].active && actors[i].character.team == TEAM_MONSTER &&
+                    abs(actors[i].x - target->x) <= 1 &&
+                    abs(actors[i].y - target->y) <= 1)
+                    allyNearby = true;
+            const Ability* burst = getAbility(ABILITY_SOUND_BURST);
+            if (!allyNearby && burst != nullptr &&
+                monster->character.magic.currentMP >= burst->mpCost &&
+                validateAbilityAt(*monster,target->x,target->y,
+                    ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS) {
+                MultiplayerCombatActionRequestPayload spellRequest = request;
+                spellRequest.abilityID = ABILITY_SOUND_BURST;
+                spellRequest.targetX = target->x;
+                spellRequest.targetY = target->y;
+                if (resolveMultiplayerAbility(spellRequest)) return;
+            }
+            if (cast(target, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+        } else if (monster->monsterID == MONSTER_DEATH_KNIGHT) {
+            if ((!hasCondition(monster->character, CONDITION_DIVINE_FAVOR) &&
+                 cast(monster, ABILITY_DIVINE_FAVOR)) ||
+                (monster->character.health.currentHP * 2 <
+                     monster->character.health.maxHP &&
+                 cast(monster, ABILITY_INFLICT_SERIOUS_WOUNDS)) ||
+                (getEntityGridDistance(*monster, *target) > 1 &&
+                 !hasCondition(target->character, CONDITION_BANE) &&
+                 cast(target, ABILITY_BANE))) return;
+            if (getEntityGridDistance(*monster,*target) > 1 &&
+                validateAbilityAt(*monster,target->x,target->y,
+                    ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS) {
+                uint8_t count = 0;
+                Entity* actors = getActiveMapEntities(count);
+                bool allyNearby = false;
+                for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                    if (actors[i].active &&
+                        actors[i].character.team == TEAM_MONSTER &&
+                        abs(actors[i].x - target->x) <= 1 &&
+                        abs(actors[i].y - target->y) <= 1)
+                        allyNearby = true;
+                if (!allyNearby) {
+                    MultiplayerCombatActionRequestPayload spellRequest =
+                        request;
+                    spellRequest.abilityID = ABILITY_SOUND_BURST;
+                    spellRequest.targetX = target->x;
+                    spellRequest.targetY = target->y;
+                    if (resolveMultiplayerAbility(spellRequest)) return;
+                }
+            }
+        } else {
+            const bool ancient = monster->monsterID == MONSTER_ANCIENT_LICH;
+            if (!ancient &&
+                !hasCondition(monster->character, CONDITION_MAGE_ARMOR) &&
+                cast(monster, ABILITY_MAGE_ARMOR)) return;
+            uint8_t count = 0;
+            Entity* actors = getActiveMapEntities(count);
+            if (ancient) {
+                Entity* wounded = nullptr;
+                Entity* hasteTarget = nullptr;
+                for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                    Entity& ally = actors[i];
+                    if (!ally.active || ally.character.team != TEAM_MONSTER ||
+                        ally.character.state != STATE_ALIVE ||
+                        &ally == monster) continue;
+                    if (isUndeadCreature(ally) &&
+                        ally.character.health.currentHP * 2 <
+                            ally.character.health.maxHP &&
+                        (wounded == nullptr ||
+                         ally.character.health.currentHP *
+                             wounded->character.health.maxHP <
+                         wounded->character.health.currentHP *
+                             ally.character.health.maxHP)) wounded = &ally;
+                    if (!hasCondition(ally.character, CONDITION_HASTED) &&
+                        ally.monster != nullptr &&
+                        (hasteTarget == nullptr ||
+                         getMonsterVariantBAB(*ally.monster,
+                             ally.monsterVariant) >
+                         getMonsterVariantBAB(*hasteTarget->monster,
+                             hasteTarget->monsterVariant)))
+                        hasteTarget = &ally;
+                }
+                if ((wounded != nullptr &&
+                     cast(wounded, ABILITY_INFLICT_SERIOUS_WOUNDS)) ||
+                    (hasteTarget != nullptr &&
+                     cast(hasteTarget, ABILITY_HASTE))) return;
+            }
+            unsigned players = 0;
+            bool allyNearby = false;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                Entity& participant = actors[i];
+                if (!participant.active ||
+                    participant.character.state != STATE_ALIVE ||
+                    abs(participant.x - target->x) > 1 ||
+                    abs(participant.y - target->y) > 1) continue;
+                if (participant.character.team == TEAM_PLAYER) ++players;
+                else if (participant.character.team == TEAM_MONSTER)
+                    allyNearby = true;
+            }
+            if (players >= 2 && !allyNearby &&
+                validateAbilityAt(*monster,target->x,target->y,
+                    ABILITY_FIREBALL) == ABILITY_RESULT_SUCCESS) {
+                MultiplayerCombatActionRequestPayload spellRequest = request;
+                spellRequest.abilityID = ABILITY_FIREBALL;
+                spellRequest.targetX = target->x;
+                spellRequest.targetY = target->y;
+                if (resolveMultiplayerAbility(spellRequest)) return;
+            }
+            if (validateDirectionalAbility(*monster,
+                    ABILITY_LIGHTNING_BOLT) == ABILITY_RESULT_SUCCESS) {
+                for (int direction = DIR_NORTH;
+                     direction <= DIR_NORTHWEST; ++direction) {
+                    bool hitsPlayer = false, hitsAlly = false;
+                    for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                        Entity& participant = actors[i];
+                        if (!participant.active ||
+                            participant.character.state != STATE_ALIVE ||
+                            &participant == monster ||
+                            !isEntityInSpatialAbilityArea(*monster,
+                                participant,ABILITY_LIGHTNING_BOLT,0,0,
+                                static_cast<Direction>(direction))) continue;
+                        if (participant.character.team == TEAM_PLAYER)
+                            hitsPlayer = true;
+                        else if (participant.character.team == TEAM_MONSTER)
+                            hitsAlly = true;
+                    }
+                    if (hitsPlayer && !hitsAlly) {
+                        MultiplayerCombatActionRequestPayload spellRequest =
+                            request;
+                        spellRequest.abilityID = ABILITY_LIGHTNING_BOLT;
+                        spellRequest.direction = direction;
+                        if (resolveMultiplayerAbility(spellRequest)) return;
+                    }
+                }
+            }
+            if ((!ancient &&
+                 !hasCondition(target->character, CONDITION_SLOWED) &&
+                 cast(target, ABILITY_SLOW)) ||
+                (ancient &&
+                 cast(target, ABILITY_INFLICT_SERIOUS_WOUNDS))) return;
+        }
+    }
     if (target != nullptr && monster != nullptr)
     {
+        bool moved = false;
         uint8_t steps = static_cast<uint8_t>(
             max(1, static_cast<int>(monster->character.speed)));
-        while (steps-- > 0 &&
-               (abs(static_cast<int>(target->x) - monster->x) > 1 ||
-                abs(static_cast<int>(target->y) - monster->y) > 1))
+        while (steps-- > 0 && !canMonsterReachTarget(*monster, *target))
         {
             const int dx = target->x == monster->x ? 0
                 : target->x > monster->x ? 1 : -1;
@@ -5981,12 +7286,15 @@ void updateMultiplayerCombat(uint32_t now)
             markEntityFootprintDirty(*monster);
             monster->x = static_cast<uint8_t>(nextX);
             monster->y = static_cast<uint8_t>(nextY);
+            moved = true;
             triggerEntityWalkPose(*monster, MONSTER_WALK_POSE_DURATION_MS);
             markEntityFootprintDirty(*monster);
         }
-        if (!moveOnlyTurn &&
-            abs(static_cast<int>(target->x) - monster->x) <= 1 &&
-            abs(static_cast<int>(target->y) - monster->y) <= 1)
+        if (moved) {
+            currentSlot.moveActionUsed = true;
+            currentSlot.movementRemaining = 0;
+        }
+        if (!moveOnlyTurn && canMonsterReachTarget(*monster, *target))
             resolved = resolveMultiplayerAttack(request, false);
     }
     if (!resolved)

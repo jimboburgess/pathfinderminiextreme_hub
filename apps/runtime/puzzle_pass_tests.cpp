@@ -28,6 +28,7 @@
 #include <queue>
 #include <vector>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace pfme::runtime;
@@ -94,10 +95,11 @@ void bypass(){
   check(!room.puzzleBypassed&&canAttemptCurrentPuzzleBypass(actor,DIR_EAST),"failed real Disable Device attempt leaves normal retry available");
   if(type==PUZZLE_RIDDLEMAN){check(std::string(getGameMessage())=="Hey! What are you doing?","Bertram first real attempt reaction retained");check(!noteCurrentRiddlemanBypassAttempt(),"reaction only once");}
   check(tryInteractWithFacingEntity()&&menuState.isOpen,"retry physical lock");randomSeed(passSeed);pickRiddlemanDoorLock();
+  if(type==PUZZLE_RIDDLEMAN){check(room.puzzleBypassed&&!isDungeonPuzzleComplete(room)&&isRiddlemanExitLocked(room,DIR_EAST),"Bertram bypass stays blocked during shared opening sequence");const auto started=millis();updateCurrentRiddlemanDoorSequence(started+RIDDLEMAN_DOOR_PRELUDE_MS+RIDDLEMAN_DOOR_OPENING_MS);}
   check(room.puzzleBypassed&&isDungeonPuzzleComplete(room),"real Disable Device roll and skill machinery unlock passage");
   if(type==PUZZLE_NUMBER_TILES){
    // An unfinished crossing must not become a fake physical solution after bypass.
-   dungeon.roomRuntime[0].numberCrossingActive=true;
+   dungeon.roomRuntime[0].puzzle.number.crossingActive=true;
    actor.x=number.fieldX+number.fieldWidth;actor.y=number.fieldY;
    handleCurrentNumberPuzzleMovement(actor,actor.x-1,actor.y);
    check(room.numberPuzzle.progress==NUMBER_PUZZLE_UNSOLVED,"bypassed field movement cannot forge physical completion");
@@ -131,17 +133,26 @@ void roomStructure(const Dungeon& world,unsigned roomIndex){
  }
 }
 void generation(){
- initialize(5);unsigned counts[5]{};uint32_t rules=0;unsigned stateful=0;
- for(unsigned level: {1u,4u,5u,9u,10u,12u,16u,20u})for(unsigned seed=1;seed<=80;++seed){
-  player.level=level;randomSeed(seed*101+level);gameState=GAME_TOWN;generateDungeon(dungeon);check(dungeon.runActive,"production generated dungeon");for(unsigned room=0;room<dungeon.roomCount;++room)roomStructure(dungeon,room);
+ initialize(5);unsigned counts[5]{},preferred[5]{},themes[5]{};uint32_t rules=0;unsigned stateful=0,requested=0,configured=0,failed=0,fallbacks=0,relocated=0,reserved=0,repeatedRooms=0,repeatedDungeons=0,multiPuzzleDungeons=0;
+ for(unsigned level=1;level<=20;++level)for(unsigned seed=1;seed<=500;++seed){
+  player.level=level;randomSeed(seed*1009+level*131);gameState=GAME_TOWN;DungeonPuzzleGenerationStatistics stats{};generateDungeon(dungeon,&stats);requested+=stats.requestedRooms;configured+=stats.configuredRooms;failed+=stats.failedRooms;fallbacks+=stats.fallbackSelections;relocated+=stats.relocatedNumberRooms;reserved+=stats.geometryReservedNumberRooms;for(unsigned type=0;type<5;++type)preferred[type]+=stats.preferredSelections[type];check(stats.diagnosticCount==stats.requestedRooms,"one diagnostic per requested puzzle");for(unsigned diagnostic=0;diagnostic<stats.diagnosticCount;++diagnostic){const auto& entry=stats.diagnostics[diagnostic];check(entry.roomIndex<dungeon.roomCount&&isRotatingDungeonPuzzleType(entry.initiallySelectedType)&&isRotatingDungeonPuzzleType(entry.plannedType),"diagnostic selected types");check(entry.generatedType==dungeon.rooms[entry.roomIndex].puzzleType&&entry.doorwayMask,"diagnostic actual type and doors");if(entry.plannedType==PUZZLE_NUMBER_TILES)check(entry.numberTileEligible,"reserved Number room reports eligible geometry");}check(dungeon.runActive,"production generated dungeon");check(dungeon.encounterTheme>=ENCOUNTER_GOBLIN&&dungeon.encounterTheme<=ENCOUNTER_SPIDER,"supported dungeon theme");++themes[dungeon.encounterTheme];for(unsigned room=0;room<dungeon.roomCount;++room)roomStructure(dungeon,room);
+  unsigned regularRooms=0,repeats=0;uint8_t seenTypes=0;
   for(unsigned i=1;i<dungeon.roomCount;++i){const auto& room=dungeon.rooms[i];if(room.type!=ROOM_PUZZLE)continue;check(room.puzzleType!=PUZZLE_NONE,"no empty puzzle enum in production");++counts[room.puzzleType];
-   if(room.puzzleType!=PUZZLE_NUMBER_TILES)continue;const auto& n=room.numberPuzzle;check(validateNumberPuzzleSafePath(room),"production numbered room has legal solution");check(getNumberTileClue(n)[0],"production clue readable");rules|=1u<<n.rule;stateful+=getNumberTileRuleDefinition(n.rule)->evaluationMode==NUMBER_RULE_STATEFUL;
-   for(unsigned y=0;y<n.fieldHeight;++y)for(unsigned x=0;x<n.fieldWidth;++x){auto d=getNumberPuzzleDigitAt(room,n.fieldX+x,n.fieldY+y);check(d>=n.minimumDigit&&d<=n.maximumDigit,"digits match level/rule range");}
+   if(isRotatingDungeonPuzzleType(room.puzzleType)){++regularRooms;const uint8_t mask=dungeonPuzzleTypeMask(room.puzzleType);if(seenTypes&mask)++repeats;seenTypes|=mask;}
+   if(room.puzzleType!=PUZZLE_NUMBER_TILES)continue;const auto& n=room.numberPuzzle;check(room.connectionCount==2,"number room retains one approach and one locked exit");check(validateNumberPuzzleSafePath(room),"production numbered room has legal solution");check(getNumberTileClue(n)[0],"production clue readable");rules|=1u<<n.rule;stateful+=getNumberTileRuleDefinition(n.rule)->evaluationMode==NUMBER_RULE_STATEFUL;
+   for(unsigned y=0;y<n.fieldHeight;++y)for(unsigned x=0;x<n.fieldWidth;++x){auto digit=getNumberPuzzleDigitAt(room,n.fieldX+x,n.fieldY+y);check(digit>=n.minimumDigit&&digit<=n.maximumDigit,"digits match level/rule range");}
   }
+  check(regularRooms==stats.configuredRooms,"generation diagnostics match room output");if(regularRooms>1)++multiPuzzleDungeons;if(repeats){++repeatedDungeons;repeatedRooms+=repeats;}
  }
- check(counts[PUZZLE_BELLS]&&counts[PUZZLE_NUMBER_TILES]&&counts[PUZZLE_BRAZIERS]&&counts[PUZZLE_RIDDLEMAN]&&stateful,"all puzzles and stateful number rules reachable through actual generator");
- unsigned weight[5]{};for(unsigned roll=0;roll<100;++roll)++weight[selectRandomPuzzleType(roll)];check(weight[PUZZLE_BELLS]==34&&weight[PUZZLE_NUMBER_TILES]==33&&weight[PUZZLE_BRAZIERS]==33,"unchanged rotating pool weights");
- std::cout<<"PASS actual production generation 640 dungeons bell="<<counts[2]<<" number="<<counts[3]<<" brazier="<<counts[4]<<" Bertram="<<counts[1]<<" stateful="<<stateful<<" rule_mask="<<rules<<'\n';
+ check(requested==configured&&failed==0,"all requested regular puzzle rooms configure");
+ check(counts[PUZZLE_BELLS]&&counts[PUZZLE_NUMBER_TILES]&&counts[PUZZLE_BRAZIERS]&&counts[PUZZLE_RIDDLEMAN]==10000&&stateful,"all puzzles and stateful number rules reachable through actual generator");
+ check(rules==((1u<<NUMBER_RULE_COUNT)-1u),"all number rules reachable through actual generator");
+ check(themes[ENCOUNTER_GOBLIN]&&themes[ENCOUNTER_SPIDER]&&themes[ENCOUNTER_UNDEAD]&&themes[ENCOUNTER_ABERRATION],"four active dungeon themes sampled");
+ check(preferred[PUZZLE_BELLS]*100u/requested>=25&&preferred[PUZZLE_BELLS]*100u/requested<=42&&preferred[PUZZLE_NUMBER_TILES]*100u/requested>=25&&preferred[PUZZLE_NUMBER_TILES]*100u/requested<=42&&preferred[PUZZLE_BRAZIERS]*100u/requested>=25&&preferred[PUZZLE_BRAZIERS]*100u/requested<=42,"planned puzzle opportunities remain approximately equal");
+ for(auto type:{PUZZLE_BELLS,PUZZLE_NUMBER_TILES,PUZZLE_BRAZIERS})check(counts[type]*100u/configured>=30&&counts[type]*100u/configured<=36,"every regular puzzle remains within the production distribution target");
+ check(repeatedDungeons<multiPuzzleDungeons,"different puzzle types preferred within multi-puzzle dungeons");
+ unsigned weight[5]{};for(unsigned roll=0;roll<100;++roll)++weight[selectRandomPuzzleType(roll)];check(weight[PUZZLE_BELLS]==34&&weight[PUZZLE_NUMBER_TILES]==33&&weight[PUZZLE_BRAZIERS]==33,"rotating pool weights remain 34/33/33");
+ std::cout<<"PASS actual production generation 10000 dungeons regular="<<configured<<" bell="<<counts[2]<<" number="<<counts[3]<<" brazier="<<counts[4]<<" Bertram="<<counts[1]<<" preferred="<<preferred[2]<<'/'<<preferred[3]<<'/'<<preferred[4]<<" failed="<<failed<<" fallbacks="<<fallbacks<<" relocated="<<relocated<<" reserved="<<reserved<<" repeated_rooms="<<repeatedRooms<<" repeated_dungeons="<<repeatedDungeons<<'/'<<multiPuzzleDungeons<<" themes="<<themes[1]<<'/'<<themes[2]<<'/'<<themes[3]<<'/'<<themes[4]<<" stateful="<<stateful<<" rule_mask="<<rules<<'\n';
 }
 using Point=std::pair<int,int>;
 bool inside(const NumberTilePuzzleState& n,int x,int y){return x>=n.fieldX&&x<n.fieldX+n.fieldWidth&&y>=n.fieldY&&y<n.fieldY+n.fieldHeight;}
@@ -210,10 +221,10 @@ void productionSolve(){
   int index=-1;
   for(unsigned seed=1;seed<=1000&&index<0;++seed){player=Character{};player.level=level;player.characterClass=CLASS_ROGUE;player.team=TEAM_PLAYER;player.state=STATE_ALIVE;player.health.currentHP=player.health.maxHP=12;randomSeed(seed*101+level);gameState=GAME_TOWN;generateDungeon(dungeon);
    for(unsigned i=1;i<dungeon.roomCount;++i)if(dungeon.rooms[i].puzzleType==PUZZLE_NUMBER_TILES&&(level==1||getNumberTileRuleDefinition(dungeon.rooms[i].numberPuzzle.rule)->evaluationMode==NUMBER_RULE_STATEFUL)){index=i;break;}}
-  check(index>=0,"Number room selected by production generator");auto expected=dungeon.rooms[index].numberPuzzle;const auto dir=expected.lockedExitDirection;
-  const auto entry=dir==DIR_EAST?ENTRY_WEST:dir==DIR_WEST?ENTRY_EAST:dir==DIR_SOUTH?ENTRY_NORTH:ENTRY_SOUTH;
+  check(index>=0,"Number room selected by production generator");auto expected=dungeon.rooms[index].numberPuzzle;const auto dir=expected.lockedExitDirection;Direction approachDirection=DIR_NORTH;for(unsigned connection=0;connection<dungeon.rooms[index].connectionCount;++connection)if(dungeon.rooms[index].connections[connection].direction!=dir){approachDirection=dungeon.rooms[index].connections[connection].direction;break;}
+  const auto entry=approachDirection==DIR_EAST?ENTRY_EAST:approachDirection==DIR_WEST?ENTRY_WEST:approachDirection==DIR_SOUTH?ENTRY_SOUTH:ENTRY_NORTH;
   check(persistActiveDungeonRoom(dungeon),"persist entrance");dungeon.currentRoom=index;check(loadRoom(dungeon,entry),"production load generated Number room");gameState=GAME_DUNGEON;
-  check(std::strstr(getGameMessage(),"Follow the rule.")!=nullptr,"entry objective through original message bar");
+  check(std::strstr(getGameMessage(),"Read the plaque.")!=nullptr,"entry objective through original message bar");
   check(interactWithCurrentNumberPuzzleClue(expected.clueX,expected.clueY),"original clue interaction");
   const bool sequence=getNumberTileRuleDefinition(expected.rule)->evaluationMode==NUMBER_RULE_STATEFUL;stateful+=sequence;
   const auto path=solution(dungeon.rooms[index]);auto* actor=getActiveMapPlayer();check(actor,"production actor in Number room");
@@ -231,6 +242,33 @@ void productionSolve(){
   check(persistActiveDungeonRoom(dungeon),"persist solved Number room");dungeon.currentRoom=0;check(loadRoom(dungeon,ENTRY_START),"leave solved");dungeon.currentRoom=index;check(loadRoom(dungeon,entry),"return solved");check(isDungeonPuzzleComplete(dungeon.rooms[index]),"solved exit never relocks");
  }
  check(solved==3&&invalid,"production solve and invalid-path cases ran");std::cout<<"PASS actual generated Number room: entrance/load/clue/invalid step/cardinal solution/re-entry persistence at levels1,12,20; stateful="<<stateful<<'\n';
+}
+
+void writeFramebufferPpm(const std::string& path)
+{
+ const uint16_t* pixels=tft.getBuffer();check(pixels,"production framebuffer");std::ofstream output(path,std::ios::binary);check(output.good(),"open framebuffer capture");output<<"P6\n240 240\n255\n";
+ for(unsigned index=0;index<240u*240u;++index){const uint16_t color=pixels[index];const unsigned char rgb[3]={static_cast<unsigned char>(((color>>11)&31)*255/31),static_cast<unsigned char>(((color>>5)&63)*255/63),static_cast<unsigned char>((color&31)*255/31)};output.write(reinterpret_cast<const char*>(rgb),3);}
+ check(output.good(),"write framebuffer capture");
+}
+
+void captureFrame(const std::string& directory,unsigned level,const char* state)
+{
+ backgroundNeedsRedraw=true;needsRedraw=true;redrawType=REDRAW_FULL;refreshDisplay();
+ const std::string path=directory+"/number-level"+(level<10?"0":"")+std::to_string(level)+"-"+state+".ppm";writeFramebufferPpm(path);
+}
+
+void visualCapture(const std::string& directory)
+{
+ initialize(8101);
+ for(unsigned level:{1u,12u,20u}){
+  int index=-1;for(unsigned seed=1;seed<=2000&&index<0;++seed){player=Character{};player.level=level;player.characterClass=CLASS_ROGUE;player.team=TEAM_PLAYER;player.state=STATE_ALIVE;player.health.currentHP=player.health.maxHP=12;randomSeed(seed*101+level);gameState=GAME_TOWN;generateDungeon(dungeon);for(unsigned room=1;room<dungeon.roomCount;++room)if(dungeon.rooms[room].puzzleType==PUZZLE_NUMBER_TILES&&(level==1||getNumberTileRuleDefinition(dungeon.rooms[room].numberPuzzle.rule)->evaluationMode==NUMBER_RULE_STATEFUL)){index=room;break;}}
+  check(index>=0,"visual Number room selected");const auto expected=dungeon.rooms[index].numberPuzzle;const auto exit=static_cast<Direction>(expected.lockedExitDirection);Direction approachDirection=DIR_NORTH;for(unsigned connection=0;connection<dungeon.rooms[index].connectionCount;++connection)if(dungeon.rooms[index].connections[connection].direction!=exit){approachDirection=dungeon.rooms[index].connections[connection].direction;break;}const auto entry=approachDirection==DIR_EAST?ENTRY_EAST:approachDirection==DIR_WEST?ENTRY_WEST:approachDirection==DIR_SOUTH?ENTRY_SOUTH:ENTRY_NORTH;
+  check(persistActiveDungeonRoom(dungeon),"visual persist entrance");dungeon.currentRoom=index;check(loadRoom(dungeon,entry),"visual production room load");gameState=GAME_DUNGEON;captureFrame(directory,level,"entered");
+  check(interactWithCurrentNumberPuzzleClue(expected.clueX,expected.clueY),"visual clue interaction");captureFrame(directory,level,"rule");
+  const bool sequence=getNumberTileRuleDefinition(expected.rule)->evaluationMode==NUMBER_RULE_STATEFUL;bool failed=false;auto* actor=getActiveMapPlayer();check(actor,"visual actor");for(int y=expected.fieldY;y<expected.fieldY+expected.fieldHeight&&!failed;++y)for(int x=expected.fieldX;x<expected.fieldX+expected.fieldWidth&&!failed;++x)if(nearEdge(expected,x,y)){const auto digit=getNumberPuzzleDigitAt(dungeon.rooms[index],x,y);if(sequence?digit==expected.requiredSequence[0]:isNumberTileSafe(expected.rule,digit))continue;approach(landing(expected,{x,y}));moveDirection=exit;check(!tryMovePlayer(dungeon),"visual failed step rejected");failed=true;}check(failed,"visual unsafe entry tile");captureFrame(directory,level,"failed");
+  const auto path=solution(dungeon.rooms[index]);actor=getActiveMapPlayer();approach(landing(expected,path.front()));for(auto point:path)moveOne(point);captureFrame(directory,level,"crossing");const auto offset=directionOffsets[exit];moveOne({actor->x+offset.dx,actor->y+offset.dy});check(isDungeonPuzzleComplete(dungeon.rooms[index]),"visual successful crossing");captureFrame(directory,level,"complete");
+ }
+ std::cout<<"PASS production Number framebuffer captures levels 1, 12, 20: entry, clue rule, failed step, crossing, completion\n";
 }
 void tap(unsigned id,const char* action){check(controllerInput(id,action,true),"controller down");wait(30);check(controllerInput(id,action,false),"controller up");wait(310);}
 void multiplayer(){
@@ -279,4 +317,4 @@ void multiplayer(){
 }
 
 }
-int main(int argc,char** argv){try{const std::string mode=argc>1?argv[1]:"bell";if(mode=="bell")bellVisual();else if(mode=="bypass")bypass();else if(mode=="generation")generation();else if(mode=="production")productionSolve();else if(mode=="number-generation")numberGeneration();else if(mode=="multiplayer")multiplayer();else throw std::runtime_error("mode");}catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<" "<<diagnostic()<<'\n';return 1;}}
+int main(int argc,char** argv){try{const std::string mode=argc>1?argv[1]:"bell";if(mode=="bell")bellVisual();else if(mode=="bypass")bypass();else if(mode=="generation")generation();else if(mode=="production")productionSolve();else if(mode=="number-generation")numberGeneration();else if(mode=="multiplayer")multiplayer();else if(mode=="visual"&&argc==3)visualCapture(argv[2]);else throw std::runtime_error("mode");}catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<" "<<diagnostic()<<'\n';return 1;}}

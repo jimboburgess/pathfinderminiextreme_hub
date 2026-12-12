@@ -121,7 +121,9 @@ enum CreatureType
     CREATURE_ZOMBIE,
     CREATURE_UNDEAD,
     CREATURE_BEHOLDER,
-    CREATURE_MONSTER
+    CREATURE_MONSTER,
+    // Appended to preserve serialized creature type values.
+    CREATURE_OOZE
 };
 
 //==================================================

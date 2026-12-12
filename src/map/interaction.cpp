@@ -258,8 +258,16 @@ bool attemptCurrentPuzzleBypass(Entity& actor,Direction direction,int total) {
     auto& room=dungeon.rooms[dungeon.currentRoom];
     if(room.puzzleType==PUZZLE_RIDDLEMAN&&
        attemptCurrentRiddlemanDoorBypass(direction,total)!=RIDDLEMAN_BYPASS_SUCCEEDED)return false;
-    room.puzzleBypassed=true;room.completed=true;
+    room.puzzleBypassed=true;
+    if(room.puzzleType!=PUZZLE_RIDDLEMAN)room.completed=true;
     const auto* exit=getRoomConnection(room,direction);markTileDirty(exit->x,exit->y);
+    if(room.puzzleType==PUZZLE_RIDDLEMAN)
+    {
+        uint8_t firstX=0,firstY=0,secondX=0,secondY=0;
+        if(getRiddlemanBossDoorTiles(
+               room,direction,firstX,firstY,secondX,secondY))
+            markTileDirty(secondX,secondY);
+    }
     return true;
 }
 
@@ -296,7 +304,7 @@ void pickRiddlemanDoorLock()
     if (showBertramReaction)
         setGameMessage("Hey! What are you doing?");
     else if (result == RIDDLEMAN_BYPASS_SUCCEEDED)
-        setGameMessage("Lock picked.");
+        setGameMessage("The ancient lock yields.");
     else if (isDisableDeviceAutomaticFailure(naturalRoll) &&
              tool == DISABLE_TOOL_MASTERWORK)
         setGameMessage("Your masterwork tools broke!");

@@ -45,12 +45,16 @@ enum TileType : uint8_t {
     TILE_NUMBER_CLUE_PLAQUE,
 
     // Appended to preserve every existing serialized tile value.
-    TILE_MEDIUM_SPIDER_START
+    TILE_MEDIUM_SPIDER_START,
+
+    // Traversable remains of a destroyed barrel.
+    TILE_BARREL_DEBRIS
   };
 
 inline bool isDungeonFloorTerrain(TileType tile)
 {
     return tile == TILE_FLOOR || tile == TILE_RUBBLE ||
+           tile == TILE_BARREL_DEBRIS ||
            tile == TILE_BELL_LISTEN_RUNE ||
            tile == TILE_NUMBER_PUZZLE ||
            tile == TILE_NUMBER_CLUE_PLAQUE;

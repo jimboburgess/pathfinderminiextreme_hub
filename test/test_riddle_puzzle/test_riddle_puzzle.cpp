@@ -1,12 +1,25 @@
 #include <Arduino.h>
 #include <unity.h>
 
+#include "audio/audio.h"
+#include "data/game.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/riddlepuzzle.h"
+#include "multiplayer/multiplayer_activity.h"
 
 Dungeon dungeon;
+GameState gameState = GAME_DUNGEON;
 namespace { const char* messageText = ""; }
 extern const uint16_t bertramCat16x16[16 * 16] = {};
+
+bool publishSharedGameplayMessage(const char*, SharedMessageCategory)
+{
+    return false;
+}
+bool isMultiplayerActivityLoading() { return false; }
+void synchronizeCurrentMultiplayerDungeonRoom() {}
+void playSound(SoundEffect) {}
+bool validateRoomConnectivity(const DungeonRoom&) { return true; }
 
 const RoomConnection* getRoomConnection(const DungeonRoom& room, Direction direction)
 {
@@ -105,10 +118,11 @@ void test_room_configuration_assigns_one_persistent_gate()
     TEST_ASSERT_EQUAL(RIDDLE_MOUNTAIN, room.npcSpawn.riddle.id);
     TEST_ASSERT_TRUE(isValidRiddleAnswerOrder(room.npcSpawn.riddle));
     TEST_ASSERT_TRUE(isRiddlemanExitLocked(room, DIR_EAST));
-    TEST_ASSERT_EQUAL(TILE_FLOOR, room.map.tiles[room.npcSpawn.keyY][room.npcSpawn.keyX]);
+    TEST_ASSERT_EQUAL_INT8(-1, room.npcSpawn.keyX);
+    TEST_ASSERT_EQUAL_INT8(-1, room.npcSpawn.keyY);
 }
 
-void test_correct_answer_key_collection_and_unlock_are_single_use()
+void test_correct_answer_opens_the_exit_without_a_key()
 {
     DungeonRoom& room = dungeon.rooms[0];
     prepareRoom(room);
@@ -120,20 +134,22 @@ void test_correct_answer_key_collection_and_unlock_are_single_use()
                 room.npcSpawn.x, room.npcSpawn.y);
 
     TEST_ASSERT_TRUE(handleCurrentBertramRiddleResult(true));
-    TEST_ASSERT_EQUAL(RIDDLE_ROOM_KEY_PRESENTED, room.npcSpawn.puzzleState);
+    TEST_ASSERT_EQUAL(RIDDLE_ROOM_DOOR_OPENING, room.npcSpawn.puzzleState);
     const uint8_t countAfterReward = dungeon.entityCount;
     TEST_ASSERT_FALSE(handleCurrentBertramRiddleResult(true));
     TEST_ASSERT_EQUAL_UINT8(countAfterReward, dungeon.entityCount);
 
-    Entity* key = getEntityAt(dungeon.entities, dungeon.entityCount,
-                              room.npcSpawn.keyX, room.npcSpawn.keyY);
-    TEST_ASSERT_NOT_NULL(key);
-    TEST_ASSERT_TRUE(collectCurrentRiddleKey(*key));
-    TEST_ASSERT_FALSE(key->active);
-    TEST_ASSERT_EQUAL(RIDDLE_ROOM_KEY_COLLECTED, room.npcSpawn.puzzleState);
-    TEST_ASSERT_TRUE(tryUnlockCurrentRiddleExit(DIR_EAST));
+    for (uint8_t index = 0; index < dungeon.entityCount; ++index)
+        TEST_ASSERT_NOT_EQUAL(
+            ENTITY_PUZZLE_KEY, dungeon.entities[index].type);
+    TEST_ASSERT_FALSE(tryUnlockCurrentRiddleExit(DIR_EAST));
+    const uint32_t startedAt = millis();
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS);
     TEST_ASSERT_EQUAL(RIDDLE_ROOM_COMPLETE, room.npcSpawn.puzzleState);
     TEST_ASSERT_TRUE(room.completed);
+    TEST_ASSERT_TRUE(tryUnlockCurrentRiddleExit(DIR_EAST));
     TEST_ASSERT_FALSE(isRiddlemanExitLocked(room, DIR_EAST));
 }
 
@@ -290,13 +306,19 @@ void test_bypass_retires_active_cat_without_solving_or_key()
     TEST_ASSERT_EQUAL(RIDDLEMAN_BYPASS_SUCCEEDED,
         attemptCurrentRiddlemanDoorBypass(DIR_EAST, 99));
     TEST_ASSERT_FALSE(cat->active);
-    TEST_ASSERT_TRUE(room.completed);
+    TEST_ASSERT_FALSE(room.completed);
     TEST_ASSERT_EQUAL(RIDDLE_UNANSWERED, room.npcSpawn.riddle.result);
     TEST_ASSERT_EQUAL_UINT8(2, dungeon.entityCount);
+    TEST_ASSERT_EQUAL(RIDDLE_ROOM_DOOR_OPENING, room.npcSpawn.puzzleState);
+    const uint32_t startedAt = millis();
+    updateCurrentRiddlemanDoorSequence(
+        startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
+        RIDDLEMAN_DOOR_OPENING_MS);
+    TEST_ASSERT_TRUE(room.completed);
     TEST_ASSERT_EQUAL(RIDDLE_ROOM_COMPLETE, room.npcSpawn.puzzleState);
 }
 
-void test_correct_answer_after_paid_retry_uses_normal_key_path()
+void test_correct_answer_after_paid_retry_uses_door_sequence()
 {
     DungeonRoom& room = dungeon.rooms[0];
     prepareRoom(room);
@@ -313,10 +335,11 @@ void test_correct_answer_after_paid_retry_uses_normal_key_path()
 
     room.npcSpawn.riddle.result = RIDDLE_ANSWERED_CORRECT;
     TEST_ASSERT_TRUE(handleCurrentBertramRiddleResult(true));
-    TEST_ASSERT_EQUAL(RIDDLE_ROOM_KEY_PRESENTED, room.npcSpawn.puzzleState);
+    TEST_ASSERT_EQUAL(RIDDLE_ROOM_DOOR_OPENING, room.npcSpawn.puzzleState);
     TEST_ASSERT_EQUAL_UINT8(2, room.npcSpawn.riddleAttemptsMade);
-    TEST_ASSERT_NOT_NULL(getEntityAt(dungeon.entities, dungeon.entityCount,
-        room.npcSpawn.keyX, room.npcSpawn.keyY));
+    for (uint8_t index = 0; index < dungeon.entityCount; ++index)
+        TEST_ASSERT_NOT_EQUAL(
+            ENTITY_PUZZLE_KEY, dungeon.entities[index].type);
 }
 
 void test_retry_and_cat_state_survive_room_state_copy()
@@ -451,7 +474,7 @@ void setup()
 {
     UNITY_BEGIN();
     RUN_TEST(test_room_configuration_assigns_one_persistent_gate);
-    RUN_TEST(test_correct_answer_key_collection_and_unlock_are_single_use);
+    RUN_TEST(test_correct_answer_opens_the_exit_without_a_key);
     RUN_TEST(test_incorrect_answer_allows_retry_without_reward);
     RUN_TEST(test_retry_costs_scale_by_tier_and_level);
     RUN_TEST(test_paid_retry_requires_gold_and_grants_exactly_one_guess);
@@ -459,7 +482,7 @@ void setup()
     RUN_TEST(test_cat_chase_forces_escapes_then_grants_one_retry);
     RUN_TEST(test_new_wrong_answer_can_start_fresh_cat_chase);
     RUN_TEST(test_bypass_retires_active_cat_without_solving_or_key);
-    RUN_TEST(test_correct_answer_after_paid_retry_uses_normal_key_path);
+    RUN_TEST(test_correct_answer_after_paid_retry_uses_door_sequence);
     RUN_TEST(test_retry_and_cat_state_survive_room_state_copy);
     RUN_TEST(test_fourth_wrong_answer_does_not_offer_fifth_retry);
     RUN_TEST(test_bypass_dc_is_scalable_and_harder_than_normal_lock);

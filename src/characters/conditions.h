@@ -66,6 +66,43 @@ enum ConditionType
     CONDITION_FLYING,
     CONDITION_PIT_BOTTOM,
 
+    // Appended to preserve serialized values for every older condition.
+    CONDITION_SHIELD,
+
+    // C2 supernatural undead effects; append to preserve save/network IDs.
+    CONDITION_SICKENED,
+    CONDITION_LIFE_DRAIN,
+    CONDITION_STENCH_RESOLVED,
+    CONDITION_DESPAIR_RESOLVED,
+    // C3 encounter state lives in existing persisted condition slots.
+    CONDITION_VAMPIRE_HEAL_SUPPRESSED,
+    CONDITION_VAMPIRE_BLOOD_USED,
+
+    // D1 encounter-limited Darkmantle pulse; stored in existing conditions.
+    CONDITION_DARKMANTLE_SHROUD_USED,
+
+    // D2 encounter state. Grab source is the active entity slot + 1.
+    CONDITION_ABERRATION_GRABBED,
+    CONDITION_GIBBERING_RESOLVED,
+    CONDITION_MOUTHER_GROUND_USED,
+    CONDITION_CORRODED_MELEE,
+    CONDITION_CORRODED_RANGED,
+    CONDITION_CORRODED_ARMOR,
+    CONDITION_CORRODED_SHIELD,
+    CONDITION_CLOAKER_MOAN_USED,
+    CONDITION_MENTAL_IMPAIRMENT,
+    CONDITION_DEVOURER_ASSAULT_COOLDOWN,
+    CONDITION_DEVOURER_CONTROL_USED,
+    CONDITION_BEHOLDER_RAY_INDEX,
+    // Untimed, server-authored cardinal facing (0=N, 1=E, 2=S, 3=W).
+    CONDITION_BEHOLDER_ANTIMAGIC_FACING,
+    CONDITION_ABOLETH_DOMINATED,
+    CONDITION_ABOLETH_DOMINATION_IMMUNE,
+    CONDITION_ABOLETH_DOMINATION_COOLDOWN,
+    CONDITION_ABOLETH_ILLUSIONS_USED,
+    CONDITION_ABOLETH_IMAGE,
+    CONDITION_ELDRITCH_TERROR_RESOLVED,
+
     CONDITION_MAX
 };
 
@@ -128,14 +165,14 @@ struct EnergyResistance
 {
     uint8_t damageType = 0;
     int16_t amount = 0;
-    uint8_t roundsRemaining = 0;
+    uint16_t roundsRemaining = 0;
 };
 
 struct EnergyProtection
 {
     uint8_t damageType = 0;
     int16_t remainingAbsorption = 0;
-    uint8_t roundsRemaining = 0;
+    uint16_t roundsRemaining = 0;
 };
 
 struct ConditionData
@@ -234,6 +271,11 @@ bool canCharacterAct(const Character& character);
 int getConditionAttackModifier(const Character& character);
 int getConditionDamageModifier(const Character& character);
 int getConditionArmorClassModifier(const Character& character);
+int getConditionArmorBonus(const Character& character);
+int getConditionShieldBonus(const Character& character);
+int getConditionNaturalArmorBonus(const Character& character);
+int getConditionDeflectionBonus(const Character& character);
+int getConditionDodgeArmorClassModifier(const Character& character);
 int getConditionSaveModifier(const Character& character);
 ConditionModifiers getActiveConditionModifiers(const Character& character);
 

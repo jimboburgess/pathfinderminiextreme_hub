@@ -57,9 +57,11 @@ size_t highlightPixels(const TownLocationDefinition& location)
 {
     const uint16_t* frame = controllerPixels(0);
     size_t count = 0;
-    for (int y = location.y; y < location.y + location.height; ++y)
-        for (int x = location.x; x < location.x + location.width; ++x)
-            if (frame[y * 240 + x] == TOWN_SELECTION_COLOR) ++count;
+    // The alley artwork now contains gold pixels. The selection outline has
+    // a continuous straight top edge distinct from decorative sprite colors.
+    for (int x = location.x + 4;
+         x < location.x + location.width - 4; ++x)
+        if (frame[location.y * 240 + x] == TOWN_SELECTION_COLOR) ++count;
     return count;
 }
 
@@ -70,7 +72,8 @@ void checkSingleHighlight(TownOption selected)
     {
         const TownOption option = static_cast<TownOption>(index);
         const size_t pixels = highlightPixels(getTownLocation(option));
-        if (pixels != 0)
+        if (pixels >= static_cast<size_t>(
+                getTownLocation(option).width - 10))
         {
             ++highlighted;
             if (option != selected)
@@ -157,7 +160,7 @@ int main()
         check(bindController(0, state), "bind controller");
         enterTown();
 
-        check(TOWN_OPTION_COUNT == 8, "all eight Town locations exist");
+        check(TOWN_OPTION_COUNT == 9, "all nine Town locations exist");
         for (uint8_t index = 0; index < TOWN_OPTION_COUNT; ++index)
         {
             const TownLocationDefinition& location = getTownLocation(
@@ -175,8 +178,8 @@ int main()
         }
         check(!getTownLocation(TOWN_BARN).available &&
               !getTownLocation(TOWN_CASTLE).available &&
-              !getTownLocation(TOWN_MYSTERIOUS_ALLEY).available,
-              "future Town locations remain unavailable");
+              getTownLocation(TOWN_MYSTERIOUS_ALLEY).available,
+              "Shady Fellow alley is open while future locations stay closed");
 
         check(townSelection == TOWN_STAY_HOME,
               "Town opens focused on the player's house");
@@ -274,7 +277,7 @@ int main()
               "counterclockwise Town selection wraps");
         checkSingleHighlight(TOWN_MYSTERIOUS_ALLEY);
         for (TownOption option :
-             {TOWN_BARN, TOWN_CASTLE, TOWN_MYSTERIOUS_ALLEY})
+             {TOWN_BARN, TOWN_CASTLE})
         {
             townSelection = option;
             redrawType = REDRAW_FULL;
@@ -289,6 +292,20 @@ int main()
             check(panelFingerprint() == futurePanel,
                   "unavailable feedback preserves the location panel");
         }
+
+        townSelection = TOWN_MYSTERIOUS_ALLEY;
+        redrawType = REDRAW_FULL;
+        needsRedraw = true;
+        wait(20);
+        checkSingleHighlight(TOWN_MYSTERIOUS_ALLEY);
+        tap("a");
+        check(menuState.isOpen && menuState.menuStack[0] != nullptr &&
+              std::strcmp(menuState.menuStack[0]->title,
+                          "Shady Fellow") == 0,
+              "available alley opens the existing Shady Fellow menu");
+        tap("b");
+        check(!menuState.isOpen && gameState == GAME_TOWN,
+              "leaving Shady Fellow returns to Town");
 
         tap("cw");
         check(townSelection == TOWN_STAY_HOME,

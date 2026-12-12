@@ -15,7 +15,7 @@ constexpr uint8_t RUBBLE_ACROBATICS_DC = 12;
 // movement callers.
 inline uint8_t getTerrainMovementCost(TileType tile)
 {
-    return tile == TILE_RUBBLE ? 2 : 1;
+    return tile == TILE_RUBBLE || tile == TILE_BARREL_DEBRIS ? 2 : 1;
 }
 
 inline uint8_t resolveTerrainMovementCost(

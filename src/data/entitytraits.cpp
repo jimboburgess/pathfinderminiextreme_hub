@@ -8,7 +8,8 @@ uint8_t getEffectiveHitDice(const Entity& entity)
     if (entity.type == ENTITY_MONSTER && entity.monster != nullptr &&
         entity.monster->hitDice > 0)
     {
-        return entity.monster->hitDice;
+        return getMonsterVariantHitDice(*entity.monster,
+            entity.monsterVariant);
     }
 
     return entity.character.level > 0 ? entity.character.level : 1;
@@ -17,9 +18,42 @@ uint8_t getEffectiveHitDice(const Entity& entity)
 int getEntityArmorClass(const Entity& entity, int dodgeBonus)
 {
     if (entity.type == ENTITY_MONSTER && entity.monster != nullptr)
-        return entity.monster->armorClass + dodgeBonus;
+    {
+        const Armor* armor = getEquippedArmor(entity.character);
+        const int worn = armor != nullptr ? armor->armorBonus : 0;
+        const int magic = getConditionArmorBonus(entity.character);
+        const int progressionAC = monsterVariantProgressionFor(
+            *entity.monster, entity.monsterVariant).armorClass;
+        return entity.monster->armorClass + progressionAC + dodgeBonus +
+            (magic > worn ? magic - worn : 0);
+    }
 
     return getArmorClass(entity.character, dodgeBonus);
+}
+
+int getEntitySavingThrowBonus(const Entity& entity, SaveType saveType)
+{
+    const Character& character = entity.character;
+    if (saveType == SAVE_NONE) return 0;
+    if (entity.type == ENTITY_MONSTER && entity.monster != nullptr &&
+        (entity.monsterVariant != MONSTER_STANDARD ||
+         entity.monsterID >= MONSTER_HOBGOBLIN_WARLORD))
+    {
+        const int base = saveType == SAVE_FORTITUDE
+            ? entity.monster->fortitude
+            : saveType == SAVE_REFLEX
+                ? entity.monster->reflex : entity.monster->will;
+        return base + monsterVariantProgressionFor(*entity.monster,
+            entity.monsterVariant).savingThrow +
+            getConditionSaveModifier(character) -
+            (saveType == SAVE_WILL &&
+             hasCondition(character, CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0);
+    }
+    const int base = saveType == SAVE_FORTITUDE
+        ? getFortitudeSave(character)
+        : saveType == SAVE_REFLEX
+            ? getReflexSave(character) : getWillSave(character);
+    return base + getConditionSaveModifier(character);
 }
 
 bool canSee(const Entity& entity)

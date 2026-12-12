@@ -32,6 +32,7 @@ enum class SoundEffect : uint8_t
     // Player Actions
     WALK,
     DOOR_OPEN,
+    BOSS_DOOR_OPEN,
     DOOR_LOCKED,
     CHEST_OPEN,
     ITEM_PICKUP,

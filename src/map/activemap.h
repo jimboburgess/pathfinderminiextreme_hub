@@ -21,7 +21,9 @@ TileType getActiveMapTile(int x, int y);
 // this seam; mud, snow, and similar future terrain can extend the same table.
 bool isBaseTerrainDifficultAt(int x, int y);
 
-bool hasLineOfSight(int startX, int startY, int endX, int endY);
+// Optional door blocking is used by effects that cannot pass through exits.
+bool hasLineOfSight(int startX, int startY, int endX, int endY,
+    bool blockDoors = false);
 
 // Checks every occupied square for large creatures, including a proposed
 // attacker position used by monster pathfinding.

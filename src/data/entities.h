@@ -8,6 +8,9 @@
 #include "../characters/characters.h"
 #include "game.h"
 #include "dungeon/monsters.h"
+#include "dungeon/monstervariants.h"
+#include "dungeon/monstervariants.h"
+#include "dungeon/monstervariants.h"
 #include "dungeon/npcs.h"
 #include "dungeon/turns.h"
 #include "graphics/sprites.h"
@@ -61,6 +64,7 @@ struct Entity
     Character character;
 
     MonsterID monsterID = MONSTER_NONE;
+    MonsterVariant monsterVariant = MONSTER_STANDARD;
     const Monster* monster = nullptr;
     bool awareOfPlayer = false;
     bool revealedToPlayer = false;

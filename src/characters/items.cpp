@@ -11,6 +11,7 @@
 #include "conditions.h"
 #include "combat_rules.h"
 #include "data/dice.h"
+#include "dungeon/aberrationabilities.h"
 
 const Item itemDatabase[] =
 {
@@ -209,6 +210,14 @@ const Item itemDatabase[] =
 	{ "Scroll of Cure Light Wounds", ITEMTYPE_SCROLL, SCROLL_CURE_LIGHT_WOUNDS, 100, 0, ICON_SCROLL, true, true, RARITY_COMMON, THEME_ANY, "A Divine scroll of Cure Light Wounds." },
 	{ "Antidote", ITEMTYPE_POTION, ANTIDOTE_EFFECT_INDEX, 50, 1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY, "Cures poison and stops its ongoing effects." },
 	{ "Small Bite", ITEMTYPE_WEAPON, SMALL_BITE_WEAPON_EFFECT_INDEX, 0, 0, ICON_NONE, false, false, RARITY_COMMON, THEME_ANY, "A small spider's venomous bite." },
+    { "Shortsword", ITEMTYPE_WEAPON, SHORTSWORD_WEAPON_EFFECT_INDEX, 10, 2, ICON_SWORD, false, false, RARITY_COMMON, THEME_ANY, "A short piercing sword." },
+    { "Spellbreaker", ITEMTYPE_WEAPON, 17, 20, 4, ICON_SWORD, false, false, RARITY_LEGENDARY, THEME_ANY, "A +2 longsword; +1d6 against magical buffs." },
+    { "Emberfang", ITEMTYPE_WEAPON, 14, 50, 8, ICON_SWORD, false, false, RARITY_LEGENDARY, THEME_ANY, "A +2 Flaming Burst greatsword." },
+    { "Winter's Whisper", ITEMTYPE_WEAPON, 1, 10, 1, ICON_DAGGER, false, false, RARITY_LEGENDARY, THEME_ANY, "A +1 Frost dagger; +2 Stealth equipped." },
+    { "Stormcaller", ITEMTYPE_WEAPON, 23, 75, 3, ICON_BOW, false, false, RARITY_LEGENDARY, THEME_ANY, "A +3 Shocking Burst longbow." },
+    { "Widow's Kiss", ITEMTYPE_WEAPON, SHORTSWORD_WEAPON_EFFECT_INDEX, 10, 2, ICON_SWORD, false, false, RARITY_LEGENDARY, THEME_ANY, "A +1 shortsword; criticals may inflict venom (Fort DC 15)." },
+    { "Dawnbringer", ITEMTYPE_WEAPON, 21, 12, 5, ICON_HAMMER, false, false, RARITY_LEGENDARY, THEME_ANY, "A +3 warhammer; +2d6 against undead." },
+    { "Spectral Touch", ITEMTYPE_WEAPON, SPECTRAL_TOUCH_WEAPON_EFFECT_INDEX, 0, 0, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "An incorporeal touch." },
 
 };
 
@@ -320,7 +329,11 @@ const Weapon weaponDatabase[] =
 	// Scythe
 	{ WEAPON_MELEE, DAMAGE_SLASHING,    2, 4, 20, 4,   0, WEAPON_PROP_TWO_HANDED, WEAPON_GROUP_BLADES },
 	// Small Bite
-	{ WEAPON_MELEE, DAMAGE_PIERCING,    1, 4, 20, 2,   0, WEAPON_PROP_NONE, WEAPON_GROUP_NATURAL }
+	{ WEAPON_MELEE, DAMAGE_PIERCING,    1, 4, 20, 2,   0, WEAPON_PROP_NONE, WEAPON_GROUP_NATURAL },
+    // Shortsword
+    { WEAPON_MELEE, DAMAGE_PIERCING,    1, 6, 19, 2,   0, WEAPON_PROP_FINESSE, WEAPON_GROUP_BLADES },
+    // Wraith spectral touch. Its touch AC and Dexterity attack rule is in combat.
+    { WEAPON_MELEE, DAMAGE_NEGATIVE,    1, 6, 20, 2,   0, WEAPON_PROP_FINESSE, WEAPON_GROUP_NATURAL }
 };
 
 const char* getWeaponGroupName(WeaponGroup group)
@@ -383,6 +396,37 @@ const Shield shieldDatabase[] =
 	{ 4,  2, -10, 50 },  // Tower Shield
 };
 
+namespace {
+const UniqueWeaponTemplate uniqueWeaponTemplates[] = {
+    {ITEM_SPELLBREAKER, ITEM_LONGSWORD, 2, WEAPON_PROPERTY_NONE, 18320},
+    {ITEM_EMBERFANG, ITEM_GREATSWORD, 2, WEAPON_PROPERTY_FLAMING_BURST, 32350},
+    {ITEM_WINTERS_WHISPER, ITEM_DAGGER, 1, WEAPON_PROPERTY_FROST, 8310},
+    {ITEM_STORMCALLER, ITEM_LONGBOW, 3, WEAPON_PROPERTY_SHOCKING_BURST, 50375},
+    {ITEM_WIDOWS_KISS, ITEM_SHORTSWORD, 1, WEAPON_PROPERTY_NONE, 8310},
+    {ITEM_DAWNBRINGER, ITEM_WARHAMMER, 3, WEAPON_PROPERTY_NONE, 32312}
+};
+}
+
+const UniqueWeaponTemplate* getUniqueWeaponTemplate(ItemID itemID)
+{
+    for (const auto& entry : uniqueWeaponTemplates)
+        if (entry.id == itemID) return &entry;
+    return nullptr;
+}
+
+bool isUniqueWeapon(ItemID itemID)
+{
+    return getUniqueWeaponTemplate(itemID) != nullptr;
+}
+
+bool grantUniqueWeapon(Character& character, ItemID itemID)
+{
+    if (!isUniqueWeapon(itemID) || hasItem(character, itemID)) return false;
+    for (uint8_t slot = 0; slot < NUM_EQUIPMENT_SLOTS; ++slot)
+        if (character.equipment.equipped[slot].itemID == itemID) return false;
+    return addItem(character, makeItemInstance(itemID));
+}
+
 const Item* getItem(ItemID item)
 {
 	if (item < ITEM_NONE || item >= ITEM_COUNT)
@@ -424,7 +468,7 @@ const Shield* getShield(ItemID item)
 bool isManufacturedWeapon(ItemID itemID)
 {
 	return (itemID >= ITEM_CLUB && itemID <= ITEM_SLING) ||
-	       itemID == ITEM_SCYTHE;
+           itemID == ITEM_SCYTHE || itemID == ITEM_SHORTSWORD;
 }
 
 bool isKeenEligibleWeapon(ItemID itemID)
@@ -438,10 +482,15 @@ bool isKeenEligibleWeapon(ItemID itemID)
 
 namespace
 {
-uint8_t countMagicWeaponProperties(uint8_t properties)
+uint8_t magicWeaponPropertyCost(uint8_t properties)
 {
 	uint8_t count = 0;
-	properties &= WEAPON_MAGICAL_PROPERTY_MASK;
+	const uint8_t bursts = properties & (WEAPON_PROPERTY_FLAMING_BURST |
+        WEAPON_PROPERTY_ICY_BURST | WEAPON_PROPERTY_SHOCKING_BURST);
+    // Count every magical flag once, then count burst flags a second time.
+    for (uint8_t bits = bursts; bits != 0; bits >>= 1U)
+        count += bits & 1U;
+    properties &= WEAPON_MAGICAL_PROPERTY_MASK;
 	while (properties != 0)
 	{
 		count += properties & 1U;
@@ -491,6 +540,10 @@ bool isValidItemInstance(const ItemInstance& item, bool allowNone)
 		return false;
 	}
 
+    if (const UniqueWeaponTemplate* unique = getUniqueWeaponTemplate(item.itemID))
+        return item.enhancementBonus == unique->enhancement &&
+               item.weaponProperties == unique->properties;
+
 	if (definition->type == ITEMTYPE_WEAPON)
 	{
 		if (!isManufacturedWeapon(item.itemID) &&
@@ -505,13 +558,123 @@ bool isValidItemInstance(const ItemInstance& item, bool allowNone)
 		if (hasWeaponProperty(item, WEAPON_PROPERTY_KEEN) &&
 		    !isKeenEligibleWeapon(item.itemID))
 			return false;
-		return getEffectiveEnhancementBonus(item) <= 5;
+		if ((hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) &&
+             hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST)) ||
+            (hasWeaponProperty(item, WEAPON_PROPERTY_FROST) &&
+             hasWeaponProperty(item, WEAPON_PROPERTY_ICY_BURST)) ||
+            (hasWeaponProperty(item, WEAPON_PROPERTY_SHOCK) &&
+             hasWeaponProperty(item, WEAPON_PROPERTY_SHOCKING_BURST)))
+            return false;
+        return getEffectiveEnhancementBonus(item) <= 10;
 	}
 
-	if (item.weaponProperties != WEAPON_PROPERTY_NONE)
-		return false;
+    if (item.weaponProperties != WEAPON_PROPERTY_NONE &&
+        !(isEnhanceableEquipment(item.itemID) &&
+          item.weaponProperties == WEAPON_PROPERTY_MASTERWORK &&
+          item.enhancementBonus == 0))
+        return false;
 	return definition->type == ITEMTYPE_ARMOR ||
 	       definition->type == ITEMTYPE_SHIELD || item.enhancementBonus == 0;
+}
+
+bool isEnhanceableEquipment(ItemID itemID)
+{
+    return isManufacturedWeapon(itemID) ||
+           (itemID >= ITEM_PADDED_ARMOR && itemID <= ITEM_FULL_PLATE) ||
+           getShield(itemID) != nullptr;
+}
+
+bool isMasterworkEquipment(const ItemInstance& item)
+{
+    return (isUniqueWeapon(item.itemID) || isEnhanceableEquipment(item.itemID)) &&
+           (item.enhancementBonus > 0 ||
+            hasWeaponProperty(item, WEAPON_PROPERTY_MASTERWORK));
+}
+
+ItemInstance makeMasterworkEquipment(ItemID itemID)
+{
+    ItemInstance item = makeItemInstance(itemID);
+    if (isEnhanceableEquipment(itemID))
+        item.weaponProperties = WEAPON_PROPERTY_MASTERWORK;
+    return item;
+}
+
+bool tryMakeMagicEquipment(ItemID itemID, uint8_t enhancement,
+                           uint8_t properties, ItemInstance& output)
+{
+    if (!isEnhanceableEquipment(itemID) || enhancement < 1 || enhancement > 5)
+        return false;
+    const ItemInstance candidate = {itemID, static_cast<int8_t>(enhancement), properties};
+    if (!isValidItemInstance(candidate)) return false;
+    output = candidate;
+    return true;
+}
+
+bool tryAddWeaponSpecialAbility(ItemInstance& item, WeaponProperty property)
+{
+    const uint8_t bit = static_cast<uint8_t>(property);
+    if (!isValidItemInstance(item) || !isManufacturedWeapon(item.itemID) ||
+        bit == 0 || (bit & (bit - 1U)) != 0 ||
+        (bit & WEAPON_MAGICAL_PROPERTY_MASK) == 0 ||
+        hasWeaponProperty(item, property)) return false;
+    ItemInstance candidate = item;
+    candidate.weaponProperties |= bit;
+    if (!isValidItemInstance(candidate)) return false;
+    item = candidate;
+    return true;
+}
+
+uint32_t getItemMagicalValue(const ItemInstance& item)
+{
+    if (!isValidItemInstance(item)) return 0;
+    if (const UniqueWeaponTemplate* unique = getUniqueWeaponTemplate(item.itemID))
+        return unique->marketValue - getItem(item.itemID)->value - 300UL;
+    if (!isEnhanceableEquipment(item.itemID)) return 0;
+    const uint32_t bonus = getEffectiveEnhancementBonus(item);
+    return bonus * bonus * (isManufacturedWeapon(item.itemID) ? 2000UL : 1000UL);
+}
+
+uint32_t getItemMarketValue(const ItemInstance& item)
+{
+    if (!isValidItemInstance(item)) return 0;
+    if (const UniqueWeaponTemplate* unique = getUniqueWeaponTemplate(item.itemID))
+        return unique->marketValue;
+    const uint32_t masterwork = isMasterworkEquipment(item)
+        ? (isManufacturedWeapon(item.itemID) ? 300UL : 150UL) : 0;
+    return getItem(item.itemID)->value + masterwork + getItemMagicalValue(item);
+}
+
+bool getEquipmentUpgradeCost(const ItemInstance& existing,
+                             const ItemInstance& upgraded, uint32_t& cost)
+{
+    cost = 0;
+    if (!isValidItemInstance(existing) || !isValidItemInstance(upgraded) ||
+        !isEnhanceableEquipment(existing.itemID) ||
+        existing.itemID != upgraded.itemID || upgraded.enhancementBonus < 1 ||
+        upgraded.enhancementBonus < existing.enhancementBonus) return false;
+    uint8_t retained = upgraded.weaponProperties;
+    if (hasWeaponProperty(upgraded, WEAPON_PROPERTY_FLAMING_BURST))
+        retained |= WEAPON_PROPERTY_FLAMING;
+    if (hasWeaponProperty(upgraded, WEAPON_PROPERTY_ICY_BURST))
+        retained |= WEAPON_PROPERTY_FROST;
+    if (hasWeaponProperty(upgraded, WEAPON_PROPERTY_SHOCKING_BURST))
+        retained |= WEAPON_PROPERTY_SHOCK;
+    if ((existing.weaponProperties & WEAPON_MAGICAL_PROPERTY_MASK & ~retained) != 0)
+        return false;
+    const uint32_t oldValue = getItemMagicalValue(existing);
+    const uint32_t newValue = getItemMagicalValue(upgraded);
+    if (newValue < oldValue) return false;
+    cost = newValue - oldValue;
+    return true;
+}
+
+int getItemArmorCheckPenalty(const ItemInstance& item)
+{
+    const Armor* armor = getArmor(item.itemID);
+    const Shield* shield = getShield(item.itemID);
+    const int penalty = armor != nullptr ? armor->armorCheckPenalty :
+        shield != nullptr ? shield->armorCheckPenalty : 0;
+    return penalty < 0 && isMasterworkEquipment(item) ? penalty + 1 : penalty;
 }
 
 ItemInstance makeMasterworkWeapon(ItemID itemID)
@@ -532,7 +695,9 @@ ItemInstance makeMagicWeapon(ItemID itemID,
 
 	if (effectiveEnhancement > 5)
 		effectiveEnhancement = 5;
-	desiredProperties &= WEAPON_MAGICAL_PROPERTY_MASK;
+	// Preserve the original loot pool. Burst abilities are metadata only for now.
+    desiredProperties &= WEAPON_PROPERTY_FLAMING | WEAPON_PROPERTY_FROST |
+        WEAPON_PROPERTY_SHOCK | WEAPON_PROPERTY_KEEN;
 	if (!isKeenEligibleWeapon(itemID))
 		desiredProperties &= ~WEAPON_PROPERTY_KEEN;
 
@@ -547,7 +712,7 @@ ItemInstance makeMagicWeapon(ItemID itemID,
 	for (WeaponProperty property : propertyOrder)
 	{
 		if ((desiredProperties & property) != 0 &&
-		    countMagicWeaponProperties(item.weaponProperties) <
+		    magicWeaponPropertyCost(item.weaponProperties) <
 		        maximumProperties)
 		{
 			item.weaponProperties |= property;
@@ -556,7 +721,7 @@ ItemInstance makeMagicWeapon(ItemID itemID,
 
 	item.enhancementBonus = static_cast<int8_t>(
 		effectiveEnhancement -
-		countMagicWeaponProperties(item.weaponProperties));
+		magicWeaponPropertyCost(item.weaponProperties));
 	return item;
 }
 
@@ -564,7 +729,7 @@ uint8_t getEffectiveEnhancementBonus(const ItemInstance& item)
 {
 	const uint8_t numeric = item.enhancementBonus > 0
 		? static_cast<uint8_t>(item.enhancementBonus) : 0;
-	return numeric + countMagicWeaponProperties(item.weaponProperties);
+	return numeric + magicWeaponPropertyCost(item.weaponProperties);
 }
 
 int getItemWeaponAttackBonus(const ItemInstance& item)
@@ -585,14 +750,30 @@ uint8_t getWeaponElementalDamageDice(const ItemInstance& item,
 	switch (damageType)
 	{
 		case DAMAGE_FIRE:
-			return hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) ? 1 : 0;
+			return hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) ||
+                   hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST) ? 1 : 0;
 		case DAMAGE_COLD:
-			return hasWeaponProperty(item, WEAPON_PROPERTY_FROST) ? 1 : 0;
+			return hasWeaponProperty(item, WEAPON_PROPERTY_FROST) ||
+                   hasWeaponProperty(item, WEAPON_PROPERTY_ICY_BURST) ? 1 : 0;
 		case DAMAGE_ELECTRIC:
-			return hasWeaponProperty(item, WEAPON_PROPERTY_SHOCK) ? 1 : 0;
+			return hasWeaponProperty(item, WEAPON_PROPERTY_SHOCK) ||
+                   hasWeaponProperty(item, WEAPON_PROPERTY_SHOCKING_BURST) ? 1 : 0;
 		default:
 			return 0;
 	}
+}
+
+uint8_t getWeaponBurstCriticalDice(const ItemInstance& item, DamageType damageType,
+                                   uint8_t criticalMultiplier, bool confirmed)
+{
+    if (!confirmed || criticalMultiplier < 2) return 0;
+    bool burst = damageType == DAMAGE_FIRE
+        ? hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST)
+        : damageType == DAMAGE_COLD
+            ? hasWeaponProperty(item, WEAPON_PROPERTY_ICY_BURST)
+            : damageType == DAMAGE_ELECTRIC &&
+              hasWeaponProperty(item, WEAPON_PROPERTY_SHOCKING_BURST);
+    return burst ? (criticalMultiplier > 4 ? 3 : criticalMultiplier - 1) : 0;
 }
 
 void formatItemInstanceName(const ItemInstance& item,
@@ -611,6 +792,11 @@ void formatItemInstanceName(const ItemInstance& item,
 		return;
 	}
 
+    if (isUniqueWeapon(item.itemID)) {
+        snprintf(buffer, bufferSize, "%s", definition->name);
+        return;
+    }
+
 	if (hasWeaponProperty(item, WEAPON_PROPERTY_MASTERWORK))
 		appendItemNamePart(buffer, bufferSize, compact ? "MW " : "Masterwork ");
 	else if (item.enhancementBonus > 0)
@@ -626,6 +812,12 @@ void formatItemInstanceName(const ItemInstance& item,
 		appendItemNamePart(buffer, bufferSize, compact ? "Frst " : "Frost ");
 	if (hasWeaponProperty(item, WEAPON_PROPERTY_SHOCK))
 		appendItemNamePart(buffer, bufferSize, compact ? "Shk " : "Shock ");
+    if (hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST))
+        appendItemNamePart(buffer, bufferSize, compact ? "FlmB " : "Flaming Burst ");
+    if (hasWeaponProperty(item, WEAPON_PROPERTY_ICY_BURST))
+        appendItemNamePart(buffer, bufferSize, compact ? "IcyB " : "Icy Burst ");
+    if (hasWeaponProperty(item, WEAPON_PROPERTY_SHOCKING_BURST))
+        appendItemNamePart(buffer, bufferSize, compact ? "ShkB " : "Shocking Burst ");
 	if (hasWeaponProperty(item, WEAPON_PROPERTY_KEEN))
 		appendItemNamePart(buffer, bufferSize, "Keen ");
 	appendItemNamePart(buffer, bufferSize, compact
@@ -650,6 +842,7 @@ const Scroll* getScroll(ItemID item)
 bool useCureLightWoundsPotion(Character& character, int& amountRestored)
 {
     amountRestored = 0;
+    if (isCharacterInBeholderAntimagic(character)) return false;
 
     if (!hasItem(character, ITEM_POTION_CURE_LIGHT_WOUNDS) ||
         character.health.currentHP >= character.health.maxHP)
@@ -674,6 +867,7 @@ bool useCureLightWoundsPotion(Character& character, int& amountRestored)
 
 bool useFlyPotion(Character& character, int rounds)
 {
+    if (isCharacterInBeholderAntimagic(character)) return false;
     if (rounds <= 0 || !hasItem(character, ITEM_POTION_FLY))
         return false;
 
@@ -732,6 +926,8 @@ ScrollLearnResult useSpellScroll(
 	Character& character,
 	const ItemInstance& scrollItem)
 {
+	if (isCharacterInBeholderAntimagic(character))
+		return SCROLL_LEARN_INVALID_SCROLL;
 	const Scroll* scroll = getScroll(scrollItem.itemID);
 
 	if (scroll == nullptr || !hasItem(character, scrollItem))

@@ -515,6 +515,7 @@ static bool isRoomGeometryWalkable(TileType tile) {
   switch (tile) {
     case TILE_FLOOR:
     case TILE_RUBBLE:
+    case TILE_BARREL_DEBRIS:
     case TILE_BELL_LISTEN_RUNE:
     case TILE_NUMBER_PUZZLE:
     case TILE_NUMBER_CLUE_PLAQUE:
@@ -2368,16 +2369,18 @@ uint8_t placeMixedSpiderEncounter(DungeonRoom &room, bool ambush) {
 }
 
 static void generateCombat(DungeonRoom &room) {
-  if (room.encounterTheme == ENCOUNTER_SPIDER) {
+  const DungeonThemeDefinition* theme = getDungeonThemeDefinition(
+      room.encounterTheme);
+  if (theme != nullptr &&
+      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS) {
     placeMixedSpiderEncounter(room, false);
     return;
   }
 
   const int centerX = ROOM_WIDTH / 2;
   const int centerY = ROOM_HEIGHT / 2;
-  const uint8_t footprint =
-      room.encounterTheme == ENCOUNTER_SPIDER ||
-      room.encounterTheme == ENCOUNTER_ABERRATION ? 2 : 1;
+  const uint8_t footprint = theme != nullptr
+      ? theme->placementFootprint : 1;
   // A direct encounter occupies central connected floor rather than corners.
   placeContentMarkerNear(
       room, TILE_ENEMY_START, centerX - 2, centerY, footprint, footprint);
@@ -2394,14 +2397,16 @@ static void generatePuzzle(DungeonRoom &room) {
 }
 
 static void generateAmbush(DungeonRoom &room) {
-  if (room.encounterTheme == ENCOUNTER_SPIDER) {
+  const DungeonThemeDefinition* theme = getDungeonThemeDefinition(
+      room.encounterTheme);
+  if (theme != nullptr &&
+      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS) {
     placeMixedSpiderEncounter(room, true);
     return;
   }
 
-  const uint8_t footprint =
-      room.encounterTheme == ENCOUNTER_SPIDER ||
-      room.encounterTheme == ENCOUNTER_ABERRATION ? 2 : 1;
+  const uint8_t footprint = theme != nullptr
+      ? theme->placementFootprint : 1;
   // Favor the far side/periphery, leaving the central entry area clear.
   placeContentMarkerNear(
       room, TILE_ENEMY_START, ROOM_WIDTH - 3, 3, footprint, footprint);
@@ -2412,11 +2417,12 @@ static void generateAmbush(DungeonRoom &room) {
 
 static bool generateBoss(DungeonRoom &room) {
   const int centerX = ROOM_WIDTH / 2;
+  const DungeonThemeDefinition* theme = getDungeonThemeDefinition(
+      room.encounterTheme);
   const uint8_t monsterCount = getThemedBossMonsterCount(
       room.encounterTheme);
-  const uint8_t footprint =
-      room.encounterTheme == ENCOUNTER_SPIDER ||
-      room.encounterTheme == ENCOUNTER_ABERRATION ? 2 : 1;
+  const uint8_t footprint = theme != nullptr
+      ? theme->placementFootprint : 1;
   static constexpr int8_t preferredX[] = {
       0, -4, 4};
   static constexpr int8_t preferredY[] = {

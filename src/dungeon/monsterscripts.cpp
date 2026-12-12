@@ -15,6 +15,8 @@
 #include "map/mapeffects.h"
 #include "graphics/messagelog.h"
 #include "combat.h"
+#include "aberrationabilities.h"
+#include "corrosion.h"
 #include "actioneconomy.h"
 #include "data/entityspawn.h"
 #include "data/entitytraits.h"
@@ -346,9 +348,15 @@ static bool findMeleePathStep(
     {
         PathNode current = frontier[first++];
 
-        if (areFootprintsAdjacentAt(
-                *monster, current.x, current.y,
-                *target, target->x, target->y))
+        const int attackDistance = footprintDistanceAt(
+            *monster, current.x, current.y,
+            *target, target->x, target->y);
+        if (attackDistance >= 1 && attackDistance <=
+                (monster->monster != nullptr &&
+                 monster->monster->naturalReachTiles > 1 ?
+                    monster->monster->naturalReachTiles : 1) &&
+            (attackDistance == 1 || hasLineOfSightBetweenFootprintsAt(
+                *monster, current.x, current.y, *target)))
         {
             if (current.x == monster->x && current.y == monster->y)
                 return false;
@@ -698,7 +706,7 @@ static bool moveMediumSpider(Entity* monster)
     rememberMonsterStep(*monster, oldX, oldY);
     monster->turn.moveActionUsed = true;
     if (monster->turn.movementRemaining == 0 &&
-        !isAdjacent(monster, target))
+        !canMonsterReachTarget(*monster, *target))
     {
         tryBeginDoubleMove(
             monster->turn, getEffectiveSpeed(monster->character));
@@ -752,7 +760,10 @@ static bool tryBattleCry(Entity* chieftain)
 
     chieftain->turn.oncePerCombatAbilityUsed = true;
     chieftain->turn.standardActionUsed = true;
-    setGameMessage("Goblin Chieftain lets out a battle cry!");
+    char message[64];
+    snprintf(message, sizeof(message), "%s lets out a battle cry!",
+             chieftain->monster->name);
+    setGameMessage(message);
     playSound(SoundEffect::GOBLIN_ALERT);
     triggerEntityActionPose(*chieftain);
     markEntityFootprintDirty(*chieftain);
@@ -1211,6 +1222,307 @@ void runSpellcasterScript(Entity* monster)
     if (enemy == nullptr)
         return;
 
+    if (monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
+        monster->monsterID == MONSTER_GOBLIN_SORCERER ||
+        monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
+        monster->monsterID == MONSTER_VAMPIRE ||
+        monster->monsterID == MONSTER_MUMMY_LORD ||
+        monster->monsterID == MONSTER_DEATH_KNIGHT ||
+        monster->monsterID == MONSTER_LICH ||
+        monster->monsterID == MONSTER_ANCIENT_LICH)
+    {
+        auto cast = [&](Entity* target, AbilityID id) {
+            const Ability* spell = getAbility(id);
+            if (spell == nullptr || !isAbilitySupported(id) ||
+                !monsterHasSpecialAbility(*monster->monster, id) ||
+                monster->character.magic.currentMP < spell->mpCost ||
+                validateAbility(*monster, target, id) != ABILITY_RESULT_SUCCESS)
+                return false;
+            AbilityResolution result = resolveAbility(*monster, target, id);
+            if (result.result != ABILITY_RESULT_SUCCESS) return false;
+            monster->turn.standardActionUsed = true;
+            presentAbilityResolution(*monster, *target, id, result);
+            return true;
+        };
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        if (monster->monsterID == MONSTER_VAMPIRE) {
+            if (monster->character.health.currentHP * 2 <
+                    monster->character.health.maxHP &&
+                cast(monster, ABILITY_INFLICT_MODERATE_WOUNDS)) return;
+            if (!hasCondition(enemy->character, CONDITION_BANE) &&
+                cast(enemy, ABILITY_BANE)) return;
+            if (!hasCondition(enemy->character, CONDITION_ENFEEBLED) &&
+                cast(enemy, ABILITY_RAY_OF_ENFEEBLEMENT)) return;
+            if (!hasCondition(enemy->character, CONDITION_SLOWED) &&
+                cast(enemy, ABILITY_SLOW)) return;
+            if (cast(enemy, ABILITY_INFLICT_MODERATE_WOUNDS)) return;
+            performStandardAction(monster);
+            return;
+        }
+        if (monster->monsterID == MONSTER_MUMMY_LORD) {
+            Entity* wounded = nullptr;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                Entity& ally = actors[i];
+                if (!ally.active || ally.character.team != TEAM_MONSTER ||
+                    ally.character.state != STATE_ALIVE ||
+                    !isUndeadCreature(ally) ||
+                    ally.character.health.currentHP * 2 >=
+                        ally.character.health.maxHP) continue;
+                if (wounded == nullptr ||
+                    ally.character.health.currentHP *
+                        wounded->character.health.maxHP <
+                    wounded->character.health.currentHP *
+                        ally.character.health.maxHP) wounded = &ally;
+            }
+            if (wounded != nullptr &&
+                cast(wounded, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+            if (!hasCondition(monster->character, CONDITION_DIVINE_FAVOR) &&
+                cast(monster, ABILITY_DIVINE_FAVOR)) return;
+            if (!hasCondition(enemy->character, CONDITION_BANE) &&
+                cast(enemy, ABILITY_BANE)) return;
+            bool allyNearby = false;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                if (actors[i].active && actors[i].character.team == TEAM_MONSTER &&
+                    abs(actors[i].x - enemy->x) <= 1 &&
+                    abs(actors[i].y - enemy->y) <= 1)
+                    allyNearby = true;
+            const Ability* burst = getAbility(ABILITY_SOUND_BURST);
+            if (!allyNearby && burst != nullptr &&
+                monster->character.magic.currentMP >= burst->mpCost &&
+                validateAbilityAt(*monster, enemy->x, enemy->y,
+                    ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS) {
+                AbilityResolution result = resolveAbilityAt(*monster,
+                    enemy->x, enemy->y, ABILITY_SOUND_BURST);
+                if (result.result == ABILITY_RESULT_SUCCESS) {
+                    monster->turn.standardActionUsed = true;
+                    presentAbilityResolution(*monster, *enemy,
+                        ABILITY_SOUND_BURST, result);
+                    return;
+                }
+            }
+            if (cast(enemy, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+            performStandardAction(monster);
+            return;
+        }
+        if (monster->monsterID == MONSTER_DEATH_KNIGHT) {
+            if (!hasCondition(monster->character, CONDITION_DIVINE_FAVOR) &&
+                cast(monster, ABILITY_DIVINE_FAVOR)) return;
+            if (monster->character.health.currentHP * 2 <
+                    monster->character.health.maxHP &&
+                cast(monster, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+            if (getEntityGridDistance(*monster, *enemy) > 1 &&
+                !hasCondition(enemy->character, CONDITION_BANE) &&
+                cast(enemy, ABILITY_BANE)) return;
+            bool allyNearby = false;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                if (actors[i].active && actors[i].character.team == TEAM_MONSTER &&
+                    abs(actors[i].x - enemy->x) <= 1 &&
+                    abs(actors[i].y - enemy->y) <= 1)
+                    allyNearby = true;
+            if (!allyNearby && getEntityGridDistance(*monster,*enemy) > 1 &&
+                validateAbilityAt(*monster,enemy->x,enemy->y,
+                    ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS) {
+                const AbilityResolution result = resolveAbilityAt(*monster,
+                    enemy->x,enemy->y,ABILITY_SOUND_BURST);
+                if (result.result == ABILITY_RESULT_SUCCESS) {
+                    monster->turn.standardActionUsed = true;
+                    presentAbilityResolution(*monster,*enemy,
+                        ABILITY_SOUND_BURST,result);
+                    return;
+                }
+            }
+            performStandardAction(monster);
+            return;
+        }
+        if (monster->monsterID == MONSTER_GOBLIN_SHAMAN)
+        {
+            Entity* wounded = nullptr;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+            {
+                Entity& ally = actors[i];
+                if (!ally.active || ally.character.team != TEAM_MONSTER ||
+                    ally.character.state != STATE_ALIVE ||
+                    ally.character.health.maxHP <= 0 ||
+                    ally.character.health.currentHP * 2 >=
+                        ally.character.health.maxHP) continue;
+                if (wounded == nullptr ||
+                    ally.character.health.currentHP *
+                        wounded->character.health.maxHP <
+                    wounded->character.health.currentHP *
+                        ally.character.health.maxHP) wounded = &ally;
+            }
+            if (wounded != nullptr && cast(wounded, ABILITY_CURE_LIGHT_WOUNDS))
+                return;
+            unsigned unblessed = 0;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                if (actors[i].active && actors[i].character.team == TEAM_MONSTER &&
+                    actors[i].character.state == STATE_ALIVE &&
+                    getConditionAttackModifier(actors[i].character) == 0)
+                    ++unblessed;
+            if (unblessed >= 2 && cast(monster, ABILITY_BLESS)) return;
+            if (!hasCondition(enemy->character, CONDITION_BANE) &&
+                cast(enemy, ABILITY_BANE)) return;
+            const Ability* burst = getAbility(ABILITY_SOUND_BURST);
+            if (burst != nullptr &&
+                monster->character.magic.currentMP >= burst->mpCost &&
+                validateAbilityAt(*monster, enemy->x, enemy->y,
+                    ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS)
+            {
+                AbilityResolution result = resolveAbilityAt(*monster,
+                    enemy->x, enemy->y, ABILITY_SOUND_BURST);
+                if (result.result == ABILITY_RESULT_SUCCESS)
+                {
+                    monster->turn.standardActionUsed = true;
+                    presentAbilityResolution(*monster, *enemy,
+                        ABILITY_SOUND_BURST, result);
+                    return;
+                }
+            }
+        }
+        else
+        {
+            if (monster->monsterID != MONSTER_ANCIENT_LICH &&
+                !hasCondition(monster->character, CONDITION_MAGE_ARMOR) &&
+                cast(monster, ABILITY_MAGE_ARMOR)) return;
+            if (monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
+                monster->monsterID == MONSTER_ANCIENT_LICH)
+            {
+                Entity* hasteTarget = nullptr;
+                for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                {
+                    Entity& ally = actors[i];
+                    if (!ally.active || ally.monster == nullptr ||
+                        ally.character.team != TEAM_MONSTER ||
+                        ally.character.state != STATE_ALIVE ||
+                        hasCondition(ally.character, CONDITION_HASTED) ||
+                        &ally == monster) continue;
+                    if (hasteTarget == nullptr ||
+                        getMonsterVariantBAB(*ally.monster,
+                            ally.monsterVariant) >
+                        getMonsterVariantBAB(*hasteTarget->monster,
+                            hasteTarget->monsterVariant))
+                        hasteTarget = &ally;
+                }
+                if (hasteTarget != nullptr &&
+                    cast(hasteTarget, ABILITY_HASTE)) return;
+            }
+            if (monster->monsterID == MONSTER_ANCIENT_LICH) {
+                Entity* wounded = nullptr;
+                for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                    Entity& ally = actors[i];
+                    if (!ally.active || ally.character.team != TEAM_MONSTER ||
+                        ally.character.state != STATE_ALIVE ||
+                        !isUndeadCreature(ally) ||
+                        ally.character.health.currentHP * 2 >=
+                            ally.character.health.maxHP) continue;
+                    if (wounded == nullptr ||
+                        ally.character.health.currentHP *
+                            wounded->character.health.maxHP <
+                        wounded->character.health.currentHP *
+                            ally.character.health.maxHP) wounded = &ally;
+                }
+                if (wounded != nullptr &&
+                    cast(wounded, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+            }
+            unsigned players = 0;
+            bool allyNearby = false;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+            {
+                Entity& actor = actors[i];
+                if (!actor.active || actor.character.state != STATE_ALIVE)
+                    continue;
+                const int dx = abs(actor.x - enemy->x);
+                const int dy = abs(actor.y - enemy->y);
+                if (dx <= 1 && dy <= 1)
+                {
+                    if (actor.character.team == TEAM_PLAYER) ++players;
+                    if (actor.character.team == TEAM_MONSTER) allyNearby = true;
+                }
+            }
+            if (players >= 2 && !allyNearby)
+            {
+                const Ability* fireball = getAbility(ABILITY_FIREBALL);
+                if (fireball != nullptr &&
+                    monster->character.magic.currentMP >= fireball->mpCost &&
+                    validateAbilityAt(*monster, enemy->x, enemy->y,
+                        ABILITY_FIREBALL) == ABILITY_RESULT_SUCCESS)
+                {
+                    AbilityResolution result = resolveAbilityAt(*monster,
+                        enemy->x, enemy->y, ABILITY_FIREBALL);
+                    if (result.result == ABILITY_RESULT_SUCCESS)
+                    {
+                        monster->turn.standardActionUsed = true;
+                        presentAbilityResolution(*monster, *enemy,
+                            ABILITY_FIREBALL, result);
+                        return;
+                    }
+                }
+            }
+            if (monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
+                monster->monsterID == MONSTER_LICH ||
+                monster->monsterID == MONSTER_ANCIENT_LICH)
+            {
+                const Ability* lightning = getAbility(ABILITY_LIGHTNING_BOLT);
+                if (lightning != nullptr &&
+                    monster->character.magic.currentMP >= lightning->mpCost &&
+                    validateDirectionalAbility(*monster,
+                        ABILITY_LIGHTNING_BOLT) == ABILITY_RESULT_SUCCESS)
+                {
+                    Direction bestDirection = DIR_NORTH;
+                    unsigned bestPlayers = 0;
+                    for (int direction = DIR_NORTH;
+                         direction <= DIR_NORTHWEST;
+                         ++direction)
+                    {
+                        unsigned hitPlayers = 0;
+                        bool allyHit = false;
+                        for (uint8_t i = 0; actors != nullptr && i < count; ++i)
+                        {
+                            Entity& actor = actors[i];
+                            if (!actor.active || actor.character.state !=
+                                STATE_ALIVE || &actor == monster ||
+                                !isEntityInSpatialAbilityArea(*monster, actor,
+                                    ABILITY_LIGHTNING_BOLT, 0, 0,
+                                    static_cast<Direction>(direction))) continue;
+                            if (actor.character.team == TEAM_PLAYER)
+                                ++hitPlayers;
+                            else if (actor.character.team == TEAM_MONSTER)
+                                allyHit = true;
+                        }
+                        if (!allyHit && hitPlayers > bestPlayers)
+                        {
+                            bestDirection = static_cast<Direction>(direction);
+                            bestPlayers = hitPlayers;
+                        }
+                    }
+                    if (bestPlayers > 0)
+                    {
+                        AbilityResolution result = resolveAbilityInDirection(
+                            *monster, bestDirection, ABILITY_LIGHTNING_BOLT);
+                        if (result.result == ABILITY_RESULT_SUCCESS)
+                        {
+                            monster->turn.standardActionUsed = true;
+                            presentDirectionalAbilityResolution(*monster,
+                                ABILITY_LIGHTNING_BOLT, result);
+                            return;
+                        }
+                    }
+                }
+            }
+            if (monster->monsterID == MONSTER_LICH &&
+                !hasCondition(enemy->character, CONDITION_SLOWED) &&
+                cast(enemy, ABILITY_SLOW)) return;
+            if (monster->monsterID == MONSTER_ANCIENT_LICH) {
+                if (cast(enemy, ABILITY_INFLICT_SERIOUS_WOUNDS)) return;
+            }
+            if (cast(enemy, ABILITY_SCORCHING_RAY) ||
+                cast(enemy, ABILITY_MAGIC_MISSILE)) return;
+        }
+        performStandardAction(monster);
+        return;
+    }
+
     const Ability* ability = getValidMonsterAbility(monster, enemy);
 
     if (ability != nullptr)
@@ -1337,9 +1649,185 @@ void performStandardAction(Entity* monster)
 {
     Entity* target = chooseTarget(monster);
 
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_ABOLETH) {
+        if (tryAbolethIllusions(*monster) == 2) {
+            setGameMessage("Aboleth creates two illusory doubles!");
+            return;
+        }
+        const int controlled=tryAbolethDomination(*monster,*target,
+            rollDie(20));
+        if (controlled >= 0) {
+            setGameMessage(controlled > 0
+                ? "Aboleth dominates its target!"
+                : "The target resists Aboleth domination.");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_ANCIENT_ABOLETH) {
+        if (tryAbolethIllusions(*monster) == 3) {
+            setGameMessage("Ancient Aboleth creates three illusions!");
+            return;
+        }
+        const int assault=tryIntellectMentalAssault(*monster,*target,
+            rollDie(20),rollDice(5,6));
+        if (assault>=0) {
+            if (assault>0) triggerEntityHitPose(*target);
+            if (target->character.health.currentHP<=0) {
+                target->character.health.currentHP=0;
+                target->character.state=STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            setGameMessage("Ancient Aboleth assaults the mind!");
+            return;
+        }
+        const int controlled=tryAbolethDomination(*monster,*target,
+            rollDie(20));
+        if (controlled>=0) {
+            setGameMessage(controlled>0
+                ? "Ancient Aboleth dominates its target!"
+                : "The target resists Ancient Aboleth domination.");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_ELDRITCH_HORROR) {
+        const int assault=tryIntellectMentalAssault(*monster,*target,
+            rollDie(20),rollDice(6,6));
+        if (assault>=0) {
+            if (assault>0) triggerEntityHitPose(*target);
+            if (target->character.health.currentHP<=0) {
+                target->character.health.currentHP=0;
+                target->character.state=STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            setGameMessage("Eldritch Horror assaults the mind!");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        (monster->monsterID == MONSTER_BEHOLDER ||
+         monster->monsterID == MONSTER_ELDER_BEHOLDER)) {
+        const BeholderRayResult ray=tryBeholderRay(*monster,*target,
+            rollDie(20),rollDice(3,6));
+        if(ray.cast) {
+            if(ray.damage>0) triggerEntityHitPose(*target);
+            if(target->character.health.currentHP<=0) {
+                target->character.health.currentHP=0;
+                target->character.state=STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            char message[80];
+            formatBeholderRayMessage(ray,message,sizeof(message),
+                monster->monster->name);
+            setGameMessage(message);
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_INTELLECT_DEVOURER) {
+        const int assault = tryIntellectMentalAssault(*monster, *target,
+            rollDie(20), rollDice(3, 6));
+        if (assault >= 0) {
+            if (assault > 0) triggerEntityHitPose(*target);
+            if (target->character.health.currentHP <= 0) {
+                target->character.health.currentHP = 0;
+                target->character.state = STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            setGameMessage("Intellect Devourer assaults the mind!");
+            return;
+        }
+        const int control = tryIntellectMindControl(*monster, *target,
+            rollDie(20));
+        if (control >= 0) {
+            setGameMessage(control > 0
+                ? "Intellect Devourer confuses its target!"
+                : "The target resists mind control.");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_CLOAKER) {
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        if (tryCloakerMoan(*monster, actors, count) >= 0) {
+            setGameMessage("Cloaker emits a terrifying moan!");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_RUST_MONSTER &&
+        !monster->turn.standardActionUsed) {
+        EquipmentSlot affected = NUM_EQUIPMENT_SLOTS;
+        const CorrosionResult rust = tryRustAntennae(*monster, *target,
+            rollDie(20), rollDie(20), &affected);
+        if (rust != CORROSION_UNAVAILABLE) {
+            const char* slot = affected == SLOT_ARMOR ? "armor" :
+                affected == SLOT_SHIELD ? "shield" : "weapon";
+            char message[64];
+            snprintf(message, sizeof(message),
+                rust == CORROSION_APPLIED
+                    ? "Rust antennae corrode %s (-1)!" :
+                  rust == CORROSION_RESISTED
+                    ? "%s resists rust!" : "Rust antennae miss %s!",
+                slot);
+            setGameMessage(message);
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_GIBBERING_MOUTHER &&
+        !monster->turn.standardActionUsed) {
+        if (getEntityGridDistance(*monster, *target) <= 2 &&
+            tryMoutherGround(*monster)) {
+            setGameMessage("Mouther churns the ground!");
+            return;
+        }
+        const int acid = tryMoutherAcidSpit(*monster, *target,
+            rollDie(20), rollDie(6));
+        if (acid >= 0) {
+            if (acid > 0) {
+                WeaponEnergyResult effect{};
+                effect.acidDamage = acid;
+                playWeaponEnergyVisual(effect, target->x, target->y);
+                triggerEntityHitPose(*target);
+            }
+            if (target->character.health.currentHP <= 0) {
+                target->character.health.currentHP = 0;
+                target->character.state = STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            char message[64];
+            snprintf(message, sizeof(message),
+                acid > 0 ? "Mouther spits acid for %d damage!" :
+                    "Mouther's acid spit misses (%d).", acid);
+            setGameMessage(message);
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        !monster->turn.standardActionUsed) {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        if (tryDarkmantleShroud(*monster, entities, count) > 0) {
+            setGameMessage("Darkmantle releases a blinding shadow!");
+            return;
+        }
+    }
+
     if (monster == nullptr || target == nullptr ||
         monster->turn.standardActionUsed ||
-        !isAdjacent(monster, target))
+        !canMonsterReachTarget(*monster, *target))
     {
         return;
     }
@@ -1423,7 +1911,8 @@ void moveMonsterTowardsPlayer(Entity* monster)
 {
     Entity* target = chooseTarget(monster);
 
-    if (monster == nullptr || target == nullptr || isAdjacent(monster, target))
+    if (monster == nullptr || target == nullptr ||
+        canMonsterReachTarget(*monster, *target))
         return;
 
     int nextX = monster->x;
@@ -1534,6 +2023,16 @@ bool isMonsterReadyForAction(Entity* monster)
 
     if (getMonsterScript(monster) == SCRIPT_SPELLCASTER)
     {
+        if (monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
+            monster->monsterID == MONSTER_GOBLIN_SORCERER ||
+            monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
+            monster->monsterID == MONSTER_LICH ||
+            monster->monsterID == MONSTER_ANCIENT_LICH)
+            return monster->character.magic.currentMP >= 2
+                ? footprintDistanceAt(*monster, monster->x, monster->y,
+                    *target, target->x, target->y) >=
+                      SPELLCASTER_MINIMUM_DISTANCE
+                : isAdjacent(monster, target);
         if (getValidMonsterAbility(monster, target) != nullptr)
         {
             return footprintDistanceAt(
@@ -1550,7 +2049,7 @@ bool isMonsterReadyForAction(Entity* monster)
     if (isControlSpellcaster(monster))
         return isControlCasterReadyForAction(monster);
 
-    return isAdjacent(monster, target);
+    return canMonsterReachTarget(*monster, *target);
 }
 
 void performMovementPhase(Entity* monster)
@@ -1605,6 +2104,19 @@ void performMovementPhase(Entity* monster)
     else if (getMonsterScript(monster) == SCRIPT_RANGED)
     {
         keepDistance(monster);
+    }
+    else if (getMonsterScript(monster) == SCRIPT_SPELLCASTER &&
+             (monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
+              monster->monsterID == MONSTER_GOBLIN_SORCERER ||
+              monster->monsterID == MONSTER_LICH ||
+              monster->monsterID == MONSTER_ANCIENT_LICH) &&
+             monster->character.magic.currentMP >= 2)
+    {
+        Entity* target = chooseTarget(monster);
+        int nextX = monster->x, nextY = monster->y;
+        if (target != nullptr && findRangedPathStep(monster, target,
+                SPELLCASTER_PREFERRED_DISTANCE, nextX, nextY))
+            moveMonsterTo(monster, nextX, nextY);
     }
     else if (getMonsterScript(monster) == SCRIPT_SPELLCASTER &&
              getSupportedMonsterAbility(monster, true) != nullptr)

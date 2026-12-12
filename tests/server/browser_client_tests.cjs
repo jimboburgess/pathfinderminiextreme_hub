@@ -1,20 +1,24 @@
 // Client logic only: fake DOM/timers/socket, no browser or networking.
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const events={},elements={},sent=[],timers=new Map();
 const interactTest=process.argv.includes('--interact');
 const textTest=process.argv.includes('--text');
 const privateTest=process.argv.includes('--serve');
-const fixture=process.argv[3]&&!privateTest&&!interactTest&&!textTest?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):null;
+const alertTest=process.argv.includes('--alert');
+const fixture=process.argv[3]&&!process.argv[3].startsWith('--')&&!privateTest&&!interactTest&&!textTest?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):null;
 const expectedPixels=process.argv[4]&&!process.argv[4].startsWith('--')?fs.readFileSync(process.argv[4]):null;
-let now=0,nextTimer=1,lastPixels,socket,characterExists=false,socketCount=0,failOpens=0,browserStateRequests=0;
+let now=0,nextTimer=1,lastPixels,socket,characterExists=false,socketCount=0,failOpens=0,browserStateRequests=0,stallPlay=false;
 const retryTest=process.argv.includes("--retry");
 function element(id){return elements[id]??={value:'',style:{},disabled:false,tagName:'DIV',clientWidth:1200,
   children:[],scrollTop:0,scrollHeight:0,clientHeight:120,innerHTML:'',
   addEventListener(type,fn){events[id+':'+type]=fn;},getBoundingClientRect(){return {top:200};},focus(){},
   closest(){return element(id+'Label');},querySelector(){return element(id+'Button');},querySelectorAll(){return [];}};}
 if(privateTest)element('connect').dataset={authMode:'serve'};
-element('secret').value='a'.repeat(64);element('name').value='Tester';
+element('secret').value='a'.repeat(64);element('secret').required=true;element('name').value='Tester';
+const controlButtons=['ccw','encoder','cw','a','b'].map(action=>element('control-'+action));
+element('controls').querySelectorAll=()=>controlButtons;
 const canvas=element('display');canvas.width=canvas.height=240;canvas.tagName='CANVAS';
+element('disconnect-overlay').hidden=true;
 element('messages').children=[{className:'empty',textContent:'Game messages will appear here.'}];
 element('messages').querySelector=selector=>selector==='.empty'?element('messages').children.find(child=>child.className==='empty')||null:null;
 element('messages').replaceChildren=function(...children){this.children=children;this.scrollHeight=this.children.length*20;};
@@ -32,7 +36,7 @@ patch.writeUInt16LE(32767,6);patch.writeUInt16LE(0x8000|24833,8);patch.writeUInt
 class Socket {
   static OPEN=1;
   constructor(url){++socketCount;this.url=url;socket=this;this.readyState=1;this.stall=false;queueMicrotask(()=>{if(failOpens>0){--failOpens;this.onerror?.();}else this.onopen?.();});}
-  send(text){const request=JSON.parse(text);sent.push({...request,at:now});if(this.stall){this.blocked=request;return;}this.respond(request);}
+  send(text){const request=JSON.parse(text);sent.push({...request,at:now});if(this.stall||(stallPlay&&request.type==='play')){this.blocked=request;return;}this.respond(request);}
   respond(request){let data={};
     if(privateTest&&request.type==='reconnect'&&!characterExists){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({v:1,id:request.id,ok:false,error:{code:'NoCharacter'}})}));return;}
     if(request.type==='join'){characterExists=true;data=privateTest?{}:{reconnect_token:'b'.repeat(64)};}
@@ -59,7 +63,58 @@ const sandbox={document:documentMock,window:{confirm:()=>true,addEventListener(t
   setTimeout:(fn,ms)=>timeout(fn,ms),clearTimeout:id=>timers.delete(id),setInterval:(fn,ms)=>timeout(fn,ms,ms),clearInterval:id=>timers.delete(id)};
 vm.createContext(sandbox);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),sandbox);
 function key(type,key,target='CANVAS',repeat=false){let prevented=false;events['document:'+type]({key,repeat,target:{tagName:target},preventDefault(){prevented=true;}});return prevented;}
+async function alertScenario(){
+  const alert=element('disconnect-overlay');
+  const webDir=path.dirname(process.argv[2]);
+  assert.match(fs.readFileSync(path.join(webDir,'play.html'),'utf8'),/id="disconnect-overlay"[^>]*hidden>Please reconnect above<\/div>/);
+  assert.match(fs.readFileSync(path.join(webDir,'play.css'),'utf8'),/#disconnect-overlay\{[^}]*rgba\(/);
+  await advance(6000);
+  assert.equal(alert.hidden,true,'initial page load never shows the alert');
+  element('connect').onsubmit({preventDefault(){}});await flush();await advance(1000);
+  assert.equal(alert.hidden,true,'normal connection stays clear');
+  assert.equal(element('secret').required,false,'Connect can resume without re-entering the secret');
+  assert.match(element('character-panel').innerHTML,/Aric/);
+
+  // A closed socket that resumes within five seconds never covers the game.
+  socket.close(1006,'brief interruption');await flush();await advance(4000);
+  assert.equal(alert.hidden,true,'short interruption stays clear');
+  assert.match(element('status').textContent,/Connected|Reconnected/);
+  const pixelsBeforeExtended=lastPixels;
+
+  // Failed retries keep the alert visible; a click alone cannot dismiss it.
+  failOpens=100;socket.close(1006,'extended interruption');await flush();
+  await advance(4999);assert.equal(alert.hidden,true,'alert waits five full seconds');
+  await advance(1);assert.equal(alert.hidden,false,'extended loss shows the alert');
+  assert(controlButtons.every(button=>button.disabled),'onscreen gameplay buttons are disabled');
+  assert.equal(lastPixels,pixelsBeforeExtended,'the previous display remains underneath');
+  const beforeInput=sent.length;
+  assert.equal(key('keydown','a'),false,'gameplay keyboard input is blocked');
+  events['viewport:wheel']({deltaY:1,preventDefault(){throw Error('wheel should not act');}});
+  await advance(200);assert(!sent.slice(beforeInput).some(r=>r.action),'no gameplay action is sent');
+  element('connect').onsubmit({preventDefault(){}});await flush();
+  assert.equal(alert.hidden,false,'Connect attempt does not dismiss the alert');
+  await advance(1000);assert.equal(alert.hidden,false,'failed reconnect keeps the alert');
+  failOpens=0;stallPlay=true;
+  element('connect').onsubmit({preventDefault(){}});await flush();
+  assert.equal(socket.blocked?.type,'play','reconnect reaches session resume');
+  assert.equal(alert.hidden,false,'an open socket alone does not dismiss the alert');
+  stallPlay=false;socket.respond(socket.blocked);await flush();await advance(1000);
+  assert.equal(alert.hidden,true,'play session resumption dismisses the alert');
+  assert(controlButtons.every(button=>!button.disabled),'onscreen gameplay buttons resume');
+  assert.match(element('character-panel').innerHTML,/Aric/);
+  assert(sent.filter(r=>r.type==='reconnect').length>=2,'existing character is resumed');
+  assert.equal(sent.filter(r=>r.type==='join').length,1,'reconnect never creates a new character');
+  assert.equal(key('keydown','a'),true,'gameplay input resumes');key('keyup','a');
+
+  // An open WebSocket without server replies is also a lost connection.
+  socket.stall=true;await advance(100);
+  await advance(4500);assert.equal(alert.hidden,true,'pending heartbeat has a five-second grace');
+  await advance(750);assert.equal(alert.hidden,false,'silent server stall shows the alert');
+  assert.equal(socket.readyState,3,'stalled socket enters the existing retry flow');
+  console.log('Disconnection alert: initial, healthy, brief, extended, failed, successful and silent-stall paths passed.');
+}
 async function main(){
+  if(alertTest){await alertScenario();return;}
   element('connect').onsubmit({preventDefault(){}});await flush();
   await advance(1000);
   assert.match(element('status').textContent,/Connected/);assert.equal(element('secret').value,'');
@@ -144,7 +199,7 @@ async function main(){
   const sentBefore=sent.length;await advance(1800);
   assert.equal(sent.slice(sentBefore).filter(r=>(r.type==='input'||r.type==='interact')&&r.action==='cw').length,0,'overflow cancels held repeat');
   documentMock.hidden=true;events['document:visibilitychange']();await advance(100);
-  element('disconnect').onclick();await flush();assert.equal(element('resume').disabled,false);assert.equal(element('connect').querySelector().disabled,true,'owned session cannot be replaced accidentally');
+  element('disconnect').onclick();await flush();assert.equal(element('resume').disabled,false);assert.equal(element('connect').querySelector().disabled,false,'Connect remains usable for the owned session');
   element('resume').onclick();await flush();await advance(1000);
   assert.match(element('status').textContent,/Connected/);
   verifyPixels();

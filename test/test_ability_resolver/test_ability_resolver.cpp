@@ -33,6 +33,33 @@ Combat combat;
 GameState gameState = GAME_START;
 Dungeon dungeon{};
 
+// The isolated resolver links no monster database. Its Battle Cry fixture
+// needs the same family boundary as the production themed registry.
+bool isGoblinoidMonster(MonsterID id)
+{
+    return id == MONSTER_GOBLIN_SCIMITAR ||
+           id == MONSTER_GOBLIN_ARCHER || id == MONSTER_BUGBEAR ||
+           id == MONSTER_GOBLIN_CHIEFTAIN ||
+           (id >= MONSTER_HOBGOBLIN_SOLDIER &&
+            id <= MONSTER_LEGENDARY_WARLORD);
+}
+
+DungeonFurnitureInstance* getDungeonFurnitureAt(
+    DungeonRoom&, int, int)
+{
+    return nullptr;
+}
+
+DungeonFurnitureDamageResult damageCurrentDungeonFurniture(
+    int, int, int, DamageType)
+{
+    return {};
+}
+
+void setGameMessage(const char*)
+{
+}
+
 const TrapInstance* getTriggeredCollapsingPitAt(
     const DungeonRoom&, int, int)
 {
@@ -81,6 +108,14 @@ void playAbilityImpactFlash(
     DamageType,
     int,
     int)
+{
+}
+
+void playAbilityProjectile(AbilityAnimation, DamageType, int, int, int, int)
+{
+}
+
+void playProtectiveSpellVisual(AbilityID, int, int)
 {
 }
 
@@ -199,7 +234,7 @@ bool hasLineOfSightFromFootprintAt(
             targetY != controlledBlockedLOSY);
 }
 
-bool hasLineOfSight(int, int, int targetX, int targetY)
+bool hasLineOfSight(int, int, int targetX, int targetY, bool)
 {
     return controlledLineOfSight &&
            (targetX != controlledBlockedLOSX || targetY != controlledBlockedLOSY);
@@ -284,7 +319,8 @@ int getEffectiveSpeed(const Character& character)
 CombatDamageResult applyCombatDamage(
     Entity& target,
     int damage,
-    DamageType damageType)
+    DamageType damageType,
+    bool)
 {
     CombatDamageResult result;
 
@@ -346,6 +382,10 @@ int getWillSave(const Character& character)
                character.level) +
            getAbilityModifier(character, ABILITY_WISDOM);
 }
+
+bool isCharacterInBeholderAntimagic(const Character&) { return false; }
+bool isEntityInBeholderAntimagic(const Entity&) { return false; }
+const Monster* getMonster(MonsterID) { return nullptr; }
 
 #include "../../src/characters/conditions.cpp"
 #include "../../src/data/entitytraits.cpp"

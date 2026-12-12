@@ -6,7 +6,7 @@
 
 #include "multiplayer_types.h"
 
-constexpr uint8_t MULTIPLAYER_PROTOCOL_VERSION = 7;
+constexpr uint8_t MULTIPLAYER_PROTOCOL_VERSION = 9;
 constexpr uint16_t MULTIPLAYER_PACKET_MAGIC = 0x504D;
 constexpr size_t ESPNOW_MAX_PACKET_SIZE = 250;
 constexpr size_t NETWORK_PACKET_HEADER_SIZE = 14;
@@ -191,7 +191,9 @@ enum class MultiplayerCombatActionType : uint8_t
     FULL_DEFENSE,
     DELAY,
     END_TURN,
-    DOUBLE_MOVE
+    DOUBLE_MOVE,
+    ESCAPE_GRAB,
+    DISMISS_ILLUSIONS
 };
 
 constexpr uint8_t MULTIPLAYER_COMBAT_MOVE_ACTION_USED = 0x01;
@@ -311,6 +313,8 @@ struct NetworkCharacterState
         int16_t roundsRemaining = 0;
     } conditions[NETWORK_CONDITION_CAPACITY] = {};
     uint8_t conditionCount = 0;
+    // Host-only encounter bookkeeping. The wire codec deliberately sends
+    // condition effects, not the host's private per-source save history.
 };
 
 struct TravelInvitePayload

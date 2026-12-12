@@ -77,7 +77,7 @@ void openBoard(PlayerID id)
 {
     selectController(id);
     if (menuState.isOpen) tap(id, "b");
-    for (unsigned i = 0; townSelection != TOWN_BULLETIN_BOARD && i < 6; ++i)
+    for (unsigned i = 0; townSelection != TOWN_BULLETIN_BOARD && i < TOWN_OPTION_COUNT; ++i)
         tap(id, "cw");
     tap(id, "a");
 }
@@ -94,13 +94,6 @@ void joinParty(PlayerID id, const char* code)
     tap(id, "b"); tap(id, "b");
 }
 
-TradeOfferLine healingPotionLine()
-{
-    TradeOfferLine line;
-    line.item = makeItemInstance(ITEM_POTION_CURE_LIGHT_WOUNDS);
-    line.quantity = 1;
-    return line;
-}
 }
 
 int main()
@@ -125,125 +118,97 @@ int main()
 
         selectController(0);
         addItem(player, ITEM_POTION_CURE_LIGHT_WOUNDS, 3);
-        check(canOpenNativeTradeMenu() && isMenuItemVisible(MENU_TRADE_ITEMS),
-              "Trade Items is visible for party member");
-        openNativeTradeMenu();
+        check(canGiveNativeItem() && !isMenuItemVisible(MENU_TRADE_ITEMS),
+              "Give Item replaces the obsolete trade action");
+        check(openNativeGiveItemMenu(
+                  makeItemInstance(ITEM_POTION_CURE_LIGHT_WOUNDS), 3,
+                  NUM_EQUIPMENT_SLOTS),
+              "same-room give menu opens");
         check(menuState.isOpen &&
-              std::string(menuState.menuStack[0]->title) == "Trade Items",
-              "trade player selection uses framebuffer menu");
-        closeMenu();
-
-        TradeOfferLine line = healingPotionLine();
-        uint32_t offerID = 0;
-        const uint16_t senderBefore = getItemQuantity(
-            player, ITEM_POTION_CURE_LIGHT_WOUNDS);
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "authoritative offer accepted");
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) ==
-                  senderBefore,
-              "offer does not transfer immediately");
+              std::string(menuState.menuStack[0]->title) == "Give Item",
+              "give recipient selection uses framebuffer menu");
+        check(activateNativePartyMenu(), "give recipient selection activates");
+        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) == 0,
+              "give removes the selected stack immediately");
         selectController(1);
-        check(pendingNativeTrade(1) != nullptr && canOpenNativeTradeMenu(),
-              "recipient can review pending offer");
-        check(respondToNativeTrade(true) == TradeResult::SUCCESS,
-              "recipient accepts");
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1,
-              "recipient receives one unit");
+        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) == 3,
+              "recipient inventory updates immediately without acceptance");
+
+        ItemInstance enhanced = makeItemInstance(ITEM_LONGSWORD);
+        enhanced.enhancementBonus = 5;
+        enhanced.weaponProperties = WEAPON_PROPERTY_SHOCKING_BURST | WEAPON_PROPERTY_ICY_BURST;
         selectController(0);
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) ==
-                  senderBefore - 1,
-              "sender loses one unit exactly once");
-
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "decline offer proposed");
-        selectController(1);
-        check(respondToNativeTrade(false) == TradeResult::SUCCESS,
-              "recipient declines");
-        selectController(0);
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) ==
-                  senderBefore - 1,
-              "decline preserves ownership");
+        check(addItem(player, enhanced), "enhanced give fixture");
+        check(giveNativeItem(1, enhanced, 1, NUM_EQUIPMENT_SLOTS) ==
+                  ItemGiveResult::SUCCESS,
+              "authority transfers exact enhanced instance");
+        check(giveNativeItem(1, enhanced, 1, NUM_EQUIPMENT_SLOTS) ==
+                  ItemGiveResult::NOT_OWNED,
+              "replayed authoritative give cannot duplicate");
 
         selectController(1);
+        check(hasItem(player, enhanced), "recipient retains burst enhancement metadata");
         clearInventory(player.inventory);
         check(addItem(player, ITEM_LONGSWORD, MAX_INVENTORY),
               "recipient full fixture");
         selectController(0);
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "full recipient offer proposed");
-        selectController(1);
-        check(respondToNativeTrade(true) == TradeResult::INVENTORY_FULL,
-              "full recipient rejected");
-        selectController(0);
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) ==
-                  senderBefore - 1,
-              "full recipient cannot lose sender item");
-
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "disconnect offer proposed");
-        setControllerConnected(1, false);
-        check(pendingNativeTrade(0) == nullptr,
-              "disconnect cancels pending offer");
-        selectController(0);
-        check(getItemQuantity(player, ITEM_POTION_CURE_LIGHT_WOUNDS) ==
-                  senderBefore - 1,
-              "disconnect cancellation preserves item");
-        setControllerConnected(1, true);
+        check(addItem(player, ITEM_MANA_POTION), "full recipient sender fixture");
+        check(giveNativeItem(1, makeItemInstance(ITEM_MANA_POTION), 1,
+                             NUM_EQUIPMENT_SLOTS) ==
+                  ItemGiveResult::INVENTORY_FULL && hasItem(player, ITEM_MANA_POTION),
+              "failed authority transfer leaves sender unchanged");
 
         selectController(1);
         clearInventory(player.inventory);
 
         selectController(0);
-        for (unsigned i = 0; townSelection != TOWN_DUNGEON && i < 6; ++i)
+        for (unsigned i = 0; townSelection != TOWN_DUNGEON && i < TOWN_OPTION_COUNT; ++i)
             tap(0, "cw");
         tap(0, "a");
         check(gameState == GAME_DUNGEON && nativeActor(0) && nativeActor(1),
               "party entered dungeon");
-        selectController(1);
-        dungeon.currentRoom = 1;
-        check(travelNativeRoom(dungeon, ENTRY_WEST),
-              "recipient moved to another room");
-        check(nativeActorRoom(0) != nativeActorRoom(1),
-              "different-room trade fixture");
-
-        selectController(0);
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "trade ignores dungeon room distance");
-        selectController(1);
-        check(respondToNativeTrade(true) == TradeResult::SUCCESS,
-              "different-room recipient accepts");
 
         Entity* actor0 = nativeActor(0);
         Entity* actor1 = nativeActor(1);
+        check(addItem(actor0->character, ITEM_POTION_CURE_LIGHT_WOUNDS),
+              "combat give fixture");
         combat = Combat{};
         combat.active = true;
         combat.phase = COMBAT_TURN;
         combat.waitingForPlayer = true;
         combat.combatantCount = 2;
-        combat.initiativeOrder[0] = actor1;
-        combat.initiativeOrder[1] = actor0;
+        combat.initiativeOrder[0] = actor0;
+        combat.initiativeOrder[1] = actor1;
         combat.currentTurnIndex = 0;
         actor0->turn = TurnState{};
         actor1->turn = TurnState{};
+        actor0->turn.turnActive = true;
         selectController(0);
-        check(proposeNativeTrade(1, &line, 1, offerID) ==
-                  TradeResult::PLAYER_BUSY,
-              "non-acting player cannot initiate combat trade");
-        combat.currentTurnIndex = 1;
-        check(proposeNativeTrade(1, &line, 1, offerID) == TradeResult::SUCCESS,
-              "acting player can initiate combat trade");
+        check(giveNativeItem(1,
+                             makeItemInstance(ITEM_POTION_CURE_LIGHT_WOUNDS), 1,
+                             NUM_EQUIPMENT_SLOTS) == ItemGiveResult::SUCCESS,
+              "acting player can give in combat");
         check(actor0->turn.standardActionUsed,
-              "combat trade commitment spends standard action");
-        selectController(1);
-        check(canOpenNativeTradeMenu(),
-              "recipient may administratively review out of turn");
-        check(respondToNativeTrade(false) == TradeResult::SUCCESS,
-              "recipient response costs no combat action");
-        check(!actor1->turn.standardActionUsed,
-              "recipient response leaves actions untouched");
+              "combat give spends the existing standard action");
+        combat = Combat{};
 
-        std::cout << "PASS authoritative party trade menus, acceptance, "
-                     "distance independence, disconnects, and combat timing\n";
+        selectController(1);
+        dungeon.currentRoom = 1;
+        check(travelNativeRoom(dungeon, ENTRY_WEST),
+              "recipient moved to another room");
+        check(nativeActorRoom(0) != nativeActorRoom(1),
+              "different-room give fixture");
+
+        selectController(0);
+        check(!canGiveNativeItem() &&
+              giveNativeItem(1, makeItemInstance(ITEM_MANA_POTION), 1,
+                             NUM_EQUIPMENT_SLOTS) == ItemGiveResult::NOT_OWNED,
+              "different-room recipient cannot receive an item");
+        check(hasItem(actor0->character, ITEM_MANA_POTION),
+              "different-room failure preserves ownership");
+
+        std::cout << "PASS authoritative same-room giving, full inventory, "
+                     "no duplication, immediate sync, and combat timing\n";
         return 0;
     }
     catch (const std::exception& error)

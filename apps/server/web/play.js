@@ -14,6 +14,25 @@
   let ws=null, secret="", proof="", id=0, pending=null, playing=false, since="0", offset=0, chunks=[], total=0;
   let requests=[], held=new Set(), heldSources=new Map(), repeat=new Map(), scheduled=null, connecting=false, disconnectReason="";
   let messageCursor="0",lastStatePoll=0,followMessages=true;
+  let connectedOnce=false, disconnectedSince=null, lastServerReply=null, disconnectAlert=false;
+  const canPlay=()=>playing&&!disconnectAlert;
+  function showDisconnectAlert(show){
+    if(disconnectAlert===show)return;
+    disconnectAlert=show;$("disconnect-overlay").hidden=!show;
+    for(const button of $("controls").querySelectorAll("button"))button.disabled=show;
+    if(show){releaseAll();audio?.pause();}
+  }
+  function monitorConnection(){
+    if(!connectedOnce)return;
+    const now=Date.now();
+    if(playing&&lastServerReply!==null&&now-lastServerReply>=5000){
+      if(disconnectedSince===null)disconnectedSince=lastServerReply;
+      showDisconnectAlert(true);
+      // The existing close/retry flow recovers an unresponsive open socket.
+      ws?.close(4000,"server_unresponsive");
+    }else if(!playing&&disconnectedSince!==null&&now-disconnectedSince>=5000)showDisconnectAlert(true);
+  }
+  setInterval(monitorConnection,250);
   const messageList=$("messages");
   const status=text=>{$("status").textContent=text;const connection=$("connection-state");
     if(connection)connection.textContent=/reconnect/i.test(text)?"Reconnecting":/^(Connected|Reconnected)/i.test(text)?"Connected":/disconnect|expired|server is full|failed|unavailable|grace ended|replaced/i.test(text)?"Disconnected":playing?"Connected":"Disconnected";};
@@ -101,14 +120,14 @@
     if(!leaving)wake(interactiveFrames?Math.max(0,lastSent+(requests.length||offset?60:75)-Date.now()):75);
   }
   function enqueue(action,down) {
-    if(!playing)return;
+    if(!canPlay())return;
     if(requests.length>=8){releaseAll();return;}
     requests.push({action,down});
     if(interactiveFrames&&!pumping&&!pending)wake();
   }
   function press(action,source=action) {
     audio?.unlock();
-    if(!playing || heldSources.has(source))return;
+    if(!canPlay() || heldSources.has(source))return;
     heldSources.set(source,action);
     if(held.has(action))return;
     held.add(action);enqueue(action,true);
@@ -128,11 +147,11 @@
   function releaseAll(){for(const timer of repeat.values()){clearTimeout(timer);clearInterval(timer);}repeat.clear();heldSources.clear();held.clear();requests=[];if(playing)enqueue("release",false);}
   function actionFor(key){return {q:"ccw",Q:"ccw",ArrowLeft:"ccw",w:"encoder",W:"encoder"," ":"encoder",e:"cw",E:"cw",ArrowRight:"cw",a:"a",A:"a",Enter:"a",d:"b",D:"b",Escape:"b",Backspace:"b"}[key];}
   function keySource(event){return "key:"+(event.code||event.key.toLowerCase());}
-  document.addEventListener("keydown",event=>{if(/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)||event.ctrlKey||event.metaKey||event.altKey)return;if(textInput&&playing&&event.key.length===1){
+  document.addEventListener("keydown",event=>{if(/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(event.target.tagName)||event.ctrlKey||event.metaKey||event.altKey)return;if(textInput&&canPlay()&&event.key.length===1){
     // Character names support one literal space; Enter remains the explicit
     // encoder-confirm action while text entry is active.
     event.preventDefault();if(!event.repeat&&/^[A-Za-z0-9 ]$/.test(event.key))enqueue(`key:${event.key}`,true);return;
-  }const a=textInput&&event.key==="Enter"?"encoder":actionFor(event.key);if(a&&playing){event.preventDefault();if(!event.repeat)press(a,keySource(event));}});
+  }const a=textInput&&event.key==="Enter"?"encoder":actionFor(event.key);if(a&&canPlay()){event.preventDefault();if(!event.repeat)press(a,keySource(event));}});
   document.addEventListener("keyup",event=>{const source=keySource(event),a=heldSources.get(source);if(a){release(a,source);if(playing)event.preventDefault();}});
   window.addEventListener("blur",()=>{releaseAll();audio?.pause();});document.addEventListener("visibilitychange",()=>{if(document.hidden){releaseAll();audio?.pause();}});
   for(const button of $("controls").querySelectorAll("button")){
@@ -140,7 +159,7 @@
     button.addEventListener("pointerup",event=>release(button.dataset.action,"pointer:"+event.pointerId));button.addEventListener("pointercancel",releaseAll);
   }
   function mouseTap(action){press(action,"mouse:"+action);setTimeout(()=>release(action,"mouse:"+action),45);}
-  $("viewport").addEventListener("wheel",event=>{if(!playing)return;event.preventDefault();if(event.deltaY)mouseTap(event.deltaY<0?"ccw":"cw");},{passive:false});
+  $("viewport").addEventListener("wheel",event=>{if(!canPlay())return;event.preventDefault();if(event.deltaY)mouseTap(event.deltaY<0?"ccw":"cw");},{passive:false});
   $("viewport").addEventListener("contextmenu",event=>event.preventDefault());
   $("viewport").addEventListener("pointerdown",event=>{if(event.target!==canvas)return;if(event.button===0){event.preventDefault();mouseTap("a");}else if(event.button===2){event.preventDefault();mouseTap("b");}});
   const finalErrors=new Set(["NoCharacter","OwnershipRequired","AuthenticationFailed","IdentityRequired","ReplayRejected","ServerFull"]);
@@ -168,8 +187,9 @@
         if(rejectOpening){rejectOpening(new Error("Connection closed before opening"));rejectOpening=null;}
         if(ws!==socket||attempt!==generation)return;
         playing=false;pumping=false;audio?.pause();releaseAll();clearTimeout(scheduled);
+        if(connectedOnce&&disconnectedSince===null)disconnectedSince=Date.now();
         if(pending){clearTimeout(pending.timeout);pending.reject(new Error("Connection closed"));pending=null;}
-        $("disconnect").disabled=true;if($("leave"))$("leave").disabled=true;$("resume").disabled=!proof;$("connect").querySelector("button").disabled=!!proof;
+        $("disconnect").disabled=true;if($("leave"))$("leave").disabled=true;$("resume").disabled=!proof;$("connect").querySelector("button").disabled=false;
         if(event?.code===4001){wanted=false;disconnectReason="Replaced by another signed-in connection.";}
         if(event?.code===4401){wanted=false;disconnectReason="Your login expired. Sign in again.";}
         if(event?.code===4409){wanted=false;disconnectReason="Server is full.";}
@@ -179,7 +199,7 @@
       socket.onmessage=event=>{if(ws!==socket||attempt!==generation)return;try{
         const reply=JSON.parse(event.data);if(!reply.id)return;
         if(!pending||reply.id!==pending.id)throw new Error("Unexpected response");
-        if(reply.audio)audio?.apply(reply.audio);const p=pending;pending=null;clearTimeout(p.timeout);
+        lastServerReply=Date.now();if(reply.audio)audio?.apply(reply.audio);const p=pending;pending=null;clearTimeout(p.timeout);
         if(reply.ok)p.resolve(reply.data);else{const error=new Error(reply.error?.code||"Server rejected command");error.code=reply.error?.code;p.reject(error);}
       }catch(error){disconnectReason=error.message;socket.close();}};
       id=0;await rpc("authenticate",privateMode?{}:{secret});
@@ -191,25 +211,25 @@
       $("runtime-note").textContent=(runtime.persistence==="account-character-slots"?"Three account-owned character saves are stored on the server. ":"This adventure lives in server memory. ")+"Temporary disconnects reserve your character for 120 seconds. Original audio starts with a game control.";
       // Fresh authoritative full frame/audio state; no client snapshot or held
       // controls are replayed. Keep the previous image visible until connected.
-      clearFrame();requests=[];playing=true;lastStatePoll=Date.now()-1000;$("disconnect").disabled=false;$("connect").querySelector("button").disabled=true;
+      clearFrame();requests=[];playing=true;connectedOnce=true;disconnectedSince=null;lastServerReply=Date.now();showDisconnectAlert(false);lastStatePoll=Date.now()-1000;$("disconnect").disabled=false;$("connect").querySelector("button").disabled=true;$("secret").required=false;
       if($("leave"))$("leave").disabled=false;
       retryAttempt=0;lostAt=0;status(automatic?"Reconnected.":"Connected. A / Enter: Button A; W / Space: encoder click; Q/E or Left/Right: rotate.");canvas.focus();pump();
     }catch(error){
       if(attempt!==generation)return;
-      if(finalErrors.has(error.code)){wanted=false;clearTimeout(retryTimer);if(error.code==="NoCharacter"){proof="";$("resume").disabled=true;$("connect").querySelector("button").disabled=false;}}
+      if(finalErrors.has(error.code)){wanted=false;clearTimeout(retryTimer);if(error.code==="NoCharacter"){proof="";$("resume").disabled=true;$("connect").querySelector("button").disabled=false;$("secret").required=!privateMode;}}
       disconnectReason=error.code==="ServerFull"?"Server is full.":error.code==="NoCharacter"?"The previous session ended. Connect to load a saved character.":error.message;
       status(disconnectReason);socket?.close();
     }finally{
       if(attempt===generation){connecting=false;if(wanted&&!playing&&!retryTimer)retry();}
     }
   }
-  $("connect").onsubmit=event=>{event.preventDefault();audio?.unlock();connect(false);};$("resume").onclick=()=>{audio?.unlock();connect(true);};
+  $("connect").onsubmit=event=>{event.preventDefault();audio?.unlock();connect(!!proof);};$("resume").onclick=()=>{audio?.unlock();connect(true);};
   if($("leave"))$("leave").onclick=async()=>{
     if(!playing||!window.confirm("Leave this character permanently for this server session?"))return;
     wanted=false;clearTimeout(retryTimer);leaving=true;releaseAll();clearTimeout(scheduled);
     // Wait for the existing one-in-flight RPC to complete before Leave.
     while(pending)await new Promise(resolve=>setTimeout(resolve,20));
-    try{await rpc("input",{action:"release",down:false});await rpc("leave");proof="";audio?.pause();playing=false;ws?.close(1000,"left character");$("leave").disabled=true;}
+    try{await rpc("input",{action:"release",down:false});await rpc("leave");proof="";connectedOnce=false;disconnectedSince=null;showDisconnectAlert(false);$("secret").required=!privateMode;audio?.pause();playing=false;ws?.close(1000,"left character");$("leave").disabled=true;}
     catch(error){status(error.message);}
     finally{leaving=false;if(playing)pump();}
   };

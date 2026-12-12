@@ -15,7 +15,7 @@ inline bool isBattleCryEligibleRecipient(
     return candidate.active && candidate.type == ENTITY_MONSTER &&
            candidate.character.state == STATE_ALIVE &&
            candidate.character.team == TEAM_MONSTER &&
-           candidate.character.creatureType == CREATURE_GOBLIN &&
+           isGoblinoidMonster(candidate.monsterID) &&
            getEntityGridDistance(chieftain, candidate) <=
                BATTLE_CRY_RADIUS_TILES;
 }

@@ -2,6 +2,7 @@
 #include <unity.h>
 
 #include "../../src/map/movement.h"
+#include "../themed_registry_fixture.h"
 #include "../../src/dungeon/roomgen.cpp"
 
 static void addFourTestConnections(DungeonRoom& room)

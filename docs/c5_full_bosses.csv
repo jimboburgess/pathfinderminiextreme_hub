@@ -1,0 +1,213 @@
+level,party_size,monster_id,boss_name,count
+1,1,13,Skeleton Mage,1000
+1,2,13,Skeleton Mage,1000
+1,3,13,Skeleton Mage,1000
+1,4,13,Skeleton Mage,1000
+2,1,13,Skeleton Mage,1000
+2,2,13,Skeleton Mage,1000
+2,3,13,Skeleton Mage,1000
+2,4,13,Skeleton Mage,1000
+3,1,13,Skeleton Mage,1000
+3,2,13,Skeleton Mage,1000
+3,3,13,Skeleton Mage,1000
+3,4,13,Skeleton Mage,1000
+4,1,13,Skeleton Mage,1000
+4,2,13,Skeleton Mage,1000
+4,3,13,Skeleton Mage,1000
+4,4,13,Skeleton Mage,1000
+5,1,13,Skeleton Mage,483
+5,1,29,Skeletal Champion,517
+5,2,13,Skeleton Mage,445
+5,2,29,Skeletal Champion,555
+5,3,13,Skeleton Mage,486
+5,3,29,Skeletal Champion,514
+5,4,13,Skeleton Mage,425
+5,4,29,Skeletal Champion,575
+6,1,13,Skeleton Mage,478
+6,1,29,Skeletal Champion,522
+6,2,13,Skeleton Mage,463
+6,2,29,Skeletal Champion,537
+6,3,13,Skeleton Mage,469
+6,3,29,Skeletal Champion,531
+6,4,13,Skeleton Mage,494
+6,4,29,Skeletal Champion,506
+7,1,13,Skeleton Mage,288
+7,1,29,Skeletal Champion,283
+7,1,31,Mummy,429
+7,2,13,Skeleton Mage,296
+7,2,29,Skeletal Champion,298
+7,2,31,Mummy,406
+7,3,13,Skeleton Mage,284
+7,3,29,Skeletal Champion,279
+7,3,31,Mummy,437
+7,4,13,Skeleton Mage,297
+7,4,29,Skeletal Champion,291
+7,4,31,Mummy,412
+8,1,13,Skeleton Mage,425
+8,1,29,Skeletal Champion,239
+8,1,31,Mummy,336
+8,2,13,Skeleton Mage,415
+8,2,29,Skeletal Champion,231
+8,2,31,Mummy,354
+8,3,13,Skeleton Mage,385
+8,3,29,Skeletal Champion,258
+8,3,31,Mummy,357
+8,4,13,Skeleton Mage,426
+8,4,29,Skeletal Champion,250
+8,4,31,Mummy,324
+9,1,29,Skeletal Champion,478
+9,1,31,Mummy,522
+9,2,29,Skeletal Champion,441
+9,2,31,Mummy,559
+9,3,29,Skeletal Champion,456
+9,3,31,Mummy,544
+9,4,29,Skeletal Champion,451
+9,4,31,Mummy,549
+10,1,29,Skeletal Champion,345
+10,1,31,Mummy,400
+10,1,34,Mummy Lord,255
+10,2,29,Skeletal Champion,390
+10,2,31,Mummy,382
+10,2,34,Mummy Lord,228
+10,3,29,Skeletal Champion,333
+10,3,31,Mummy,433
+10,3,34,Mummy Lord,234
+10,4,29,Skeletal Champion,340
+10,4,31,Mummy,401
+10,4,34,Mummy Lord,259
+11,1,29,Skeletal Champion,308
+11,1,31,Mummy,389
+11,1,34,Mummy Lord,303
+11,2,29,Skeletal Champion,293
+11,2,31,Mummy,382
+11,2,34,Mummy Lord,325
+11,3,29,Skeletal Champion,281
+11,3,31,Mummy,396
+11,3,34,Mummy Lord,323
+11,4,29,Skeletal Champion,323
+11,4,31,Mummy,375
+11,4,34,Mummy Lord,302
+12,1,31,Mummy,221
+12,1,33,Vampire,434
+12,1,34,Mummy Lord,345
+12,2,31,Mummy,229
+12,2,33,Vampire,380
+12,2,34,Mummy Lord,391
+12,3,31,Mummy,239
+12,3,33,Vampire,414
+12,3,34,Mummy Lord,347
+12,4,31,Mummy,263
+12,4,33,Vampire,389
+12,4,34,Mummy Lord,348
+13,1,31,Mummy,317
+13,1,33,Vampire,108
+13,1,34,Mummy Lord,275
+13,1,35,Death Knight,300
+13,2,31,Mummy,302
+13,2,33,Vampire,114
+13,2,34,Mummy Lord,263
+13,2,35,Death Knight,321
+13,3,31,Mummy,303
+13,3,33,Vampire,131
+13,3,34,Mummy Lord,273
+13,3,35,Death Knight,293
+13,4,31,Mummy,311
+13,4,33,Vampire,101
+13,4,34,Mummy Lord,284
+13,4,35,Death Knight,304
+14,1,33,Vampire,308
+14,1,34,Mummy Lord,249
+14,1,35,Death Knight,443
+14,2,33,Vampire,317
+14,2,34,Mummy Lord,249
+14,2,35,Death Knight,434
+14,3,33,Vampire,327
+14,3,34,Mummy Lord,226
+14,3,35,Death Knight,447
+14,4,33,Vampire,284
+14,4,34,Mummy Lord,246
+14,4,35,Death Knight,470
+15,1,33,Vampire,241
+15,1,34,Mummy Lord,238
+15,1,35,Death Knight,302
+15,1,36,Lich,219
+15,2,33,Vampire,242
+15,2,34,Mummy Lord,225
+15,2,35,Death Knight,295
+15,2,36,Lich,238
+15,3,33,Vampire,230
+15,3,34,Mummy Lord,255
+15,3,35,Death Knight,272
+15,3,36,Lich,243
+15,4,33,Vampire,217
+15,4,34,Mummy Lord,244
+15,4,35,Death Knight,296
+15,4,36,Lich,243
+16,1,33,Vampire,237
+16,1,34,Mummy Lord,264
+16,1,35,Death Knight,220
+16,1,36,Lich,279
+16,2,33,Vampire,222
+16,2,34,Mummy Lord,225
+16,2,35,Death Knight,253
+16,2,36,Lich,300
+16,3,33,Vampire,230
+16,3,34,Mummy Lord,235
+16,3,35,Death Knight,225
+16,3,36,Lich,310
+16,4,33,Vampire,246
+16,4,34,Mummy Lord,224
+16,4,35,Death Knight,228
+16,4,36,Lich,302
+17,1,33,Vampire,96
+17,1,35,Death Knight,285
+17,1,36,Lich,273
+17,1,37,Ancient Lich,346
+17,2,33,Vampire,106
+17,2,35,Death Knight,298
+17,2,36,Lich,244
+17,2,37,Ancient Lich,352
+17,3,33,Vampire,96
+17,3,35,Death Knight,272
+17,3,36,Lich,259
+17,3,37,Ancient Lich,373
+17,4,33,Vampire,98
+17,4,35,Death Knight,262
+17,4,36,Lich,264
+17,4,37,Ancient Lich,376
+18,1,33,Vampire,125
+18,1,35,Death Knight,330
+18,1,36,Lich,180
+18,1,37,Ancient Lich,365
+18,2,33,Vampire,131
+18,2,35,Death Knight,329
+18,2,36,Lich,180
+18,2,37,Ancient Lich,360
+18,3,33,Vampire,121
+18,3,35,Death Knight,348
+18,3,36,Lich,184
+18,3,37,Ancient Lich,347
+18,4,33,Vampire,141
+18,4,35,Death Knight,332
+18,4,36,Lich,189
+18,4,37,Ancient Lich,338
+19,1,35,Death Knight,322
+19,1,36,Lich,331
+19,1,37,Ancient Lich,347
+19,2,35,Death Knight,269
+19,2,36,Lich,340
+19,2,37,Ancient Lich,391
+19,3,35,Death Knight,307
+19,3,36,Lich,321
+19,3,37,Ancient Lich,372
+19,4,35,Death Knight,327
+19,4,36,Lich,301
+19,4,37,Ancient Lich,372
+20,1,36,Lich,399
+20,1,37,Ancient Lich,601
+20,2,36,Lich,385
+20,2,37,Ancient Lich,615
+20,3,36,Lich,407
+20,3,37,Ancient Lich,593
+20,4,36,Lich,380
+20,4,37,Ancient Lich,620

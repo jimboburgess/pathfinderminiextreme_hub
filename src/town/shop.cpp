@@ -139,9 +139,10 @@ void updateShopGoldText()
              static_cast<unsigned long>(player.inventory.gold));
 }
 
-bool isSellable(const Item* item)
+bool isSellable(const ItemInstance& instance)
 {
-    return item != nullptr && item->value > 0 && item->value / 2 > 0 &&
+    const Item* item = getItem(instance.itemID);
+    return item != nullptr && getItemMarketValue(instance) / 2 > 0 &&
            item->type != ITEMTYPE_NONE && item->type != ITEMTYPE_QUEST;
 }
 
@@ -171,7 +172,7 @@ void buildBuyMenu()
         uint8_t menuIndex = buyMenu.itemCount++;
         snprintf(buyLabels[menuIndex], sizeof(buyLabels[menuIndex]),
                  "%-20.20s %u gp", item->name,
-                 static_cast<unsigned>(item->value));
+                 static_cast<unsigned>(getItemMarketValue(townShop.stock[i])));
 
         buyMenuItems[menuIndex] =
         {
@@ -213,12 +214,12 @@ void buildSellMenu()
             player.inventory.slots[inventoryIndex];
         const Item* item = getItem(slot.item.itemID);
 
-        if (!isSellable(item))
+        if (!isSellable(slot.item))
             continue;
 
         uint8_t menuIndex = sellMenu.itemCount++;
         sellInventoryIndices[menuIndex] = inventoryIndex;
-        uint16_t sellPrice = item->value / 2;
+        uint32_t sellPrice = getItemMarketValue(slot.item) / 2;
         char itemName[40];
         formatItemInstanceName(slot.item, itemName, sizeof(itemName), true);
 
@@ -318,9 +319,10 @@ const char* getEquipFailureMessage(EquipResult result)
 
 ShopPurchaseResult purchaseShopItem(Character& character,
                                     const ItemInstance& instance,
-                                    uint16_t price)
+                                    uint32_t price)
 {
-    if (getItem(instance.itemID) == nullptr || price == 0)
+    if (getItem(instance.itemID) == nullptr || price == 0 ||
+        isUniqueWeapon(instance.itemID))
         return SHOP_PURCHASE_INVALID_ITEM;
 
     if (character.inventory.gold < price)
@@ -383,7 +385,7 @@ void buyShopItem(uint8_t menuIndex)
     }
 
     ShopPurchaseResult result =
-        purchaseShopItem(player, instance, item->value);
+        purchaseShopItem(player, instance, getItemMarketValue(instance));
 
     if (result != SHOP_PURCHASE_SUCCESS)
     {
@@ -484,7 +486,7 @@ void sellShopItem(uint8_t menuIndex)
     ItemInstance instance = player.inventory.slots[inventoryIndex].item;
     const Item* item = getItem(instance.itemID);
 
-    if (!isSellable(item))
+    if (!isSellable(instance))
     {
         setShopStatus("That item cannot be sold.");
         playSound(SoundEffect::ERROR);
@@ -492,7 +494,7 @@ void sellShopItem(uint8_t menuIndex)
         return;
     }
 
-    uint16_t sellPrice = item->value / 2;
+    uint32_t sellPrice = getItemMarketValue(instance) / 2;
 
     if (!removeItem(player, instance))
     {

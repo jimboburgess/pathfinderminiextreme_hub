@@ -3,6 +3,7 @@
 
 #include "../../src/dungeon/dungeon.h"
 #include "../../src/data/entityspawn.h"
+#include "../../src/map/movement.h"
 
 Dungeon dungeon{};
 
@@ -67,7 +68,7 @@ void test_barrel_and_crate_definitions_are_tunable_and_blocking()
     TEST_ASSERT_FALSE(isTileBlockingSight(TILE_BARREL));
 }
 
-void test_furniture_damage_respects_hardness_and_removes_destroyed_object()
+void test_furniture_damage_replaces_destroyed_barrel_with_debris()
 {
     DungeonRoom room{};
     fillTestFloor(room);
@@ -83,8 +84,15 @@ void test_furniture_damage_respects_hardness_and_removes_destroyed_object()
         room, 4, 4, 7, DAMAGE_FIRE);
     TEST_ASSERT_EQUAL_UINT16(6, destroyed.appliedDamage);
     TEST_ASSERT_TRUE(destroyed.destroyed);
-    TEST_ASSERT_EQUAL(TILE_FLOOR, room.map.tiles[4][4]);
-    TEST_ASSERT_NULL(getDungeonFurnitureAt(room, 4, 4));
+    TEST_ASSERT_TRUE(destroyed.becameRubble);
+    TEST_ASSERT_EQUAL(TILE_BARREL_DEBRIS, room.map.tiles[4][4]);
+    TEST_ASSERT_EQUAL_UINT8(2, getTerrainMovementCost(TILE_BARREL_DEBRIS));
+    TEST_ASSERT_TRUE(isDungeonFloorTerrain(TILE_BARREL_DEBRIS));
+    const DungeonFurnitureInstance* debris = getDungeonFurnitureAt(room, 4, 4);
+    TEST_ASSERT_NOT_NULL(debris);
+    TEST_ASSERT_EQUAL(FURNITURE_BARREL_DEBRIS, debris->type);
+    TEST_ASSERT_EQUAL_UINT16(0, damageDungeonFurniture(
+        room, 4, 4, 10, DAMAGE_FIRE).appliedDamage);
 }
 
 void test_statue_blocks_los_and_becomes_rubble_when_destroyed()
@@ -130,7 +138,7 @@ void setup()
 {
     UNITY_BEGIN();
     RUN_TEST(test_barrel_and_crate_definitions_are_tunable_and_blocking);
-    RUN_TEST(test_furniture_damage_respects_hardness_and_removes_destroyed_object);
+    RUN_TEST(test_furniture_damage_replaces_destroyed_barrel_with_debris);
     RUN_TEST(test_statue_blocks_los_and_becomes_rubble_when_destroyed);
     RUN_TEST(test_push_uses_strength_total_and_requires_clear_destination);
     UNITY_END();

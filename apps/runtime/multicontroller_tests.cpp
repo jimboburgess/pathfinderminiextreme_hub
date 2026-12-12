@@ -7,8 +7,10 @@
 #include "graphics/charcreationscreen.h"
 #include "characters/sheet.h"
 #include "dungeon/combat.h"
+#include "dungeon/dungeonthemes.h"
 #include "map/mapeffects.h"
 #include "data/entityspawn.h"
+#include "data/entitytraits.h"
 #include <algorithm>
 #include <iostream>
 #include <fstream>
@@ -199,6 +201,14 @@ int main(int argc,char** argv) {
    check(player.characterClass==classIndex && player.level==1 && player.xp==0 && player.inventory.gold==STARTING_GOLD,"full original character progression and inventory");
    check(player.magic.currentMP==player.magic.maxMP,"production MP retained");
   }
+  const bool legendary=argc>2&&std::string(argv[2])=="legendary";
+  const bool undeadLegendary=argc>2&&std::string(argv[2])=="undead-legendary";
+  const bool highLevel=legendary||undeadLegendary||
+      (argc>2&&std::string(argv[2])=="high-level");
+  if(highLevel)for(unsigned id=0;id<count;++id){
+   check(selectController(id),"select high-level party member");
+   player.level=legendary||undeadLegendary?17:8;
+  }
   for(unsigned id=0;id<count;++id) {
    selectController(id);check(gameState==GAME_TOWN,"retained town");
    tap(id,"cw");tap(id,"cw");tap(id,"a");
@@ -206,6 +216,47 @@ int main(int argc,char** argv) {
    check(gameState==GAME_DUNGEON && dungeon.runActive,"shared dungeon entry");
    check(nativeActor(id)&&nativeActor(id)->ownerPlayerID==id,"production actor ownership");
    std::cout<<"entered id="<<id<<" x="<<int(nativeActor(id)->x)<<" y="<<int(nativeActor(id)->y)<<" hp="<<nativeActor(id)->character.health.currentHP<<'\n';
+  }
+  const EncounterTheme sharedTheme=dungeon.encounterTheme;
+  const uint8_t sharedLevel=dungeon.encounterLevel;
+  check(sharedTheme==ENCOUNTER_GOBLIN||sharedTheme==ENCOUNTER_SPIDER||
+        sharedTheme==ENCOUNTER_UNDEAD||sharedTheme==ENCOUNTER_ABERRATION,
+        "host selected an active theme");
+  if(argc>2 && (std::string(argv[2])=="undead" ||
+                std::string(argv[2])=="undead-combat" || undeadLegendary))
+    check(sharedTheme==ENCOUNTER_UNDEAD,
+          "undead multiplayer fixture uses Undead Crypts");
+  if(legendary)check(sharedTheme==ENCOUNTER_GOBLIN,
+                     "legendary multiplayer fixture uses Goblinoid Warrens");
+  check(sharedLevel==(highLevel?(legendary||undeadLegendary?17:8):1),"host captured party dungeon level");
+  if(legendary&&sharedTheme==ENCOUNTER_GOBLIN)
+   check(getThemedBossMonster(sharedTheme,0,sharedLevel)==MONSTER_BUGBEAR_CHAMPION,
+         "shared legendary-level boss eligibility and budget");
+  if(undeadLegendary) {
+   const MonsterID boss=getThemedBossMonster(sharedTheme,0,sharedLevel,42);
+   check(boss!=MONSTER_NONE && dungeonThemeContainsMonster(sharedTheme,boss) &&
+         getMonster(boss)->challengeRating<=dungeonEncounterCRLimit(
+             sharedLevel,DUNGEON_ENCOUNTER_NORMAL,true),
+         "shared high-level undead boss identity and CR limit");
+  }
+  if(highLevel&&!legendary&&!undeadLegendary&&
+     sharedTheme==ENCOUNTER_GOBLIN)
+   check(getThemedBossMonster(sharedTheme,0,sharedLevel)==MONSTER_HOBGOBLIN_COMMANDER,"shared high-level boss tier");
+  for(unsigned id=0;id<count;++id) {
+   check(selectController(id),"select party world");
+   check(dungeon.encounterTheme==sharedTheme&&dungeon.encounterLevel==sharedLevel,"all controllers see the same encounter rules");
+   if(legendary||undeadLegendary){
+    const MonsterID common=getThemedMonster(sharedTheme,0,sharedLevel,
+        DUNGEON_ENCOUNTER_NORMAL,42);
+    const MonsterVariant variant=selectMonsterVariant(common,sharedLevel,
+        dungeonEncounterCRLimit(sharedLevel,DUNGEON_ENCOUNTER_NORMAL,false),42);
+    check(common!=MONSTER_NONE&&variant!=MONSTER_STANDARD&&
+          getMonsterVariantCR(*getMonster(common),variant)<=
+              dungeonEncounterCRLimit(sharedLevel,DUNGEON_ENCOUNTER_NORMAL,false),
+          "every controller resolves the same budgeted high-level variant");
+   }
+   for(unsigned room=0;room<dungeon.roomCount;++room)
+    check(dungeon.rooms[room].encounterTheme==encounterThemeForRoom(dungeon.rooms[room].type,sharedTheme),"shared room themes agree");
   }
   auto step=[&](unsigned id,Direction direction) {
     int x[4]{},y[4]{};for(unsigned j=0;j<count;++j){x[j]=nativeActor(j)->x;y[j]=nativeActor(j)->y;}
@@ -242,19 +293,47 @@ int main(int argc,char** argv) {
    for(unsigned i=0;i<count;++i)if(i!=explorer)check(nativeActor(i)->x==otherX[i]&&nativeActor(i)->y==otherY[i],"movement did not teleport another player");
   }
   check(dungeon.currentRoom==1,"production door transition");
+  check(dungeon.encounterTheme==sharedTheme&&dungeon.encounterLevel==sharedLevel,"room transition retains shared encounter rules");
+  auto undeadRoomSignature=[&]() {
+   uint64_t signature=1469598103934665603ULL;
+   unsigned enemies=0;
+   for(unsigned i=0;i<dungeon.entityCount;++i){
+    const Entity& e=dungeon.entities[i];
+    if(!e.active||e.type!=ENTITY_MONSTER)continue;
+    check(dungeonThemeContainsMonster(ENCOUNTER_UNDEAD,e.monsterID)&&
+          monsterVariantEligible(e.monsterID,e.monsterVariant,sharedLevel)&&
+          e.monster!=nullptr&&e.character.health.maxHP>0,
+          "high-level undead instance and variant are eligible");
+    for(uint64_t value:{uint64_t(e.monsterID),uint64_t(e.monsterVariant),
+         uint64_t(e.character.health.maxHP),uint64_t(e.character.magic.currentMP),
+         uint64_t(getEntityArmorClass(e))}){
+     signature^=value;signature*=1099511628211ULL;
+    }
+    ++enemies;
+   }
+   check(enemies>0,"high-level undead room contains enemies");
+   return signature;
+  };
+  const uint64_t originalUndeadSignature=undeadLegendary?
+      undeadRoomSignature():0;
   capture(explorer);auto first=hash(explorer);
   for(unsigned id=0;id<count;++id)if(id!=explorer) {
    selectController(id);check(dungeon.currentRoom==0,"other player remains in entrance");
+   check(dungeon.encounterTheme==sharedTheme&&dungeon.encounterLevel==sharedLevel,"other room sees same dungeon encounter rules");
    check(nativeActor(id)==getActiveMapPlayer(),"active player selected by owner");
    controllerInput(id,"release",true);capture(id);
    check(hash(id)!=first,"different room framebuffer");
    std::cout<<"independent id="<<id<<" room="<<int(dungeon.currentRoom)<<" frame="<<hash(id)<<'\n';
   }
   selectController(explorer);check(dungeon.currentRoom==1,"first room retained after view swaps");
+  if(undeadLegendary)
+   check(undeadRoomSignature()==originalUndeadSignature,
+         "undead variant identities, HP, MP and AC survive controller swaps");
   unsigned monsters=0;for(unsigned i=0;i<dungeon.entityCount;++i)if(dungeon.entities[i].type==ENTITY_MONSTER)++monsters;
-  std::cout<<"room1_type="<<int(dungeon.rooms[1].type)<<" monsters="<<monsters<<" seed="<<seed<<'\n';
+  std::cout<<"room1_type="<<int(dungeon.rooms[1].type)<<" monsters="<<monsters<<" theme="<<int(sharedTheme)<<" seed="<<seed<<'\n';
   std::cout<<"PASS production exploration party="<<count<<" room0_actor=0 room="<<int(dungeon.currentRoom)<<" frame="<<first<<" world_ms="<<worldTime()<<'\n';
-  if(argc>2 && std::string(argv[2])=="combat")battle(count);
+  if(argc>2 && (std::string(argv[2])=="combat" ||
+                std::string(argv[2])=="undead-combat"))battle(count);
   if(argc>2 && std::string(argv[2])=="world-effects") {
     check(count==2 && nativeActorRoom(0)==1 && nativeActorRoom(1)==0,"two-room regression fixture");
     selectController(0);MapEffect fire{};fire.active=true;fire.type=MAP_EFFECT_WALL_OF_FIRE;

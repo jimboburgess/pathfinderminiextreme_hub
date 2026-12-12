@@ -26,7 +26,7 @@ inline int getSequenceAttackBAB(int bab, uint8_t attackIndex,
 inline bool isNaturalWeaponItem(ItemID itemID)
 {
     return (itemID >= ITEM_BITE && itemID <= ITEM_PSEUDOPOD) ||
-           itemID == ITEM_SMALL_BITE;
+           itemID == ITEM_SMALL_BITE || itemID == ITEM_SPECTRAL_TOUCH;
 }
 
 inline bool canMakeFullAttack(const Entity& attacker)
@@ -48,7 +48,10 @@ inline bool shouldContinueIterativeAttack(
 inline bool isHostileMonsterForCombat(const Entity& entity)
 {
     return entity.active && entity.type == ENTITY_MONSTER &&
-           entity.character.team == TEAM_MONSTER;
+           entity.character.team == TEAM_MONSTER &&
+             !((entity.monsterID == MONSTER_ABOLETH ||
+                entity.monsterID == MONSTER_ANCIENT_ABOLETH) &&
+             hasCondition(entity.character, CONDITION_ABOLETH_IMAGE));
 }
 
 inline bool isLivingHostileForCombat(const Entity& entity)
@@ -179,9 +182,11 @@ inline void resetCombatAbilityUsage(
 inline bool shouldContinueCombatAfterOpeningAttack(
     bool wasAmbush,
     bool targetDefeated,
-    bool anotherMonsterDetectedPlayer)
+    bool anotherMonsterDetectedPlayer,
+    uint8_t livingEnemiesInRoster = 0)
 {
-    return !wasAmbush || !targetDefeated || anotherMonsterDetectedPlayer;
+    return livingEnemiesInRoster > 0 || !wasAmbush || !targetDefeated ||
+           anotherMonsterDetectedPlayer;
 }
 
 inline bool qualifiesForSneakAttack(
@@ -191,11 +196,17 @@ inline bool qualifiesForSneakAttack(
     return attacker.active && target.active &&
            attacker.character.state == STATE_ALIVE &&
            target.character.state == STATE_ALIVE &&
+           target.character.creatureType != CREATURE_OOZE &&
            attacker.character.characterClass == CLASS_ROGUE &&
            attacker.character.team != TEAM_NEUTRAL &&
            target.character.team != TEAM_NEUTRAL &&
            attacker.character.team != target.character.team &&
            hasCondition(target.character, CONDITION_FLAT_FOOTED);
+}
+
+inline bool isImmuneToCriticalHits(const Entity& target)
+{
+    return target.character.creatureType == CREATURE_OOZE;
 }
 
 #endif

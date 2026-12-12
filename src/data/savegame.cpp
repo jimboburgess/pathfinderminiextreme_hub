@@ -390,7 +390,7 @@ bool isValidInventory(const InventoryData& inventory)
             return false;
         }
 
-        if (item->stackable)
+        if (item->stackable || isUniqueWeapon(slot.item.itemID))
         {
             for (uint8_t previous = 0; previous < i; previous++)
             {

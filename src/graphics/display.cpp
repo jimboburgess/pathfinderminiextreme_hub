@@ -20,6 +20,7 @@
 #include "data/entityspawn.h"
 #include "data/entitytraits.h"
 #include "dungeon/abilityresolver.h"
+#include "dungeon/aberrationabilities.h"
 #include "dungeon/combat.h"
 #include "map/activemap.h"
 #include "dungeon/dungeon.h"
@@ -132,6 +133,15 @@ void drawMapEffectOverlayAt(int tileX, int tileY)
                              screenX + 13, screenY + 13, 0xC618);
                 tft.drawLine(screenX + 1, screenY + 8,
                              screenX + 14, screenY + 8, ST77XX_WHITE);
+                break;
+
+            case MAP_EFFECT_CHURNED_GROUND:
+                tft.drawLine(screenX + 2, screenY + 11,
+                             screenX + 6, screenY + 9, 0x79E3);
+                tft.drawLine(screenX + 8, screenY + 13,
+                             screenX + 13, screenY + 10, 0x79E3);
+                tft.drawPixel(screenX + 4, screenY + 5, 0xA325);
+                tft.drawPixel(screenX + 11, screenY + 4, 0xA325);
                 break;
 
             case MAP_EFFECT_NONE:
@@ -396,6 +406,29 @@ void drawMapBackground()
                     drawMapEffectOverlayAt(x, y);
             }
 
+            // Sparse RGB565 stipple leaves floor and occupants legible.
+            {
+                uint8_t count = 0;
+                Entity* entities = getActiveMapEntities(count);
+                const uint8_t phase = static_cast<uint8_t>((millis() / 300) & 1);
+                for (uint8_t i = 0; entities && i < count; ++i) {
+                    if (entities[i].monsterID != MONSTER_BEHOLDER &&
+                        entities[i].monsterID != MONSTER_ELDER_BEHOLDER)
+                        continue;
+                    for (int y = 0; y < ROOM_HEIGHT; ++y)
+                        for (int x = 0; x < ROOM_WIDTH; ++x)
+                            if (isTileInBeholderAntimagic(entities[i],x,y)) {
+                                const int px = x * TILE_SIZE;
+                                const int py = y * TILE_SIZE;
+                                const uint16_t color = phase ? 0x8410 : 0x620C;
+                                for (int s = 2; s < TILE_SIZE; s += 5) {
+                                    tft.drawPixel(px+s,py+3,color);
+                                    tft.drawPixel(px+((s+6)%TILE_SIZE),py+10,color);
+                                }
+                            }
+                }
+            }
+
             break;
 
         default:
@@ -494,6 +527,14 @@ void drawMapCursor()
                 target->spriteWidth,
                 target->spriteHeight,
                 ST77XX_YELLOW);
+        }
+        else
+        {
+            int furnitureX = -1;
+            int furnitureY = -1;
+            if (getSelectedAttackFurniture(furnitureX, furnitureY))
+                tft.drawRect(furnitureX * TILE_SIZE, furnitureY * TILE_SIZE,
+                             TILE_SIZE, TILE_SIZE, ST77XX_YELLOW);
         }
 
         return;
@@ -702,6 +743,15 @@ void redrawDungeonTile(int x, int y)
                          target->spriteWidth, target->spriteHeight,
                          ST77XX_YELLOW);
         }
+        else
+        {
+            int furnitureX = -1;
+            int furnitureY = -1;
+            if (getSelectedAttackFurniture(furnitureX, furnitureY) &&
+                furnitureX == x && furnitureY == y)
+                tft.drawRect(x * TILE_SIZE, y * TILE_SIZE,
+                             TILE_SIZE, TILE_SIZE, ST77XX_YELLOW);
+        }
 
         return;
     }
@@ -741,6 +791,22 @@ void drawDungeonScreen()
         return;
     }
 
+    static uint8_t lastAntimagicPhase = 255;
+    uint8_t count = 0;
+    Entity* entities = getActiveMapEntities(count);
+    bool antimagicActive = false;
+    for (uint8_t i = 0; entities && i < count; ++i)
+        if ((entities[i].monsterID == MONSTER_BEHOLDER ||
+             entities[i].monsterID == MONSTER_ELDER_BEHOLDER) &&
+            entities[i].active && entities[i].character.state == STATE_ALIVE &&
+            hasCondition(entities[i].character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING)) antimagicActive = true;
+    const uint8_t phase = static_cast<uint8_t>((millis() / 300) & 1);
+    if (lastAntimagicPhase != 255 && !antimagicActive)
+        backgroundNeedsRedraw = true;
+    if (antimagicActive && phase != lastAntimagicPhase)
+        backgroundNeedsRedraw = true;
+    lastAntimagicPhase = antimagicActive ? phase : 255;
     if (backgroundNeedsRedraw)
     {
         drawMapBackground();
@@ -749,8 +815,45 @@ void drawDungeonScreen()
 
     drawMapEntities();
 
+    if (antimagicActive)
+        for (uint8_t i = 0; entities && i < count; ++i)
+            if ((entities[i].monsterID == MONSTER_BEHOLDER ||
+                 entities[i].monsterID == MONSTER_ELDER_BEHOLDER) &&
+                entities[i].active && entities[i].character.state == STATE_ALIVE &&
+                hasCondition(entities[i].character,
+                    CONDITION_BEHOLDER_ANTIMAGIC_FACING))
+                tft.fillCircle(entities[i].x*TILE_SIZE+TILE_SIZE,
+                    entities[i].y*TILE_SIZE+TILE_SIZE, 2,
+                    phase ? 0xB59F : 0x8398);
+
     drawMapCursor();
     redrawMapMessage();
+}
+
+void updateAntimagicVisual()
+{
+    if (gameState != GAME_DUNGEON) return;
+    uint8_t count = 0;
+    Entity* entities = getActiveMapEntities(count);
+    bool active = false;
+    for (uint8_t i = 0; entities && i < count; ++i)
+        if (entities[i].active &&
+            (((entities[i].monsterID == MONSTER_BEHOLDER ||
+               entities[i].monsterID == MONSTER_ELDER_BEHOLDER) &&
+              entities[i].character.state == STATE_ALIVE &&
+              hasCondition(entities[i].character,
+                  CONDITION_BEHOLDER_ANTIMAGIC_FACING)) ||
+             isAbolethImage(entities[i]) ||
+             hasCondition(entities[i].character,
+                 CONDITION_ABOLETH_DOMINATED))) active = true;
+    static uint8_t lastPhase = 255;
+    const uint8_t phase = static_cast<uint8_t>((millis() / 300) & 1);
+    if ((active && phase != lastPhase) || (!active && lastPhase != 255)) {
+        backgroundNeedsRedraw = true;
+        redrawType = REDRAW_FULL;
+        needsRedraw = true;
+    }
+    lastPhase = active ? phase : 255;
 }
 
 
@@ -1156,10 +1259,52 @@ void drawEntity(const Entity& entity)
         entity.sprite,
         entity.spriteWidth,
         entity.spriteHeight,
-        false,
+        isAbolethImage(entity),
         hasCondition(entity.character, CONDITION_POISONED),
         getEntityVisualSprite(entity));
     drawActiveTurnOutline(entity);
+
+    if (isAbolethImage(entity)) {
+        const uint16_t shimmer = ((millis()/300)&1) ? 0xB0BF : 0x787F;
+        tft.drawRect(entity.x*TILE_SIZE+1,entityDrawY+1,
+            entity.spriteWidth-2,entity.spriteHeight-2,shimmer);
+    }
+    if (hasCondition(entity.character,CONDITION_ABOLETH_DOMINATED)) {
+        const uint16_t aura = ((millis()/300)&1) ? 0xB01F : 0x6010;
+        tft.drawRect(entity.x*TILE_SIZE-1,entityDrawY-1,
+            entity.spriteWidth+2,entity.spriteHeight+2,aura);
+    }
+
+    if (entity.character.state == STATE_ALIVE &&
+        (hasCondition(entity.character, CONDITION_PARALYZED) ||
+         hasCondition(entity.character, CONDITION_ABERRATION_GRABBED) ||
+         hasCondition(entity.character, CONDITION_CONFUSED) ||
+         hasCondition(entity.character, CONDITION_FRIGHTENED) ||
+         hasCondition(entity.character, CONDITION_SICKENED) ||
+         hasCondition(entity.character, CONDITION_LIFE_DRAIN)))
+    {
+        const uint16_t statusColor =
+            hasCondition(entity.character, CONDITION_PARALYZED) ? 0x07FF :
+            hasCondition(entity.character, CONDITION_ABERRATION_GRABBED) ? 0xC3E0 :
+            hasCondition(entity.character, CONDITION_CONFUSED) ? 0xFC1F :
+            hasCondition(entity.character, CONDITION_FRIGHTENED) ? 0xF800 :
+            hasCondition(entity.character, CONDITION_SICKENED) ? 0xBFE0 :
+            0xA81F;
+        tft.drawRect(entity.x * TILE_SIZE, entityDrawY,
+            entity.spriteWidth, entity.spriteHeight, statusColor);
+    }
+
+    if (entity.character.state == STATE_ALIVE &&
+        hasCondition(entity.character, CONDITION_HASTED))
+    {
+        const int x = entity.x * TILE_SIZE;
+        const uint8_t phase = static_cast<uint8_t>((millis() / 120) % 3);
+        const uint16_t auraColor = phase == 1 ? ST77XX_WHITE : 0x07FF;
+        tft.drawFastVLine(x - 1 - phase, entityDrawY + 2,
+                          entity.spriteHeight - 4, auraColor);
+        tft.drawFastVLine(x + entity.spriteWidth + phase, entityDrawY + 2,
+                          entity.spriteHeight - 4, auraColor);
+    }
 
     if (entity.character.state == STATE_DEAD ||
         entity.character.state == STATE_TURNED ||
@@ -1207,6 +1352,181 @@ void redrawDirtyTiles()
     redrawMapMessage();
 }
 
+namespace
+{
+struct QueuedSpellVisual
+{
+    SpellVisualType type = SPELL_VISUAL_NONE;
+    DamageType damageType = DAMAGE_NONE;
+    AbilityAnimation animation = ANIM_NONE;
+    AbilityID abilityID = ABILITY_NONE;
+    AreaFlashTile tiles[MAX_DIRTY_TILES]{};
+    uint8_t tileCount = 0;
+    int8_t sourceX = 0;
+    int8_t sourceY = 0;
+    int8_t targetX = 0;
+    int8_t targetY = 0;
+    uint32_t startedAt = 0;
+};
+
+QueuedSpellVisual queuedSpellVisual;
+AbilityVisualEvent lastAbilityVisualEvent;
+uint16_t nextAbilityVisualSerial = 1;
+
+void queueSpellVisual(SpellVisualType type, bool recordEvent = true)
+{
+    queuedSpellVisual.type = type;
+    queuedSpellVisual.startedAt = millis();
+    if (recordEvent)
+    {
+        lastAbilityVisualEvent.serial = nextAbilityVisualSerial++;
+        lastAbilityVisualEvent.type = type;
+        lastAbilityVisualEvent.damageType = queuedSpellVisual.damageType;
+        lastAbilityVisualEvent.animation = queuedSpellVisual.animation;
+        lastAbilityVisualEvent.abilityID = queuedSpellVisual.abilityID;
+        lastAbilityVisualEvent.tileCount = queuedSpellVisual.tileCount;
+        for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+            lastAbilityVisualEvent.tiles[index] = queuedSpellVisual.tiles[index];
+        lastAbilityVisualEvent.sourceX = queuedSpellVisual.sourceX;
+        lastAbilityVisualEvent.sourceY = queuedSpellVisual.sourceY;
+        lastAbilityVisualEvent.targetX = queuedSpellVisual.targetX;
+        lastAbilityVisualEvent.targetY = queuedSpellVisual.targetY;
+    }
+    needsRedraw = true;
+}
+
+void drawQueuedSpellVisual()
+{
+    if (queuedSpellVisual.type == SPELL_VISUAL_NONE)
+        return;
+
+    const uint32_t elapsed = millis() - queuedSpellVisual.startedAt;
+    const bool eyeRay = queuedSpellVisual.animation == ANIM_EYE_RAY ||
+        queuedSpellVisual.animation == ANIM_EYE_RAY_DISINTEGRATE;
+    const uint8_t phase = eyeRay
+        ? eyeRayAnimationPhase(elapsed)
+        : static_cast<uint8_t>(elapsed / 55);
+    if (phase >= 3)
+    {
+        queuedSpellVisual = QueuedSpellVisual{};
+        needsRedraw = true;
+        return;
+    }
+
+    uint16_t primary = ST77XX_BLUE;
+    uint16_t highlight = ST77XX_WHITE;
+    getDamageFlashColors(queuedSpellVisual.damageType, primary, highlight);
+    if (queuedSpellVisual.animation == ANIM_EYE_RAY_DISINTEGRATE)
+    {
+        primary = 0xFC00;    // bright orange outer glow
+        highlight = 0xFFE0;  // warm beam core
+    }
+    const uint16_t color = phase == 1 ? highlight : primary;
+
+    if (queuedSpellVisual.type == SPELL_VISUAL_AREA)
+    {
+        int centerX = 0;
+        int centerY = 0;
+        for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+        {
+            centerX += queuedSpellVisual.tiles[index].x;
+            centerY += queuedSpellVisual.tiles[index].y;
+        }
+        if (queuedSpellVisual.tileCount > 0)
+        {
+            centerX /= queuedSpellVisual.tileCount;
+            centerY /= queuedSpellVisual.tileCount;
+        }
+        for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+        {
+            const AreaFlashTile& tile = queuedSpellVisual.tiles[index];
+            const int distance = abs(tile.x - centerX) > abs(tile.y - centerY)
+                ? abs(tile.x - centerX) : abs(tile.y - centerY);
+            const bool visible = queuedSpellVisual.damageType == DAMAGE_ELECTRIC
+                ? index * 3 < queuedSpellVisual.tileCount * (phase + 1)
+                : distance <= phase;
+            if (visible && isInsideActiveMap(tile.x, tile.y))
+                tft.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE,
+                             TILE_SIZE, TILE_SIZE, color);
+        }
+    }
+    else if (queuedSpellVisual.type == SPELL_VISUAL_PROJECTILE)
+    {
+        if (queuedSpellVisual.animation == ANIM_ABOLETH_PSYCHIC)
+        {
+            const int sx = queuedSpellVisual.sourceX*TILE_SIZE+TILE_SIZE;
+            const int sy = queuedSpellVisual.sourceY*TILE_SIZE+TILE_SIZE;
+            const int tx = queuedSpellVisual.targetX*TILE_SIZE+TILE_SIZE/2;
+            const int ty = queuedSpellVisual.targetY*TILE_SIZE+TILE_SIZE/2;
+            const int x = sx + (tx-sx)*(phase+1)/3;
+            const int y = sy + (ty-sy)*(phase+1)/3;
+            tft.drawCircle(x,y,phase==2 ? 7 : 4+phase,0xC81F);
+            tft.drawCircle(x,y,phase==2 ? 4 : 2+phase,0x8010);
+            tft.fillCircle(x,y,2,ST77XX_WHITE);
+        }
+        else if (eyeRay)
+        {
+            const int sx = queuedSpellVisual.sourceX * TILE_SIZE +
+                TILE_SIZE;
+            const int sy = queuedSpellVisual.sourceY * TILE_SIZE +
+                TILE_SIZE;
+            const int tx = queuedSpellVisual.targetX * TILE_SIZE +
+                TILE_SIZE / 2;
+            const int ty = queuedSpellVisual.targetY * TILE_SIZE +
+                TILE_SIZE / 2;
+            if (phase == 0)
+                tft.fillCircle(sx, sy, 4, highlight);
+            if (phase < 2)
+            {
+                const int ex = phase == 0 ? sx + (tx - sx) / 3 : tx;
+                const int ey = phase == 0 ? sy + (ty - sy) / 3 : ty;
+                tft.drawLine(sx - 1, sy, ex - 1, ey, primary);
+                tft.drawLine(sx + 1, sy, ex + 1, ey, primary);
+                tft.drawLine(sx, sy - 1, ex, ey - 1, primary);
+                tft.drawLine(sx, sy + 1, ex, ey + 1, primary);
+                tft.drawLine(sx, sy, ex, ey, highlight);
+            }
+            else
+            {
+                tft.fillCircle(tx, ty, 6, primary);
+                tft.fillCircle(tx, ty, 3, highlight);
+            }
+        }
+        else
+        {
+        const int x = queuedSpellVisual.sourceX +
+            (queuedSpellVisual.targetX - queuedSpellVisual.sourceX) *
+            (phase + 1) / 3;
+        const int y = queuedSpellVisual.sourceY +
+            (queuedSpellVisual.targetY - queuedSpellVisual.sourceY) *
+            (phase + 1) / 3;
+        tft.fillCircle(x * TILE_SIZE + TILE_SIZE / 2,
+                       y * TILE_SIZE + TILE_SIZE / 2,
+                       phase == 2 ? 5 : 3, color);
+        }
+    }
+    else
+    {
+        const int x = queuedSpellVisual.targetX * TILE_SIZE;
+        const int y = queuedSpellVisual.targetY * TILE_SIZE;
+        if (queuedSpellVisual.type == SPELL_VISUAL_PROTECTION)
+        {
+            const uint16_t protectionColor = queuedSpellVisual.abilityID ==
+                ABILITY_SHIELD ? 0x7DFF : 0xBDF7;
+            tft.drawRoundRect(x + phase, y + phase,
+                              TILE_SIZE - phase * 2, TILE_SIZE - phase * 2,
+                              3, protectionColor);
+        }
+        else
+        {
+            tft.fillCircle(x + TILE_SIZE / 2, y + TILE_SIZE / 2,
+                           3 + phase * 2, color);
+        }
+    }
+    needsRedraw = true;
+}
+}
+
   void playAreaDamageFlash(
     DamageType damageType,
     const AreaFlashTile* tiles,
@@ -1215,34 +1535,13 @@ void redrawDirtyTiles()
     if (tiles == nullptr || tileCount == 0)
         return;
 
-    uint16_t primary = ST77XX_WHITE;
-    uint16_t highlight = ST77XX_WHITE;
-    getDamageFlashColors(damageType, primary, highlight);
-    const uint16_t colors[] = { primary, highlight, primary };
-    for (uint8_t phase = 0; phase < 3; phase++)
-    {
-        for (uint8_t i = 0; i < tileCount; i++)
-        {
-            if (isInsideActiveMap(tiles[i].x, tiles[i].y))
-            {
-                tft.fillRect(tiles[i].x * TILE_SIZE,
-                             tiles[i].y * TILE_SIZE,
-                             TILE_SIZE, TILE_SIZE, colors[phase]);
-            }
-        }
-        delay(40);
-    }
-    // Restore every flashed tile immediately. Large cones can exceed the
-    // bounded dirty-tile queue, so using that queue here could leave the last
-    // few tiles painted with the flash color until a later full redraw.
-    for (uint8_t i = 0; i < tileCount; i++)
-    {
-        if (gameState == GAME_DUNGEON)
-            redrawDungeonTile(tiles[i].x, tiles[i].y);
-        else if (gameState == GAME_FOREST)
-            redrawForestTile(tiles[i].x, tiles[i].y);
-    }
-    redrawMapMessage();
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.damageType = damageType;
+    queuedSpellVisual.tileCount = tileCount < MAX_DIRTY_TILES
+        ? tileCount : MAX_DIRTY_TILES;
+    for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+        queuedSpellVisual.tiles[index] = tiles[index];
+    queueSpellVisual(SPELL_VISUAL_AREA);
   }
 
   void playAbilityImpactFlash(AbilityImpactVisual visual,
@@ -1252,32 +1551,61 @@ void redrawDirtyTiles()
       if (!isInsideActiveMap(tileX, tileY))
           return;
 
-      uint16_t primary = 0xC81F;
-      uint16_t highlight = ST77XX_WHITE;
-      if (visual == IMPACT_DAMAGE)
-          getDamageFlashColors(damageType, primary, highlight);
-      else if (visual == IMPACT_HEAL)
-      {
-          primary = damageType == DAMAGE_NEGATIVE ? 0x8010 : ST77XX_GREEN;
-          highlight = ST77XX_WHITE;
-      }
-      else if (visual == IMPACT_BUFF)
-      {
-          primary = ST77XX_BLUE;
-          highlight = ST77XX_WHITE;
-      }
-      const AreaFlashTile tile = { static_cast<int8_t>(tileX),
-                                   static_cast<int8_t>(tileY) };
-      const uint16_t colors[] = { primary, highlight, primary };
-      for (uint8_t phase = 0; phase < 3; phase++)
-      {
-          tft.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE,
-                       TILE_SIZE, TILE_SIZE, colors[phase]);
-          delay(40);
-      }
-      markTileDirty(tile.x, tile.y);
-      redrawDirtyTiles();
+      queuedSpellVisual = QueuedSpellVisual{};
+      queuedSpellVisual.damageType = damageType;
+      if (visual == IMPACT_HEAL)
+          queuedSpellVisual.damageType = damageType == DAMAGE_NEGATIVE
+              ? DAMAGE_NEGATIVE : DAMAGE_POSITIVE;
+      queuedSpellVisual.targetX = static_cast<int8_t>(tileX);
+      queuedSpellVisual.targetY = static_cast<int8_t>(tileY);
+      queueSpellVisual(SPELL_VISUAL_IMPACT);
   }
+
+void playAbilityProjectile(AbilityAnimation animation, DamageType damageType,
+                           int sourceX, int sourceY, int targetX, int targetY)
+{
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.animation = animation;
+    queuedSpellVisual.damageType = damageType;
+    queuedSpellVisual.sourceX = static_cast<int8_t>(sourceX);
+    queuedSpellVisual.sourceY = static_cast<int8_t>(sourceY);
+    queuedSpellVisual.targetX = static_cast<int8_t>(targetX);
+    queuedSpellVisual.targetY = static_cast<int8_t>(targetY);
+    queueSpellVisual(SPELL_VISUAL_PROJECTILE);
+}
+
+void playProtectiveSpellVisual(AbilityID abilityID, int tileX, int tileY)
+{
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.abilityID = abilityID;
+    queuedSpellVisual.targetX = static_cast<int8_t>(tileX);
+    queuedSpellVisual.targetY = static_cast<int8_t>(tileY);
+    queueSpellVisual(SPELL_VISUAL_PROTECTION);
+}
+
+const AbilityVisualEvent& getLastAbilityVisualEvent()
+{
+    return lastAbilityVisualEvent;
+}
+
+void replayAbilityVisualEvent(const AbilityVisualEvent& event)
+{
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.type = event.type;
+    queuedSpellVisual.damageType = event.damageType;
+    queuedSpellVisual.animation = event.animation;
+    queuedSpellVisual.abilityID = event.abilityID;
+    queuedSpellVisual.tileCount = event.tileCount < MAX_DIRTY_TILES
+        ? event.tileCount : MAX_DIRTY_TILES;
+    for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+        queuedSpellVisual.tiles[index] = event.tiles[index];
+    queuedSpellVisual.sourceX = event.sourceX;
+    queuedSpellVisual.sourceY = event.sourceY;
+    queuedSpellVisual.targetX = event.targetX;
+    queuedSpellVisual.targetY = event.targetY;
+    lastAbilityVisualEvent = event;
+    queueSpellVisual(event.type, false);
+}
 
 DirtyTile dirtyTiles[MAX_DIRTY_TILES];
 uint8_t dirtyTileCount = 0;
@@ -1506,6 +1834,7 @@ void refreshDisplay()
 
     redrawType = REDRAW_NONE;
     needsRedraw = false;
+    drawQueuedSpellVisual();
 }
 
 void drawSpriteGrayscaleTransparent(

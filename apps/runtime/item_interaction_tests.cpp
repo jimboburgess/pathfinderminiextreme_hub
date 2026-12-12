@@ -7,10 +7,12 @@
 #include "dungeon/combat.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/entitypersistence.h"
+#include "dungeon/furniture.h"
 #include "graphics/display.h"
 #include "graphics/itemdropvisual.h"
 #include "input/menu.h"
 #include "map/activemap.h"
+#include "map/movement.h"
 #include "map/worlditems.h"
 #include "multiplayer/itemtrade.h"
 
@@ -105,58 +107,48 @@ void prepareCombat(Entity& actor, Entity& ally)
     actor.turn.movementRemaining = 6;
 }
 
-void testTradeBook()
+void testItemGiving()
 {
     Character sender{};
     Character recipient{};
-    addItem(sender, ITEM_POTION_CURE_LIGHT_WOUNDS, 2);
-    TradeOfferBook book;
-    TradeOfferLine line{makeItemInstance(ITEM_POTION_CURE_LIGHT_WOUNDS), 1};
-    uint32_t offerID = 0;
-    check(book.propose(0, 1, &line, 1, sender, offerID) == TradeResult::SUCCESS,
-          "trade proposed");
-    check(getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 2 &&
-          getItemQuantity(recipient, ITEM_POTION_CURE_LIGHT_WOUNDS) == 0,
-          "proposal moves nothing");
-    check(book.pendingFor(0) != nullptr && book.pendingFor(1) != nullptr,
-          "one pending offer binds both players");
-    uint32_t blockedID = 0;
-    check(book.propose(0, 2, &line, 1, sender, blockedID) ==
-              TradeResult::PLAYER_BUSY,
-          "one active offer per player");
-    check(book.accept(offerID, 1, sender, recipient) == TradeResult::SUCCESS,
-          "trade accepted");
-    check(getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1 &&
-          getItemQuantity(recipient, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1,
-          "accepted transfer happens exactly once");
-    check(book.accept(offerID, 1, sender, recipient) == TradeResult::NOT_FOUND,
-          "accepted offer cannot replay");
+    ItemInstance enhanced = makeItemInstance(ITEM_LONGSWORD);
+    enhanced.enhancementBonus = 2;
+    enhanced.weaponProperties = WEAPON_PROPERTY_FLAMING;
+    check(addItem(sender, enhanced), "give enhanced fixture");
+    check(giveInventoryItem(sender, recipient, enhanced, 1) ==
+              ItemGiveResult::SUCCESS,
+          "give transfers immediately");
+    check(!hasItem(sender, enhanced) && hasItem(recipient, enhanced),
+          "give preserves exact item properties");
+    check(giveInventoryItem(sender, recipient, enhanced, 1) ==
+              ItemGiveResult::NOT_OWNED &&
+          getItemQuantity(recipient, enhanced) == 1,
+          "replayed give cannot duplicate an item");
 
-    check(book.propose(0, 1, &line, 1, sender, offerID) == TradeResult::SUCCESS,
-          "second trade proposed");
-    check(book.decline(offerID, 1) == TradeResult::SUCCESS,
-          "trade declined");
-    check(getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1,
-          "decline preserves sender item");
+    check(addItem(sender, ITEM_POTION_CURE_LIGHT_WOUNDS, 3),
+          "stack give fixture");
+    check(giveInventoryItem(sender, recipient,
+                            makeItemInstance(ITEM_POTION_CURE_LIGHT_WOUNDS), 3) ==
+              ItemGiveResult::SUCCESS &&
+          getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 0 &&
+          getItemQuantity(recipient, ITEM_POTION_CURE_LIGHT_WOUNDS) == 3,
+          "give transfers the selected stack quantity");
 
     clearInventory(recipient.inventory);
     check(addItem(recipient, ITEM_LONGSWORD, MAX_INVENTORY),
           "full inventory fixture");
-    check(book.propose(0, 1, &line, 1, sender, offerID) == TradeResult::SUCCESS,
-          "full inventory offer pending");
-    check(book.accept(offerID, 1, sender, recipient) ==
-              TradeResult::INVENTORY_FULL,
-          "full inventory rejects acceptance");
-    check(getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1,
-          "failed acceptance preserves sender item");
+    check(addItem(sender, ITEM_MANA_POTION), "full inventory sender fixture");
+    check(giveInventoryItem(sender, recipient, makeItemInstance(ITEM_MANA_POTION), 1) ==
+              ItemGiveResult::INVENTORY_FULL && hasItem(sender, ITEM_MANA_POTION),
+          "full recipient inventory leaves sender unchanged");
 
     clearInventory(recipient.inventory);
-    check(book.propose(0, 1, &line, 1, sender, offerID) == TradeResult::SUCCESS,
-          "disconnect fixture offer");
-    book.cancelForPlayer(1);
-    check(book.pendingFor(0) == nullptr &&
-          getItemQuantity(sender, ITEM_POTION_CURE_LIGHT_WOUNDS) == 1,
-          "disconnect cancellation moves nothing");
+    sender.equipment.equipped[SLOT_MELEE_WEAPON] = enhanced;
+    check(giveEquippedItem(sender, recipient, SLOT_MELEE_WEAPON, enhanced) ==
+              ItemGiveResult::SUCCESS &&
+          sender.equipment.equipped[SLOT_MELEE_WEAPON].itemID == ITEM_NONE &&
+          hasItem(recipient, enhanced),
+          "equipped item give clears slot and preserves item");
 }
 }
 
@@ -172,13 +164,34 @@ int main()
               "natural one misses square");
         check(squareTargetRangedAttackHits(2, 3),
               "square attack uses AC five rather than ally AC");
-        testTradeBook();
+        testItemGiving();
 
         initializeControllers(11);
         ControllerState state;
         check(bindController(0, state), "bind");
         enterTestDungeon();
         Entity* actor = prepareActor();
+        DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
+        for (DungeonFurnitureInstance& furniture : room.furniture)
+            furniture = DungeonFurnitureInstance{};
+        check(addDungeonFurniture(room, FURNITURE_BARREL, 7, 6),
+              "barrel fixture");
+        moveDirection = DIR_EAST;
+        for (uint8_t attempt = 0;
+             room.map.tiles[6][7] == TILE_BARREL && attempt < 8; ++attempt)
+        {
+            check(canPlayerAttackOutsideCombat(COMBAT_ATTACK_MELEE),
+                  "barrel is a legal exploration attack target");
+            beginOutOfCombatAttack(COMBAT_ATTACK_MELEE);
+            confirmPlayerAttack();
+        }
+        check(!combat.active, "attacking a barrel starts no combat");
+        check(room.map.tiles[6][7] == TILE_BARREL_DEBRIS,
+              "destroyed barrel leaves debris and restores access");
+        check(getTerrainMovementCost(TILE_BARREL_DEBRIS) == 2,
+              "barrel debris is difficult terrain");
+        check(!canPlayerAttackOutsideCombat(COMBAT_ATTACK_MELEE),
+              "destroyed barrel cannot be attacked again");
         Entity* ally = addAlly(9, 6);
 
         addItem(actor->character, ITEM_POTION_CURE_LIGHT_WOUNDS, 2);

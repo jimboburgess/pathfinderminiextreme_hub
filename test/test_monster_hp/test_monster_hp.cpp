@@ -10,9 +10,30 @@
 const uint16_t goblinSprite16x16r1[SPRITE_W * SPRITE_H] = {};
 const uint16_t goblinSprite16x16r2[SPRITE_W * SPRITE_H] = {};
 const uint16_t goblinChieftain16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t hobgoblinSoldier16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t hobgoblinCaptain16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t bugbearBrute16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t hobgoblinCommander16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t goblinShaman16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t goblinSorcerer16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t hobgoblinWarlord16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t bugbearChampion16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t goblinArchmage16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t legendaryWarlord16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t goblinArcher16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t bugbear16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t skeleton16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t skeletonArcher16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t skeletalWarrior16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t skeletalChampion16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t ghast16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t mummy16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t wraith16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t vampire16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t mummyLord16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t deathKnight16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t lich16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t ancientLich16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t skeletonMage16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t zombie16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t ghoul16x16[SPRITE_W * SPRITE_H] = {};
@@ -23,6 +44,21 @@ const uint16_t giantspider32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t spiderQueen32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t spectator32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t grayOoze16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t lesserGrayOoze16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t lesserChoker16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t darkmantle16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t gibberingMouther16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t carrionCrawler16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t rustMonster16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t otyugh16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t chuul16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t cloaker16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t intellectDevourer16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t beholder32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t aboleth32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t elderBeholder32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t ancientAboleth32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t eldritchHorror32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t violetFungus16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t spectator16x16[SPRITE_W * SPRITE_H] = {};
 
@@ -237,7 +273,7 @@ void test_dedicated_boss_ids_and_definitions_are_appended_and_complete()
     TEST_ASSERT_EQUAL_INT(
         MONSTER_GOBLIN_CHIEFTAIN + 1, MONSTER_GIANT_SPIDER_QUEEN);
     TEST_ASSERT_EQUAL_INT(
-        MONSTER_GIANT_SPIDER_QUEEN + 1, MONSTER_COUNT);
+        MONSTER_ANCIENT_LICH + 1, MONSTER_COUNT);
 
     const Monster* chieftain = getMonster(MONSTER_GOBLIN_CHIEFTAIN);
     const Monster* goblin = getMonster(MONSTER_GOBLIN_SCIMITAR);
@@ -304,7 +340,15 @@ void test_dedicated_boss_ids_and_definitions_are_appended_and_complete()
         const bool expectedBoss = id == MONSTER_GOBLIN_CHIEFTAIN ||
                                   id == MONSTER_GIANT_SPIDER_QUEEN ||
                                   id == MONSTER_SKELETON_MAGE ||
-                                  id == MONSTER_SPECTATOR;
+                                  id == MONSTER_SPECTATOR ||
+                                  id == MONSTER_HOBGOBLIN_WARLORD ||
+                                  id == MONSTER_BUGBEAR_CHAMPION ||
+                                  id == MONSTER_GOBLIN_ARCHMAGE ||
+                                  id == MONSTER_LEGENDARY_WARLORD ||
+                                  id == MONSTER_MUMMY_LORD ||
+                                  id == MONSTER_DEATH_KNIGHT ||
+                                  id == MONSTER_LICH ||
+                                  id == MONSTER_ANCIENT_LICH;
         TEST_ASSERT_EQUAL(expectedBoss, monsterDatabase[id].isBoss);
     }
 }

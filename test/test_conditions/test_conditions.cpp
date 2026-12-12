@@ -55,6 +55,8 @@ int getFortitudeSave(const Character&)
     return 0;
 }
 
+bool isCharacterInBeholderAntimagic(const Character&) { return false; }
+
 #include "../../src/characters/conditions.cpp"
 
 void test_add_get_and_refresh_condition()

@@ -110,7 +110,8 @@ bool hasNonPersistentCharacterPayload(const Character& character)
 bool monsterStaticStateIsRepresentable(const Entity& source)
 {
     Entity expected{};
-    if (!initializeMonsterDefinitionState(expected, source.monsterID))
+    if (!initializeMonsterDefinitionState(expected, source.monsterID,
+                                          source.monsterVariant))
         return false;
     const Character& actual = source.character;
     const Character& base = expected.character;
@@ -172,6 +173,7 @@ bool packMonster(const Entity& source, PersistentEntity& destination)
     new (&destination.payload.monster) PersistentMonsterState{};
     PersistentMonsterState& result = destination.payload.monster;
     result.monsterID = source.monsterID;
+    result.variant = source.monsterVariant;
     result.state = source.character.state;
     result.currentHP = source.character.health.currentHP;
     result.maxHP = source.character.health.maxHP;
@@ -199,7 +201,8 @@ bool inflateMonster(const PersistentEntity& source, Entity& destination)
 {
     const PersistentMonsterState& state = source.payload.monster;
     if (state.itemCount > MAX_PERSISTENT_MONSTER_ITEMS ||
-        !initializeMonsterDefinitionState(destination, state.monsterID))
+        !initializeMonsterDefinitionState(destination, state.monsterID,
+                                          state.variant))
         return false;
     destination.character.state = state.state;
     destination.character.health.currentHP = state.currentHP;

@@ -16,7 +16,7 @@ uint32_t sinceSave=0;
 const char* canSwitch(bool saving){
     const auto id=selectedController();
     if(!isValidController(id)||CharacterFiles::owner(id).empty())return "Account storage unavailable.";
-    if(combat.active||nativeActor(id)||isTownRestActive()||pendingNativeTrade(id))return "Finish combat/trade. Return to Town.";
+    if(combat.active||nativeActor(id)||isTownRestActive())return "Finish combat. Return to Town.";
     if(gameState!=GAME_TOWN && (saving||gameState!=GAME_START))return "Return to Stay Home first.";
     return nullptr;
 }

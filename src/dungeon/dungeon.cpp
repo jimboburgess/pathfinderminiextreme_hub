@@ -17,6 +17,7 @@
 #include "partycohesion.h"
 #include "riddlepuzzle.h"
 #include "puzzleroom.h"
+#include "numbertilepuzzle.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
 #include "combat.h"
@@ -31,30 +32,6 @@
 
 Dungeon dungeon;
 
-const char* encounterThemeName(EncounterTheme theme)
-{
-    switch (theme)
-    {
-        case ENCOUNTER_GOBLIN:     return "Goblin";
-        case ENCOUNTER_UNDEAD:     return "Undead";
-        case ENCOUNTER_ABERRATION: return "Aberration";
-        case ENCOUNTER_SPIDER:     return "Spider";
-        case ENCOUNTER_NONE:
-        default:                   return "None";
-    }
-}
-
-EncounterTheme selectDungeonEncounterTheme(uint8_t roll)
-{
-    return static_cast<EncounterTheme>(
-        ENCOUNTER_GOBLIN + roll % 4);
-}
-
-EncounterTheme rollDungeonEncounterTheme()
-{
-    return selectDungeonEncounterTheme(static_cast<uint8_t>(random(4)));
-}
-
 EncounterTheme encounterThemeForRoom(
     RoomType roomType,
     EncounterTheme dungeonTheme)
@@ -63,91 +40,6 @@ EncounterTheme encounterThemeForRoom(
            roomType == ROOM_BOSS
         ? dungeonTheme
         : ENCOUNTER_NONE;
-}
-
-MonsterID getThemedMonster(EncounterTheme theme, uint8_t spawnIndex)
-{
-    switch (theme)
-    {
-        case ENCOUNTER_GOBLIN:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_GOBLIN_SCIMITAR,
-                MONSTER_GOBLIN_ARCHER,
-                MONSTER_BUGBEAR};
-            return monsters[spawnIndex % 3];
-        }
-
-        case ENCOUNTER_UNDEAD:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_SKELETON,
-                MONSTER_ZOMBIE,
-                MONSTER_GHOUL,
-                MONSTER_WIGHT};
-            return monsters[spawnIndex % 4];
-        }
-
-        case ENCOUNTER_ABERRATION:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_GRAY_OOZE,
-                MONSTER_VIOLET_FUNGUS,
-                MONSTER_CHOKER,
-                MONSTER_SPECTATOR};
-            return monsters[spawnIndex % 4];
-        }
-
-        case ENCOUNTER_SPIDER:
-            return MONSTER_GIANT_SPIDER;
-
-        case ENCOUNTER_NONE:
-        default:
-            return MONSTER_GOBLIN_SCIMITAR;
-    }
-}
-
-MonsterID getThemedBossMonster(EncounterTheme theme, uint8_t spawnIndex)
-{
-    switch (theme)
-    {
-        case ENCOUNTER_GOBLIN:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_GOBLIN_CHIEFTAIN,
-                MONSTER_GOBLIN_SCIMITAR,
-                MONSTER_GOBLIN_ARCHER};
-            return monsters[spawnIndex % 3];
-        }
-
-        case ENCOUNTER_ABERRATION:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_SPECTATOR,
-                MONSTER_CHOKER,
-                MONSTER_GRAY_OOZE};
-            return monsters[spawnIndex % 3];
-        }
-
-        case ENCOUNTER_SPIDER:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_GIANT_SPIDER_QUEEN,
-                MONSTER_GIANT_SPIDER};
-            return monsters[spawnIndex % 2];
-        }
-
-        case ENCOUNTER_UNDEAD:
-        case ENCOUNTER_NONE:
-        default:
-        {
-            static constexpr MonsterID monsters[] = {
-                MONSTER_SKELETON_MAGE,
-                MONSTER_SKELETON,
-                MONSTER_SKELETON};
-            return monsters[spawnIndex % 3];
-        }
-    }
 }
 
 namespace
@@ -178,6 +70,219 @@ Direction selectPuzzleLockedExitDirection(
         }
     }
     return lockedDirection;
+}
+
+constexpr uint8_t REGULAR_PUZZLE_TYPE_MASK =
+    dungeonPuzzleTypeMask(PUZZLE_BELLS) |
+    dungeonPuzzleTypeMask(PUZZLE_NUMBER_TILES) |
+    dungeonPuzzleTypeMask(PUZZLE_BRAZIERS);
+
+DungeonPuzzleType selectPlannedPuzzleType(
+    uint8_t roll, uint8_t plannedTypeMask)
+{
+    const uint8_t excluded =
+        (plannedTypeMask & REGULAR_PUZZLE_TYPE_MASK) ==
+            REGULAR_PUZZLE_TYPE_MASK
+        ? 0 : plannedTypeMask;
+    return selectRandomPuzzleType(roll, excluded);
+}
+
+uint8_t puzzlePlanningRoll(const Dungeon& dungeon, uint8_t roomIndex)
+{
+    const DungeonRoom& room = dungeon.rooms[roomIndex];
+    const uint32_t hash = roomIndex * 37u +
+        static_cast<uint8_t>(room.dungeonX + 32) * 17u +
+        static_cast<uint8_t>(room.dungeonY + 32) * 29u +
+        room.north * 3u + room.east * 5u + room.south * 7u + room.west * 11u +
+        static_cast<uint8_t>(dungeon.encounterTheme) * 13u +
+        (player.level > 0 ? player.level : 1) * 19u;
+    return static_cast<uint8_t>(hash % 100u);
+}
+
+bool isNumberPuzzleGraphLayoutEligible(const DungeonRoom& room)
+{
+    return getRoomDegree(room) == 2;
+}
+
+bool hasReservableNumberPuzzleLayout(const Dungeon& dungeon)
+{
+    for (uint8_t roomIndex = 1; roomIndex < dungeon.roomCount; ++roomIndex)
+    {
+        if (roomIndex == dungeon.riddleRoom ||
+            roomIndex == dungeon.bossRoom ||
+            roomIndex == dungeon.treasureRoom)
+            continue;
+        if (isNumberPuzzleGraphLayoutEligible(dungeon.rooms[roomIndex]))
+            return true;
+    }
+    return false;
+}
+
+uint8_t movePuzzleRoomToNumberEligibleLayout(
+    Dungeon& dungeon, uint8_t puzzleRoomIndex, uint8_t searchRoll)
+{
+    for (uint8_t offset = 0; offset < dungeon.roomCount; ++offset)
+    {
+        const uint8_t candidateIndex = static_cast<uint8_t>(
+            (searchRoll + offset) % dungeon.roomCount);
+        if (candidateIndex <= 1 || candidateIndex == dungeon.riddleRoom ||
+            candidateIndex == dungeon.bossRoom ||
+            candidateIndex == dungeon.treasureRoom ||
+            dungeon.rooms[candidateIndex].type == ROOM_PUZZLE)
+            continue;
+        if (!isNumberPuzzleGraphLayoutEligible(
+                dungeon.rooms[candidateIndex]))
+            continue;
+
+        DungeonRoom& source = dungeon.rooms[puzzleRoomIndex];
+        DungeonRoom& destination = dungeon.rooms[candidateIndex];
+        source.type = destination.type;
+        source.encounterTheme = encounterThemeForRoom(
+            source.type, dungeon.encounterTheme);
+        destination.type = ROOM_PUZZLE;
+        destination.puzzleType = PUZZLE_NONE;
+        destination.encounterTheme = ENCOUNTER_NONE;
+        return candidateIndex;
+    }
+    return NO_ROOM;
+}
+
+void planRegularPuzzleRooms(
+    Dungeon& dungeon,
+    DungeonPuzzleType plannedPuzzleTypes[MAX_ROOMS],
+    DungeonPuzzleType initialPuzzleTypes[MAX_ROOMS],
+    DungeonPuzzleGenerationStatistics* statistics)
+{
+    uint8_t originalPuzzleRooms[MAX_ROOMS] = {};
+    uint8_t originalPuzzleRoomCount = 0;
+    for (uint8_t roomIndex = 1; roomIndex < dungeon.roomCount; ++roomIndex)
+        if (roomIndex != dungeon.riddleRoom &&
+            dungeon.rooms[roomIndex].type == ROOM_PUZZLE)
+            originalPuzzleRooms[originalPuzzleRoomCount++] = roomIndex;
+
+    DungeonPuzzleType requestedTypes[MAX_ROOMS] = {};
+    DungeonPuzzleType initialRequestedTypes[MAX_ROOMS] = {};
+    uint8_t plannedTypeMask = 0;
+    for (uint8_t index = 0; index < originalPuzzleRoomCount; ++index)
+    {
+        const uint8_t roomIndex = originalPuzzleRooms[index];
+        const uint8_t selectionRoll = puzzlePlanningRoll(dungeon, roomIndex);
+        requestedTypes[index] = selectPlannedPuzzleType(
+            selectionRoll, plannedTypeMask);
+        initialRequestedTypes[index] = requestedTypes[index];
+        if (statistics != nullptr)
+        {
+            ++statistics->requestedRooms;
+            ++statistics->preferredSelections[requestedTypes[index]];
+        }
+        plannedTypeMask |= dungeonPuzzleTypeMask(requestedTypes[index]);
+    }
+
+    // In a multi-puzzle dungeon, a compatible two-room layout should not
+    // become the common Bell+Brazier pair merely because Number layouts are
+    // unavailable elsewhere. Reserve one compatible slot for Number and keep
+    // the other weighted selection, preserving variety without changing the
+    // configured 34/33/33 selection weights or the puzzle-room count.
+    if (originalPuzzleRoomCount > 1 &&
+        (plannedTypeMask & dungeonPuzzleTypeMask(PUZZLE_NUMBER_TILES)) == 0 &&
+        hasReservableNumberPuzzleLayout(dungeon))
+    {
+        const uint8_t replacement = static_cast<uint8_t>(
+            puzzlePlanningRoll(dungeon, originalPuzzleRooms[0]) %
+            originalPuzzleRoomCount);
+        requestedTypes[replacement] = PUZZLE_NUMBER_TILES;
+        if (statistics != nullptr)
+            ++statistics->geometryReservedNumberRooms;
+    }
+
+    bool assignedOriginalRoom[MAX_ROOMS] = {};
+    for (uint8_t index = 0; index < originalPuzzleRoomCount; ++index)
+    {
+        if (requestedTypes[index] != PUZZLE_NUMBER_TILES) continue;
+
+        uint8_t destinationIndex = NO_ROOM;
+        const uint8_t searchStart = static_cast<uint8_t>(
+            puzzlePlanningRoll(dungeon, originalPuzzleRooms[index]) %
+            originalPuzzleRoomCount);
+        for (uint8_t offset = 0; offset < originalPuzzleRoomCount; ++offset)
+        {
+            const uint8_t candidateSlot = static_cast<uint8_t>(
+                (searchStart + offset) % originalPuzzleRoomCount);
+            const uint8_t candidateIndex = originalPuzzleRooms[candidateSlot];
+            if (!assignedOriginalRoom[candidateSlot] &&
+                dungeon.rooms[candidateIndex].type == ROOM_PUZZLE &&
+                isNumberPuzzleGraphLayoutEligible(
+                    dungeon.rooms[candidateIndex]))
+            {
+                assignedOriginalRoom[candidateSlot] = true;
+                destinationIndex = candidateIndex;
+                break;
+            }
+        }
+
+        if (destinationIndex == NO_ROOM)
+        {
+            uint8_t sourceSlot = NO_ROOM;
+            for (uint8_t offset = 0; offset < originalPuzzleRoomCount; ++offset)
+            {
+                const uint8_t candidateSlot = static_cast<uint8_t>(
+                    (searchStart + offset) % originalPuzzleRoomCount);
+                if (!assignedOriginalRoom[candidateSlot] &&
+                    dungeon.rooms[originalPuzzleRooms[candidateSlot]].type ==
+                        ROOM_PUZZLE)
+                {
+                    sourceSlot = candidateSlot;
+                    break;
+                }
+            }
+            if (sourceSlot != NO_ROOM)
+            {
+                destinationIndex = movePuzzleRoomToNumberEligibleLayout(
+                    dungeon, originalPuzzleRooms[sourceSlot],
+                    static_cast<uint8_t>(
+                        puzzlePlanningRoll(
+                            dungeon, originalPuzzleRooms[sourceSlot]) +
+                        originalPuzzleRooms[sourceSlot]));
+                if (destinationIndex != NO_ROOM)
+                {
+                    assignedOriginalRoom[sourceSlot] = true;
+                    if (statistics != nullptr)
+                        ++statistics->relocatedNumberRooms;
+                }
+            }
+        }
+
+        if (destinationIndex != NO_ROOM)
+        {
+            plannedPuzzleTypes[destinationIndex] = PUZZLE_NUMBER_TILES;
+            initialPuzzleTypes[destinationIndex] = initialRequestedTypes[index];
+        }
+        else
+        {
+            requestedTypes[index] = selectRandomPuzzleType(
+                puzzlePlanningRoll(dungeon, originalPuzzleRooms[index]),
+                dungeonPuzzleTypeMask(PUZZLE_NUMBER_TILES));
+            if (statistics != nullptr) ++statistics->fallbackSelections;
+        }
+    }
+
+    uint8_t remainingSlot = 0;
+    for (uint8_t index = 0; index < originalPuzzleRoomCount; ++index)
+    {
+        if (requestedTypes[index] == PUZZLE_NUMBER_TILES) continue;
+        while (remainingSlot < originalPuzzleRoomCount &&
+               (assignedOriginalRoom[remainingSlot] ||
+                dungeon.rooms[originalPuzzleRooms[remainingSlot]].type !=
+                    ROOM_PUZZLE))
+            ++remainingSlot;
+        if (remainingSlot >= originalPuzzleRoomCount) break;
+        assignedOriginalRoom[remainingSlot] = true;
+        plannedPuzzleTypes[originalPuzzleRooms[remainingSlot]] =
+            requestedTypes[index];
+        initialPuzzleTypes[originalPuzzleRooms[remainingSlot]] =
+            initialRequestedTypes[index];
+        ++remainingSlot;
+    }
 }
 
 void clearActiveDungeonEntities(Dungeon& dungeon)
@@ -367,18 +472,45 @@ void initializeRoomEntities(
             {
                 case TILE_ENEMY_START:
                 {
+                    const uint32_t selectionRoll =
+                        static_cast<uint8_t>(room.dungeonX + 32) * 37u +
+                        static_cast<uint8_t>(room.dungeonY + 32) * 17u +
+                        static_cast<uint8_t>(room.type) * 19u +
+                        themedSpawnIndex * 13u + dungeon.encounterLevel * 7u;
                     const MonsterID monsterID = room.type == ROOM_BOSS
                         ? getThemedBossMonster(
-                            room.encounterTheme, themedSpawnIndex)
+                            room.encounterTheme, themedSpawnIndex,
+                            dungeon.encounterLevel, selectionRoll)
                         : getThemedMonster(
-                            room.encounterTheme, themedSpawnIndex);
+                            room.encounterTheme, themedSpawnIndex,
+                            dungeon.encounterLevel,
+                            room.type == ROOM_AMBUSH
+                                ? DUNGEON_ENCOUNTER_AMBUSH
+                                : DUNGEON_ENCOUNTER_NORMAL,
+                            selectionRoll);
                     themedSpawnIndex++;
+                    const bool bossMarker = room.type == ROOM_BOSS &&
+                        themedSpawnIndex == 1;
+                    const DungeonEncounterDifficulty encounterDifficulty =
+                        room.type == ROOM_AMBUSH
+                            ? DUNGEON_ENCOUNTER_AMBUSH
+                            : DUNGEON_ENCOUNTER_NORMAL;
+                    const MonsterVariant variant =
+                        (room.encounterTheme == ENCOUNTER_GOBLIN ||
+                         room.encounterTheme == ENCOUNTER_UNDEAD ||
+                         room.encounterTheme == ENCOUNTER_ABERRATION) && !bossMarker
+                        ? selectMonsterVariant(monsterID, dungeon.encounterLevel,
+                            dungeonEncounterCRLimit(dungeon.encounterLevel,
+                                encounterDifficulty, room.type == ROOM_BOSS),
+                            selectionRoll)
+                        : MONSTER_STANDARD;
                     spawnMonster(
                         dungeon.entities,
                         dungeon.entityCount,
                         monsterID,
                         x,
-                        y);
+                        y,
+                        variant);
                     room.map.tiles[y][x] = TILE_FLOOR;
                     break;
                 }
@@ -666,8 +798,12 @@ void enterDungeon()
     needsRedraw = true;
 }
 
-void generateDungeon(Dungeon& dungeon)
+void generateDungeon(
+    Dungeon& dungeon,
+    DungeonPuzzleGenerationStatistics* puzzleStatistics)
 {
+    if (puzzleStatistics != nullptr)
+        *puzzleStatistics = DungeonPuzzleGenerationStatistics{};
     resetDungeonRun(dungeon);
     dungeon.currentRoom = 0;
 
@@ -675,7 +811,11 @@ void generateDungeon(Dungeon& dungeon)
     if (!generateDungeonLayout(dungeon, riddleExitDirection))
         return;
 
-    dungeon.encounterTheme = rollDungeonEncounterTheme();
+    dungeon.encounterLevel = player.level == 0 ? 1
+        : (player.level > MAX_CHARACTER_LEVEL
+            ? MAX_CHARACTER_LEVEL : player.level);
+    dungeon.encounterTheme = rollDungeonEncounterTheme(
+        dungeon.encounterLevel);
     Serial.print("Dungeon theme: ");
     Serial.println(encounterThemeName(dungeon.encounterTheme));
 
@@ -724,10 +864,20 @@ void generateDungeon(Dungeon& dungeon)
 
     dungeon.rooms[0].discovered = true;
 
+    DungeonPuzzleType plannedPuzzleTypes[MAX_ROOMS] = {};
+    DungeonPuzzleType initialPuzzleTypes[MAX_ROOMS] = {};
+    planRegularPuzzleRooms(
+        dungeon, plannedPuzzleTypes, initialPuzzleTypes, puzzleStatistics);
+    uint8_t usedPuzzleTypeMask = 0;
+
     // Generate every room
     for (uint8_t i = 0; i < dungeon.roomCount; i++)
     {
         populateRoomConnections(dungeon.rooms[i]);
+        if (plannedPuzzleTypes[i] == PUZZLE_NUMBER_TILES)
+            alignNumberTilePuzzleApproach(
+                dungeon.rooms[i],
+                selectPuzzleLockedExitDirection(dungeon, i));
         dungeon.rooms[i].shape = dungeon.rooms[i].type == ROOM_ENTRANCE
             ? SHAPE_ENTRANCE
             : (dungeon.rooms[i].type == ROOM_PUZZLE
@@ -757,13 +907,42 @@ void generateDungeon(Dungeon& dungeon)
             uint8_t puzzleRolls[PUZZLE_GENERATION_ROLL_COUNT] = {};
             for (uint8_t& roll : puzzleRolls)
                 roll = static_cast<uint8_t>(random(256));
-            const DungeonPuzzleType preferred = selectRandomPuzzleType(
-                static_cast<uint8_t>(random(100)));
-            configureRotatingPuzzleRoom(
-                dungeon.rooms[i], preferred,
+            (void)random(100);
+            PuzzleRoomGenerationReport report{};
+            const bool configured = configureRotatingPuzzleRoom(
+                dungeon.rooms[i], plannedPuzzleTypes[i],
                 selectPuzzleLockedExitDirection(dungeon, i),
                 player.level > 0 ? player.level : 1,
-                puzzleRolls, sizeof(puzzleRolls));
+                puzzleRolls, sizeof(puzzleRolls),
+                usedPuzzleTypeMask, &report);
+            if (configured)
+            {
+                usedPuzzleTypeMask |= dungeonPuzzleTypeMask(
+                    report.selectedType);
+                if (puzzleStatistics != nullptr)
+                {
+                    ++puzzleStatistics->configuredRooms;
+                    if (report.usedFallback)
+                        ++puzzleStatistics->fallbackSelections;
+                }
+            }
+            else if (puzzleStatistics != nullptr)
+                ++puzzleStatistics->failedRooms;
+            if (puzzleStatistics != nullptr &&
+                puzzleStatistics->diagnosticCount < MAX_ROOMS)
+            {
+                DungeonPuzzleGenerationStatistics::Diagnostic& diagnostic =
+                    puzzleStatistics->diagnostics[
+                        puzzleStatistics->diagnosticCount++];
+                diagnostic.roomIndex = i;
+                diagnostic.initiallySelectedType = initialPuzzleTypes[i];
+                diagnostic.plannedType = report.preferredType;
+                diagnostic.generatedType = report.selectedType;
+                diagnostic.doorwayMask = report.doorwayMask;
+                diagnostic.failureReason = report.failureReason;
+                diagnostic.numberTileEligible = report.numberTileEligible;
+                diagnostic.usedFallback = report.usedFallback;
+            }
             // Successful puzzles own all room content. A failed dispatcher has
             // already converted the still-connected square into ROOM_EMPTY.
             continue;
@@ -914,10 +1093,10 @@ bool loadRoom(Dungeon& dungeon, RoomEntry entry)
 
     resetActiveRoomTurnState(dungeon);
     runtime.bellEnteredCount = 0;
-    runtime.numberCrossingActive = false;
-    runtime.numberCurrentStep = 0;
-    runtime.numberPreviousDigit = room.numberPuzzle.seedA;
-    runtime.numberCurrentDigit = room.numberPuzzle.rule ==
+    runtime.puzzle.number.crossingActive = false;
+    runtime.puzzle.number.currentStep = 0;
+    runtime.puzzle.number.previousDigit = room.numberPuzzle.seedA;
+    runtime.puzzle.number.currentDigit = room.numberPuzzle.rule ==
         NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10
             ? room.numberPuzzle.seedB : room.numberPuzzle.seedA;
 
@@ -1004,6 +1183,7 @@ void resetDungeonRun(Dungeon& dungeon)
     dungeon.treasureRoom = NO_ROOM;
     dungeon.riddleRoom = NO_ROOM;
     dungeon.encounterTheme = ENCOUNTER_NONE;
+    dungeon.encounterLevel = 1;
     dungeon.hasRubbleTheme = false;
     dungeon.finalEncounterCleared = false;
     dungeon.finalTreasureLooted = false;
@@ -1019,10 +1199,7 @@ void resetDungeonRun(Dungeon& dungeon)
         runtime.persistenceReady = false;
         runtime.bellEnteredCount = 0;
         runtime.entityStorage.compact.bellVisual=BellVisualRuntime{};
-        runtime.numberCrossingActive = false;
-        runtime.numberCurrentStep = 0;
-        runtime.numberPreviousDigit = 0;
-        runtime.numberCurrentDigit = 0;
+        runtime.puzzle.number = NumberPuzzleRuntime{};
 
         for (uint8_t entityIndex = 0;
              entityIndex < MAX_ENTITIES;
@@ -1244,8 +1421,8 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
         target.ready=true;
         auto& runtime=world.roomRuntime[destination];
         const auto& puzzle=world.rooms[destination].numberPuzzle;
-        runtime.numberPreviousDigit=puzzle.seedA;
-        runtime.numberCurrentDigit=puzzle.rule==NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10?puzzle.seedB:puzzle.seedA;
+        runtime.puzzle.number.previousDigit=puzzle.seedA;
+        runtime.puzzle.number.currentDigit=puzzle.rule==NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10?puzzle.seedB:puzzle.seedA;
     }
     bindRoom(world,destination);
     uint8_t x=ROOM_WIDTH/2,y=ROOM_HEIGHT/2;

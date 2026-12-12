@@ -124,7 +124,8 @@ bool isBaseTerrainDifficultAt(int x, int y)
     return getTerrainMovementCost(getActiveMapTile(x, y)) > 1;
 }
 
-bool hasLineOfSight(int startX, int startY, int endX, int endY)
+bool hasLineOfSight(int startX, int startY, int endX, int endY,
+    bool blockDoors)
 {
     if (!isInsideActiveMap(startX, startY) ||
         !isInsideActiveMap(endX, endY))
@@ -144,7 +145,8 @@ bool hasLineOfSight(int startX, int startY, int endX, int endY)
     {
         if (!(currentX == startX && currentY == startY) &&
             !(currentX == endX && currentY == endY) &&
-            blocksSight(getActiveMapTile(currentX, currentY)))
+            (blocksSight(getActiveMapTile(currentX, currentY)) ||
+             (blockDoors && getActiveMapTile(currentX, currentY) == TILE_DOOR)))
         {
             return false;
         }

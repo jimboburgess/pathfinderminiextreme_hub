@@ -40,14 +40,50 @@ constexpr BalanceExpectation expectations[] =
     {MONSTER_GHOUL, MonsterRole::NORMAL, 1, 3},
     {MONSTER_WIGHT, MonsterRole::TOUGH, 2, 4},
     {MONSTER_GIANT_SPIDER, MonsterRole::TOUGH, 1, 3},
-    {MONSTER_GRAY_OOZE, MonsterRole::NORMAL, 1, 3},
-    {MONSTER_VIOLET_FUNGUS, MonsterRole::NORMAL, 2, 4},
-    {MONSTER_CHOKER, MonsterRole::TOUGH, 2, 4},
+    {MONSTER_GRAY_OOZE, MonsterRole::NORMAL, 2, 3},
+    {MONSTER_VIOLET_FUNGUS, MonsterRole::NORMAL, 3, 4},
+    {MONSTER_CHOKER, MonsterRole::TOUGH, 3, 4},
     {MONSTER_SPECTATOR, MonsterRole::BOSS, 3, 5},
     {MONSTER_SKELETON_MAGE, MonsterRole::ELITE, 2, 4},
     {MONSTER_GOBLIN_CHIEFTAIN, MonsterRole::BOSS, 1, 3},
     {MONSTER_GIANT_SPIDER_QUEEN, MonsterRole::BOSS, 2, 4},
-    {MONSTER_MEDIUM_SPIDER, MonsterRole::FODDER, 1, 3}
+    {MONSTER_MEDIUM_SPIDER, MonsterRole::FODDER, 1, 3},
+    {MONSTER_HOBGOBLIN_SOLDIER, MonsterRole::TOUGH, 3, 20},
+    {MONSTER_HOBGOBLIN_CAPTAIN, MonsterRole::ELITE, 5, 20},
+    {MONSTER_BUGBEAR_BRUTE, MonsterRole::ELITE, 7, 20},
+    {MONSTER_HOBGOBLIN_COMMANDER, MonsterRole::ELITE, 8, 20},
+    {MONSTER_GOBLIN_SHAMAN, MonsterRole::NORMAL, 3, 20},
+    {MONSTER_GOBLIN_SORCERER, MonsterRole::ELITE, 5, 20},
+    {MONSTER_HOBGOBLIN_WARLORD, MonsterRole::BOSS, 10, 20},
+    {MONSTER_BUGBEAR_CHAMPION, MonsterRole::BOSS, 13, 20},
+    {MONSTER_GOBLIN_ARCHMAGE, MonsterRole::BOSS, 15, 20},
+    {MONSTER_LEGENDARY_WARLORD, MonsterRole::BOSS, 17, 20},
+    {MONSTER_SKELETON_ARCHER, MonsterRole::NORMAL, 1, 20},
+    {MONSTER_SKELETAL_WARRIOR, MonsterRole::TOUGH, 3, 20},
+    {MONSTER_SKELETAL_CHAMPION, MonsterRole::ELITE, 5, 20},
+    {MONSTER_GHAST, MonsterRole::ELITE, 5, 20},
+    {MONSTER_MUMMY, MonsterRole::ELITE, 7, 20},
+    {MONSTER_WRAITH, MonsterRole::ELITE, 8, 20},
+    {MONSTER_VAMPIRE, MonsterRole::ELITE, 12, 20},
+    {MONSTER_MUMMY_LORD, MonsterRole::BOSS, 10, 20},
+    {MONSTER_DEATH_KNIGHT, MonsterRole::BOSS, 13, 20},
+    {MONSTER_LICH, MonsterRole::BOSS, 15, 20},
+    {MONSTER_ANCIENT_LICH, MonsterRole::BOSS, 17, 20},
+    {MONSTER_LESSER_GRAY_OOZE, MonsterRole::FODDER, 1, 2},
+    {MONSTER_LESSER_CHOKER, MonsterRole::FODDER, 1, 2},
+    {MONSTER_DARKMANTLE, MonsterRole::NORMAL, 3, 5},
+    {MONSTER_GIBBERING_MOUTHER, MonsterRole::NORMAL, 5, 20},
+    {MONSTER_CARRION_CRAWLER, MonsterRole::TOUGH, 6, 20},
+    {MONSTER_RUST_MONSTER, MonsterRole::TOUGH, 7, 20},
+    {MONSTER_OTYUGH, MonsterRole::BOSS, 8, 20},
+    {MONSTER_CHUUL, MonsterRole::ELITE, 10, 20},
+    {MONSTER_CLOAKER, MonsterRole::ELITE, 9, 20},
+    {MONSTER_INTELLECT_DEVOURER, MonsterRole::ELITE, 12, 20},
+    {MONSTER_BEHOLDER, MonsterRole::BOSS, 11, 20},
+    {MONSTER_ABOLETH, MonsterRole::BOSS, 13, 20},
+    {MONSTER_ELDER_BEHOLDER, MonsterRole::BOSS, 15, 20},
+    {MONSTER_ANCIENT_ABOLETH, MonsterRole::BOSS, 17, 20},
+    {MONSTER_ELDRITCH_HORROR, MonsterRole::BOSS, 19, 20}
 };
 
 static_assert(sizeof(expectations) / sizeof(expectations[0]) ==
@@ -85,6 +121,21 @@ const char* challengeName(ChallengeRating challenge)
         case CR_THREE: return "3";
         case CR_FOUR: return "4";
         case CR_FIVE: return "5";
+        case CR_SIX: return "6";
+        case CR_SEVEN: return "7";
+        case CR_EIGHT: return "8";
+        case CR_NINE: return "9";
+        case CR_TEN: return "10";
+        case CR_ELEVEN: return "11";
+        case CR_TWELVE: return "12";
+        case CR_THIRTEEN: return "13";
+        case CR_FOURTEEN: return "14";
+        case CR_FIFTEEN: return "15";
+        case CR_SIXTEEN: return "16";
+        case CR_SEVENTEEN: return "17";
+        case CR_EIGHTEEN: return "18";
+        case CR_NINETEEN: return "19";
+        case CR_TWENTY: return "20";
         default: return "?";
     }
 }
@@ -150,7 +201,8 @@ int monsterAverageHPTimesTwo(const Monster& monster)
         ? 0
         : getAbilityModifier(monster.abilities.constitution);
     const int averageTimesTwo = monster.hitDice * 9 +
-                                monster.hitDice * constitutionModifier * 2;
+                                monster.hitDice * constitutionModifier * 2 +
+                                monster.hitDice * monster.bonusHPPerHitDie * 2;
     return averageTimesTwo < monster.hitDice * 2
         ? monster.hitDice * 2
         : averageTimesTwo;
@@ -265,13 +317,75 @@ int main()
             seen[expectation.id] = true;
             const Monster* monster = getMonster(expectation.id);
             check(monster != nullptr, "balance monster exists");
-            check(monster->armorClass <= roleArmorClassCap(expectation.role),
-                  "monster exceeds role AC cap");
-            check(monsterAttackBonus(*monster) <= 7,
-                  "monster attack bonus outlier");
-            check(monster->fortitude <= 8 && monster->reflex <= 8 &&
-                  monster->will <= 8,
-                  "monster save outlier");
+            if (expectation.id < MONSTER_HOBGOBLIN_SOLDIER)
+            {
+                check(monster->armorClass <= roleArmorClassCap(expectation.role),
+                      "existing monster exceeds role AC cap");
+                check(monsterAttackBonus(*monster) <= 7,
+                      "existing monster attack bonus outlier");
+                check(monster->fortitude <= 8 && monster->reflex <= 8 &&
+                      monster->will <= 8,
+                      "existing monster save outlier");
+            }
+            else if (expectation.id < MONSTER_HOBGOBLIN_WARLORD)
+            {
+                check(monster->armorClass <= 21 &&
+                      monsterAttackBonus(*monster) <= 12 &&
+                      monster->fortitude <= 9 && monster->reflex <= 4 &&
+                      monster->will <= 5,
+                      "higher-level martial monster within supplied limits");
+            }
+            else if (expectation.id <= MONSTER_LEGENDARY_WARLORD)
+                check(monster->isBoss && monster->lootTable == LOOT_BOSS &&
+                      monster->challengeRating >= CR_TEN &&
+                      monster->challengeRating <= CR_EIGHTEEN,
+                      "B4 boss progression and loot metadata");
+            else if (expectation.id <= MONSTER_SKELETAL_CHAMPION)
+                check(monster->creatureType == CREATURE_SKELETON &&
+                      monster->lootTable == LOOT_UNDEAD &&
+                      monster->armorClass <= 20,
+                      "C1 skeletal role and loot metadata");
+            else if (expectation.id <= MONSTER_WRAITH)
+                check(monster->creatureType == CREATURE_UNDEAD &&
+                        monster->lootTable == LOOT_UNDEAD &&
+                        monster->armorClass <= 20,
+                        "C2 supernatural undead role and loot metadata");
+            else if (expectation.id <= MONSTER_MUMMY_LORD)
+                check(monster->creatureType == CREATURE_UNDEAD &&
+                        monster->armorClass <= 24 &&
+                        monster->lootTable ==
+                            (expectation.id == MONSTER_MUMMY_LORD
+                                ? LOOT_BOSS : LOOT_UNDEAD),
+                        "C3 undead lord role and loot metadata");
+            else if (expectation.id <= MONSTER_ANCIENT_LICH)
+                check(monster->creatureType == CREATURE_UNDEAD &&
+                        monster->isBoss && monster->lootTable == LOOT_BOSS &&
+                        monster->bonusHPPerHitDie > 0,
+                        "C4 undead boss role and durability metadata");
+            else if (expectation.id <= MONSTER_DARKMANTLE)
+                check(monster->creatureType ==
+                          (expectation.id == MONSTER_LESSER_GRAY_OOZE
+                               ? CREATURE_OOZE : CREATURE_MONSTER) &&
+                          !monster->isBoss && monster->idleBehavior ==
+                              IDLE_HIDE,
+                      "D1 low-level aberration definitions");
+            else if (expectation.id <= MONSTER_OTYUGH)
+                check(monster->creatureType == CREATURE_MONSTER &&
+                      monster->lootTable == LOOT_ABERRATION &&
+                      monster->isBoss == (expectation.id == MONSTER_OTYUGH),
+                      "D2 aberration role and loot metadata");
+            else
+            {
+                const bool bossTagged = expectation.id != MONSTER_CLOAKER &&
+                    expectation.id != MONSTER_INTELLECT_DEVOURER;
+                const bool beholder = expectation.id == MONSTER_BEHOLDER ||
+                    expectation.id == MONSTER_ELDER_BEHOLDER;
+                check(monster->creatureType ==
+                          (beholder ? CREATURE_BEHOLDER : CREATURE_MONSTER) &&
+                      monster->lootTable == LOOT_ABERRATION &&
+                      monster->isBoss == bossTagged,
+                      "advanced aberration role and loot metadata");
+            }
 
             Entity entity{};
             entity.type = ENTITY_MONSTER;
@@ -340,10 +454,10 @@ int main()
               getThemedMonster(ENCOUNTER_UNDEAD, 1) == MONSTER_ZOMBIE,
               "undead theme opens with low-level enemies");
         check(getThemedMonster(ENCOUNTER_ABERRATION, 0) ==
-                  MONSTER_GRAY_OOZE &&
+                  MONSTER_LESSER_GRAY_OOZE &&
               getThemedMonster(ENCOUNTER_ABERRATION, 1) ==
-                  MONSTER_VIOLET_FUNGUS,
-              "aberration theme opens with hittable enemies");
+                  MONSTER_LESSER_CHOKER,
+              "aberration theme opens with low-level enemies");
 
         check(hitPercent(getMeleeAttackBonus(fighter3),
                          getMonster(MONSTER_SPECTATOR)->armorClass) == 55,

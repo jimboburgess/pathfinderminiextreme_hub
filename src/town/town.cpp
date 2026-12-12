@@ -25,30 +25,33 @@ const TownLocationDefinition townLocations[TOWN_OPTION_COUNT] =
 {
     {TOWN_FOREST, "Enter the Forest",
      "Venture into the surrounding wilderness.", true,
-     TOWN_SPRITE_FOREST, 1, 18, 43, 69, TOWN_ACTION_FOREST},
+     TOWN_SPRITE_FOREST, 1, 1, 61, 65, TOWN_ACTION_FOREST},
     {TOWN_DUNGEON, "Explore Dungeon",
      "Descend into the depths in search of adventure.", true,
-     TOWN_SPRITE_DUNGEON, 166, 145, 69, 50, TOWN_ACTION_DUNGEON},
+     TOWN_SPRITE_DUNGEON, 88, 153, 64, 46, TOWN_ACTION_DUNGEON},
     {TOWN_SHOP, "Shop",
      "Purchase equipment and supplies.", true,
-     TOWN_SPRITE_SHOP, 5, 91, 61, 49, TOWN_ACTION_SHOP},
+     TOWN_SPRITE_SHOP, 51, 72, 49, 47, TOWN_ACTION_SHOP},
     {TOWN_BULLETIN_BOARD, "Bulletin Board",
      "Find adventurers and form a party.", true,
-     TOWN_SPRITE_BULLETIN_BOARD, 70, 105, 27, 35,
+     TOWN_SPRITE_BULLETIN_BOARD, 101, 72, 42, 47,
      TOWN_ACTION_BULLETIN_BOARD},
     {TOWN_STAY_HOME, "Stay Home",
      "It's dangerous out there.", true,
-     TOWN_SPRITE_HOME, 91, 37, 52, 49, TOWN_ACTION_STAY_HOME},
+     TOWN_SPRITE_HOME, 101, 17, 40, 49, TOWN_ACTION_STAY_HOME},
     {TOWN_BARN, "Barn",
      "The barn is currently closed.", false,
-     TOWN_SPRITE_BARN, 45, 39, 44, 44, TOWN_ACTION_UNAVAILABLE},
+     TOWN_SPRITE_BARN, 64, 21, 35, 43, TOWN_ACTION_UNAVAILABLE},
     {TOWN_CASTLE, "Castle",
      "The castle gates are closed.", false,
-     TOWN_SPRITE_CASTLE, 164, 10, 73, 76, TOWN_ACTION_UNAVAILABLE},
+     TOWN_SPRITE_CASTLE, 197, 1, 42, 77, TOWN_ACTION_UNAVAILABLE},
     {TOWN_MYSTERIOUS_ALLEY, "Mysterious Alley",
-     "Something stirs in the shadows.", false,
-     TOWN_SPRITE_MYSTERIOUS_ALLEY, 101, 91, 33, 47,
-     TOWN_ACTION_UNAVAILABLE}
+     "Shady Fellow offers unusual equipment.", true,
+     TOWN_SPRITE_MYSTERIOUS_ALLEY, 151, 71, 42, 47,
+     TOWN_ACTION_SHADY},
+    {TOWN_FOUNTAIN, "Fountain",
+     "The fountain is currently unavailable.", false,
+     TOWN_SPRITE_FOUNTAIN, 94, 119, 51, 40, TOWN_ACTION_UNAVAILABLE}
 };
 
 const TownOption townSelectionOrder[TOWN_OPTION_COUNT] =
@@ -60,6 +63,7 @@ const TownOption townSelectionOrder[TOWN_OPTION_COUNT] =
     TOWN_BULLETIN_BOARD,
     TOWN_BARN,
     TOWN_CASTLE,
+    TOWN_FOUNTAIN,
     TOWN_MYSTERIOUS_ALLEY
 };
 }

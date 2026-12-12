@@ -3,6 +3,7 @@
 //
 
 #include "sheet.h"
+#include "dungeon/corrosion.h"
 #include "characters/conditions.h"
 #include "graphics/display.h"
 #include "graphics/sprites.h"
@@ -10,6 +11,7 @@
 #include "data/entityspawn.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/combat.h"
+#include "dungeon/aberrationabilities.h"
 #include "map/activemap.h"
 #include "forest/forest.h"
 #include "input/buttons.h"
@@ -473,6 +475,16 @@ void drawCharacterSheet()
 
     drawText(LEFT_X, y,
              getCharacterName(*currentCharacter));
+    const char* status =
+        isCharacterInBeholderAntimagic(*currentCharacter) ? "Antimagic" :
+        hasCondition(*currentCharacter, CONDITION_PARALYZED) ? "Paralyzed" :
+        hasCondition(*currentCharacter, CONDITION_ABERRATION_GRABBED) ? "Grabbed" :
+        hasCondition(*currentCharacter, CONDITION_CONFUSED) ? "Confused" :
+        hasCondition(*currentCharacter, CONDITION_MENTAL_IMPAIRMENT) ? "Impaired" :
+        hasCondition(*currentCharacter, CONDITION_FRIGHTENED) ? "Frightened" :
+        hasCondition(*currentCharacter, CONDITION_SICKENED) ? "Sickened" :
+        hasCondition(*currentCharacter, CONDITION_LIFE_DRAIN) ? "Drained" : nullptr;
+    if (status != nullptr) drawText(164, y, status);
 
     char identityText[32];
     snprintf(identityText, sizeof(identityText), "%s Lv %u",
@@ -620,6 +632,16 @@ void drawCharacterSheet()
     drawText(LEFT_X, y, "Shield");
     drawText(VALUE_X, y,
              getEquippedItemName(*currentCharacter, SLOT_SHIELD));
+    y += 10;
+    char corrosionText[40];
+    snprintf(corrosionText, sizeof(corrosionText),
+        "M-%d R-%d A-%d S-%d",
+        getEquipmentCorrosionPenalty(*currentCharacter, SLOT_MELEE_WEAPON),
+        getEquipmentCorrosionPenalty(*currentCharacter, SLOT_RANGED_WEAPON),
+        getEquipmentCorrosionPenalty(*currentCharacter, SLOT_ARMOR),
+        getEquipmentCorrosionPenalty(*currentCharacter, SLOT_SHIELD));
+    drawText(LEFT_X, y, "Corrosion");
+    drawText(VALUE_X, y, corrosionText);
     y += 18;
 
     //--------------------------------------------------

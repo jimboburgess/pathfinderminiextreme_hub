@@ -184,6 +184,19 @@ constexpr AudioCommand doorOpenSound[] =
     audioEnd()
 };
 
+constexpr AudioCommand bossDoorOpenSound[] =
+{
+    audioNoise(70, 120, 17, 500, AudioDuty::DUTY_50),
+    audioSweep(105, 55, 650, AudioDuty::DUTY_75),
+    audioNoise(45, 90, 23, 500, AudioDuty::DUTY_50),
+    audioVibrato(70, 18, 4, 650, AudioDuty::DUTY_75),
+    audioSweep(85, 48, 500, AudioDuty::DUTY_75),
+    audioTone(145, 70, AudioDuty::DUTY_75),
+    audioPause(30),
+    audioTone(55, 100, AudioDuty::DUTY_75),
+    audioEnd()
+};
+
 constexpr AudioCommand doorLockedSound[] =
 {
     audioTone(280, 45, AudioDuty::DUTY_75),
@@ -443,6 +456,8 @@ const AudioCommand* getSoundSequence(SoundEffect sound)
             return walkSound;
         case SoundEffect::DOOR_OPEN:
             return doorOpenSound;
+        case SoundEffect::BOSS_DOOR_OPEN:
+            return bossDoorOpenSound;
         case SoundEffect::DOOR_LOCKED:
             return doorLockedSound;
         case SoundEffect::CHEST_OPEN:

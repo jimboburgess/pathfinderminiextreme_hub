@@ -16,6 +16,7 @@
 #include "map/activemap.h"
 #include "map/worlditems.h"
 #include "dungeon/combat.h"
+#include "dungeon/aberrationabilities.h"
 #include "dungeon/loot.h"
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
@@ -26,6 +27,11 @@
 namespace
 {
 constexpr uint8_t INVENTORY_VISIBLE_ROWS = 8;
+constexpr uint8_t EQUIPMENT_ENTRY_COUNT = 4;
+const EquipmentSlot inventoryEquipmentSlots[EQUIPMENT_ENTRY_COUNT] =
+{
+    SLOT_MELEE_WEAPON, SLOT_RANGED_WEAPON, SLOT_ARMOR, SLOT_SHIELD
+};
 constexpr int INVENTORY_LIST_Y =
     MENU_Y + MENU_HEADER_HEIGHT + 2;
 constexpr int INVENTORY_DESCRIPTION_Y =
@@ -79,7 +85,8 @@ uint8_t getInventoryEntryCount()
     if (inventoryMenu.mode == INVENTORY_MENU_PLAYER)
     {
         return inventoryMenu.character != nullptr
-            ? inventoryMenu.character->inventory.itemCount
+            ? EQUIPMENT_ENTRY_COUNT +
+              inventoryMenu.character->inventory.itemCount
             : 0;
     }
 
@@ -100,6 +107,28 @@ bool isTakeAllSelected()
            inventoryMenu.cursorIndex == inventoryMenu.corpse->loot.itemCount;
 }
 
+bool isEquipmentSelected()
+{
+    return inventoryMenu.mode == INVENTORY_MENU_PLAYER &&
+           inventoryMenu.cursorIndex < EQUIPMENT_ENTRY_COUNT;
+}
+
+EquipmentSlot getSelectedEquipmentSlot()
+{
+    return isEquipmentSelected()
+        ? inventoryEquipmentSlots[inventoryMenu.cursorIndex]
+        : NUM_EQUIPMENT_SLOTS;
+}
+
+const ItemInstance* getSelectedEquippedItem()
+{
+    if (inventoryMenu.character == nullptr || !isEquipmentSelected())
+        return nullptr;
+    const ItemInstance& item = inventoryMenu.character->equipment.equipped[
+        getSelectedEquipmentSlot()];
+    return item.itemID != ITEM_NONE ? &item : nullptr;
+}
+
 const InventorySlot* getSelectedSlot()
 {
     if (!inventoryMenu.open)
@@ -108,14 +137,15 @@ const InventorySlot* getSelectedSlot()
     if (inventoryMenu.mode == INVENTORY_MENU_PLAYER)
     {
         if (inventoryMenu.character == nullptr ||
-            inventoryMenu.cursorIndex >=
+            inventoryMenu.cursorIndex < EQUIPMENT_ENTRY_COUNT ||
+            inventoryMenu.cursorIndex - EQUIPMENT_ENTRY_COUNT >=
                 inventoryMenu.character->inventory.itemCount)
         {
             return nullptr;
         }
 
         return &inventoryMenu.character->inventory.slots[
-            inventoryMenu.cursorIndex];
+            inventoryMenu.cursorIndex - EQUIPMENT_ENTRY_COUNT];
     }
 
     if (!isValidLootCorpse(inventoryMenu.corpse) || isTakeAllSelected() ||
@@ -170,16 +200,44 @@ void clearInventoryStatus()
 enum ItemMenuAction : uint8_t
 {
     ITEM_MENU_USE,
+    ITEM_MENU_EQUIP,
+    ITEM_MENU_UNEQUIP,
+    ITEM_MENU_GIVE,
     ITEM_MENU_THROW,
     ITEM_MENU_DROP,
     ITEM_MENU_CANCEL
 };
 
+bool canGiveSelectedItem()
+{
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    return pfme::runtime::canGiveNativeItem();
+#else
+    return false;
+#endif
+}
+
+bool isSelectedInventoryItemEquippable()
+{
+    const InventorySlot* slot = getSelectedSlot();
+    return slot != nullptr && canEquip(slot->item.itemID) &&
+           isSupportedEquipmentSlot(getEquipmentSlot(slot->item.itemID));
+}
+
 uint8_t getItemActionCount()
 {
+    if (isEquipmentSelected())
+    {
+        uint8_t count = 1;
+        if (getSelectedEquippedItem() != nullptr) count++;
+        if (getSelectedEquippedItem() != nullptr && canGiveSelectedItem()) count++;
+        return count;
+    }
     const InventorySlot* slot = getSelectedSlot();
     if (slot == nullptr) return 0;
     uint8_t count = 2;
+    if (isSelectedInventoryItemEquippable()) count++;
+    if (canGiveSelectedItem()) count++;
     if (slot->item.itemID == ITEM_POTION_CURE_LIGHT_WOUNDS &&
         (gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
         !isMultiplayerExplorationActive())
@@ -192,9 +250,33 @@ uint8_t getItemActionCount()
 
 ItemMenuAction getItemAction(uint8_t index)
 {
+    if (isEquipmentSelected())
+    {
+        if (getSelectedEquippedItem() != nullptr)
+        {
+            if (index == 0) return ITEM_MENU_UNEQUIP;
+            index--;
+            if (canGiveSelectedItem())
+            {
+                if (index == 0) return ITEM_MENU_GIVE;
+                index--;
+            }
+        }
+        return ITEM_MENU_CANCEL;
+    }
     const InventorySlot* slot = getSelectedSlot();
     if (index == 0) return ITEM_MENU_USE;
     index--;
+    if (isSelectedInventoryItemEquippable())
+    {
+        if (index == 0) return ITEM_MENU_EQUIP;
+        index--;
+    }
+    if (canGiveSelectedItem())
+    {
+        if (index == 0) return ITEM_MENU_GIVE;
+        index--;
+    }
     if (slot != nullptr &&
         slot->item.itemID == ITEM_POTION_CURE_LIGHT_WOUNDS &&
         (gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
@@ -217,6 +299,9 @@ const char* getItemActionName(ItemMenuAction action)
     switch (action)
     {
         case ITEM_MENU_USE: return "Use";
+        case ITEM_MENU_EQUIP: return "Equip";
+        case ITEM_MENU_UNEQUIP: return "Unequip";
+        case ITEM_MENU_GIVE: return "Give Item";
         case ITEM_MENU_THROW: return "Throw";
         case ITEM_MENU_DROP: return "Drop";
         default: return "Cancel";
@@ -273,6 +358,11 @@ bool canUseCombatItem(const Character& character)
 
 bool useCureLightWounds(Character& character)
 {
+    if (isCharacterInBeholderAntimagic(character)) {
+        setInventoryStatus("Antimagic suppresses potions.");
+        playSound(SoundEffect::ERROR);
+        return false;
+    }
     if (!hasItem(character, ITEM_POTION_CURE_LIGHT_WOUNDS))
     {
         setInventoryStatus("Potion is no longer available.");
@@ -526,6 +616,12 @@ void beginScrollAction(const ItemInstance& item)
         return;
     }
 
+    if (isCharacterInBeholderAntimagic(*inventoryMenu.character)) {
+        setInventoryStatus("Antimagic suppresses scrolls.");
+        playSound(SoundEffect::ERROR);
+        return;
+    }
+
     inventoryMenu.choosingScrollAction = true;
     inventoryMenu.scrollItem = item;
     inventoryMenu.scrollAction = 0;
@@ -689,6 +785,102 @@ void dropSelectedPlayerItem()
     if (combat.active) checkEndPlayerTurn();
 }
 
+bool canChangeSelectedEquipment(Entity*& combatPlayer)
+{
+    combatPlayer = nullptr;
+    if (!combat.active) return true;
+    if (getSelectedEquipmentSlot() == SLOT_ARMOR ||
+        (!isEquipmentSelected() && getSelectedSlot() != nullptr &&
+         getEquipmentSlot(getSelectedSlot()->item.itemID) == SLOT_ARMOR))
+    {
+        setInventoryStatus("Cannot change armor during combat.");
+        return false;
+    }
+    Entity* entity = getCurrentCombatant();
+    if (!isPlayerTurn() || !combat.waitingForPlayer || entity == nullptr ||
+        entity->type != ENTITY_PLAYER || inventoryMenu.character == nullptr ||
+        &entity->character != inventoryMenu.character ||
+        !canCharacterAct(entity->character) || entity->turn.standardActionUsed)
+    {
+        setInventoryStatus("No standard action available.");
+        return false;
+    }
+    combatPlayer = entity;
+    return true;
+}
+
+void finishEquipmentChange(Entity* combatPlayer)
+{
+    setInventoryStatus("Equipment changed.");
+    if (combatPlayer != nullptr)
+    {
+        combatPlayer->turn.standardActionUsed = true;
+        combat.waitingForPlayer = true;
+        checkEndPlayerTurn();
+    }
+    clampInventorySelection();
+}
+
+void equipSelectedPlayerItem()
+{
+    const InventorySlot* slot = getSelectedSlot();
+    if (slot == nullptr || inventoryMenu.character == nullptr) return;
+    Entity* combatPlayer = nullptr;
+    if (!canChangeSelectedEquipment(combatPlayer)) return;
+    const ItemInstance selected = slot->item;
+    const EquipResult result = equipItemWithResult(
+        *inventoryMenu.character, selected);
+    if (result == EQUIP_SUCCESS)
+    {
+        finishEquipmentChange(combatPlayer);
+        return;
+    }
+    if (result == EQUIP_TWO_HANDED_CONFLICT)
+        setInventoryStatus(getEquipmentSlot(selected.itemID) == SLOT_SHIELD
+            ? "Cannot use with two-handed weapon."
+            : "Cannot use with shield.");
+    else
+        setInventoryStatus("Equipment change failed.");
+    playSound(SoundEffect::ERROR);
+}
+
+void unequipSelectedPlayerItem()
+{
+    if (inventoryMenu.character == nullptr ||
+        getSelectedEquippedItem() == nullptr) return;
+    Entity* combatPlayer = nullptr;
+    if (!canChangeSelectedEquipment(combatPlayer)) return;
+    if (!unequipItem(*inventoryMenu.character, getSelectedEquipmentSlot()))
+    {
+        setInventoryStatus("Inventory is full.");
+        playSound(SoundEffect::ERROR);
+        return;
+    }
+    finishEquipmentChange(combatPlayer);
+}
+
+void giveSelectedPlayerItem()
+{
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    ItemInstance item = makeItemInstance(ITEM_NONE);
+    uint8_t quantity = 1;
+    EquipmentSlot equipmentSlot = NUM_EQUIPMENT_SLOTS;
+    if (const ItemInstance* equipped = getSelectedEquippedItem())
+    {
+        item = *equipped;
+        equipmentSlot = getSelectedEquipmentSlot();
+    }
+    else if (const InventorySlot* slot = getSelectedSlot())
+    {
+        item = slot->item;
+        quantity = slot->quantity;
+    }
+    if (!isValidItemInstance(item)) return;
+    closeInventoryMenu();
+    pfme::runtime::openNativeGiveItemMenu(item, quantity, equipmentSlot);
+#endif
+}
+
 void confirmItemAction()
 {
     const ItemMenuAction action = getItemAction(inventoryMenu.scrollAction);
@@ -698,6 +890,15 @@ void confirmItemAction()
     {
         case ITEM_MENU_USE:
             useSelectedPlayerItem();
+            break;
+        case ITEM_MENU_EQUIP:
+            equipSelectedPlayerItem();
+            break;
+        case ITEM_MENU_UNEQUIP:
+            unequipSelectedPlayerItem();
+            break;
+        case ITEM_MENU_GIVE:
+            giveSelectedPlayerItem();
             break;
         case ITEM_MENU_THROW:
             closeInventoryMenu();
@@ -714,7 +915,7 @@ void confirmItemAction()
 
 void beginItemAction()
 {
-    if (getSelectedSlot() == nullptr)
+    if (getSelectedSlot() == nullptr && !isEquipmentSelected())
     {
         setInventoryStatus("No item selected.");
         return;
@@ -840,7 +1041,7 @@ void drawClippedText(const char* text, uint8_t maxCharacters)
 const char* getInventoryTitle()
 {
     if (inventoryMenu.mode == INVENTORY_MENU_PLAYER)
-        return "Inventory";
+        return "Inventory & Equipment";
 
     return "Loot";
 }
@@ -852,6 +1053,14 @@ const char* getSelectedDescription()
 
     if (isTakeAllSelected())
         return "Take every item that fits in your pack.";
+
+    if (isEquipmentSelected())
+    {
+        const ItemInstance* equipped = getSelectedEquippedItem();
+        const Item* item = equipped != nullptr ? getItem(equipped->itemID) : nullptr;
+        return item != nullptr && item->description != nullptr
+            ? item->description : "Empty equipment slot.";
+    }
 
     const InventorySlot* slot = getSelectedSlot();
     const Item* item =
@@ -895,14 +1104,36 @@ void drawInventoryRow(uint8_t row, uint8_t entryIndex)
         return;
     }
 
+    if (inventoryMenu.mode == INVENTORY_MENU_PLAYER &&
+        entryIndex < EQUIPMENT_ENTRY_COUNT)
+    {
+        static const char* slotNames[EQUIPMENT_ENTRY_COUNT] =
+            { "Melee", "Ranged", "Armor", "Shield" };
+        const ItemInstance& equipped = inventoryMenu.character->equipment.equipped[
+            inventoryEquipmentSlots[entryIndex]];
+        char equippedName[48] = "Empty";
+        if (equipped.itemID != ITEM_NONE)
+            formatItemInstanceName(equipped, equippedName,
+                                   sizeof(equippedName), true);
+        char rowText[64];
+        snprintf(rowText, sizeof(rowText), "[%c] %s: %s",
+                 equipped.itemID != ITEM_NONE ? 'E' : ' ',
+                 slotNames[entryIndex], equippedName);
+        drawClippedText(rowText, 26);
+        return;
+    }
+
     const InventorySlot* slot = nullptr;
 
     if (inventoryMenu.mode == INVENTORY_MENU_PLAYER)
     {
         if (inventoryMenu.character != nullptr &&
-            entryIndex < inventoryMenu.character->inventory.itemCount)
+            entryIndex >= EQUIPMENT_ENTRY_COUNT &&
+            entryIndex - EQUIPMENT_ENTRY_COUNT <
+                inventoryMenu.character->inventory.itemCount)
         {
-            slot = &inventoryMenu.character->inventory.slots[entryIndex];
+            slot = &inventoryMenu.character->inventory.slots[
+                entryIndex - EQUIPMENT_ENTRY_COUNT];
         }
     }
     else if (isValidLootCorpse(inventoryMenu.corpse) &&
@@ -940,8 +1171,12 @@ void openPlayerInventoryMenu()
     inventoryMenu.mode = INVENTORY_MENU_PLAYER;
     inventoryMenu.character = getActivePlayerCharacter();
     inventoryMenu.corpse = nullptr;
-    inventoryMenu.cursorIndex = 0;
-    inventoryMenu.firstVisibleIndex = 0;
+    inventoryMenu.cursorIndex = inventoryMenu.character != nullptr &&
+                                inventoryMenu.character->inventory.itemCount > 0
+        ? EQUIPMENT_ENTRY_COUNT : 0;
+    inventoryMenu.firstVisibleIndex = inventoryMenu.cursorIndex >=
+                                      INVENTORY_VISIBLE_ROWS
+        ? inventoryMenu.cursorIndex - INVENTORY_VISIBLE_ROWS + 1 : 0;
     clearInventoryStatus();
     suppressMenuInputUntilRelease();
     needsRedraw = true;
@@ -978,6 +1213,8 @@ void closeInventoryMenu()
     inventoryMenu.cursorIndex = 0;
     inventoryMenu.firstVisibleIndex = 0;
     inventoryMenu.choosingScrollAction = false;
+    inventoryMenu.choosingItemAction = false;
+    inventoryMenu.scrollAction = 0;
     inventoryMenu.scrollItem = { ITEM_NONE, 0, WEAPON_PROPERTY_NONE };
     clearInventoryStatus();
 
@@ -1117,8 +1354,9 @@ void drawInventoryMenu()
                  MENU_HEADER_BG);
 
     tft.setTextColor(MENU_TEXT);
-    tft.setTextSize(2);
-    tft.setCursor(MENU_X + MENU_PADDING, MENU_Y + 4);
+    tft.setTextSize(inventoryMenu.mode == INVENTORY_MENU_PLAYER ? 1 : 2);
+    tft.setCursor(MENU_X + MENU_PADDING,
+                  MENU_Y + (inventoryMenu.mode == INVENTORY_MENU_PLAYER ? 7 : 4));
     tft.print(getInventoryTitle());
 
     if (inventoryMenu.mode == INVENTORY_MENU_LOOT &&

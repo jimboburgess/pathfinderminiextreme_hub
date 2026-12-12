@@ -89,16 +89,37 @@ uint8_t chooseDigit(NumberTileRule rule, bool safe, uint8_t minimumDigit,
     return count == 0 ? minimumDigit : choices[roll % count];
 }
 
-bool hasOppositePair(const DungeonRoom& room, Direction exitDirection)
+bool hasCrossingApproach(const DungeonRoom& room, Direction exitDirection)
 {
-    Direction entrance = DIR_SOUTH;
-    if (exitDirection == DIR_NORTH) entrance = DIR_SOUTH;
-    else if (exitDirection == DIR_SOUTH) entrance = DIR_NORTH;
-    else if (exitDirection == DIR_EAST) entrance = DIR_WEST;
-    else if (exitDirection == DIR_WEST) entrance = DIR_EAST;
     return room.connectionCount == 2 &&
-        getRoomConnection(room, exitDirection) != nullptr &&
-        getRoomConnection(room, entrance) != nullptr;
+        getRoomConnection(room, exitDirection) != nullptr;
+}
+
+Direction oppositeDirection(Direction direction)
+{
+    if (direction == DIR_NORTH) return DIR_SOUTH;
+    if (direction == DIR_SOUTH) return DIR_NORTH;
+    if (direction == DIR_EAST) return DIR_WEST;
+    return DIR_EAST;
+}
+
+bool hasNearSideApproach(
+    const DungeonRoom& room, const NumberTilePuzzleState& state)
+{
+    const Direction locked = static_cast<Direction>(state.lockedExitDirection);
+    for (uint8_t index = 0; index < room.connectionCount; ++index)
+    {
+        const RoomConnection& connection = room.connections[index];
+        if (connection.direction == locked) continue;
+        if (connection.direction == oppositeDirection(locked)) return true;
+        if (locked == DIR_EAST && connection.x < state.fieldX) return true;
+        if (locked == DIR_WEST &&
+            connection.x >= state.fieldX + state.fieldWidth) return true;
+        if (locked == DIR_SOUTH && connection.y < state.fieldY) return true;
+        if (locked == DIR_NORTH &&
+            connection.y >= state.fieldY + state.fieldHeight) return true;
+    }
+    return false;
 }
 
 void makeCrossingBarriers(DungeonRoom& room, const NumberTilePuzzleState& state)
@@ -176,7 +197,8 @@ Traversal traversalFor(Entity& actor) {
         actor.nativeNumberCurrentStep,actor.nativeNumberPreviousDigit,actor.nativeNumberCurrentDigit};
 #endif
     auto& r=dungeon.roomRuntime[dungeon.currentRoom];
-    return {r.numberCrossingActive,r.numberCurrentStep,r.numberPreviousDigit,r.numberCurrentDigit};
+    return {r.puzzle.number.crossingActive,r.puzzle.number.currentStep,
+        r.puzzle.number.previousDigit,r.puzzle.number.currentDigit};
 }
 void resetStatefulTraversal(Traversal runtime,
                             const NumberTilePuzzleState& state)
@@ -458,7 +480,7 @@ bool configureNumberTilePuzzleRoom(DungeonRoom& room, Direction exitDirection,
                                    uint16_t rollCount)
 {
     if (room.type != ROOM_PUZZLE || rolls == nullptr || rollCount == 0 ||
-        !hasOppositePair(room, exitDirection)) return false;
+        !hasCrossingApproach(room, exitDirection)) return false;
     DungeonRoom candidate = room;
     candidate.puzzleBypassed = false;
     candidate.puzzleType = PUZZLE_NUMBER_TILES;
@@ -502,6 +524,7 @@ bool configureNumberTilePuzzleRoom(DungeonRoom& room, Direction exitDirection,
         state.clueX = ROOM_WIDTH / 2;
         state.clueY = exitDirection == DIR_SOUTH ? 2 : ROOM_HEIGHT - 3;
     }
+    if (!hasNearSideApproach(candidate, state)) return false;
     if (candidate.map.tiles[state.clueY][state.clueX] != TILE_FLOOR) return false;
 
     bool path[NUMBER_FIELD_STORAGE_HEIGHT][NUMBER_FIELD_STORAGE_WIDTH] = {};
@@ -608,6 +631,35 @@ bool configureNumberTilePuzzleRoom(DungeonRoom& room, Direction exitDirection,
         !validateRoomConnectivity(candidate)) return false;
     room = candidate;
     return true;
+}
+
+bool isNumberTilePuzzleLayoutEligible(
+    const DungeonRoom& room, Direction lockedExitDirection)
+{
+    return hasCrossingApproach(room, lockedExitDirection);
+}
+
+bool alignNumberTilePuzzleApproach(
+    DungeonRoom& room, Direction lockedExitDirection)
+{
+    if (!hasCrossingApproach(room, lockedExitDirection)) return false;
+    const Direction opposite = oppositeDirection(lockedExitDirection);
+    for (uint8_t index = 0; index < room.connectionCount; ++index)
+    {
+        RoomConnection& connection = room.connections[index];
+        if (connection.direction == lockedExitDirection) continue;
+        if (connection.direction == opposite) return true;
+        if (lockedExitDirection == DIR_EAST)
+            connection.x = 2;
+        else if (lockedExitDirection == DIR_WEST)
+            connection.x = ROOM_WIDTH - 3;
+        else if (lockedExitDirection == DIR_SOUTH)
+            connection.y = 2;
+        else
+            connection.y = ROOM_HEIGHT - 3;
+        return true;
+    }
+    return false;
 }
 
 bool isNumberTilePuzzleRoom(const DungeonRoom& room)

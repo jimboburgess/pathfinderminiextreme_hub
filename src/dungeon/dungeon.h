@@ -18,6 +18,7 @@
 #include "numbertilepuzzle.h"
 #include "brazierpuzzle.h"
 #include "entitypersistence.h"
+#include "dungeonthemes.h"
 
 constexpr uint8_t ROOM_WIDTH = 15;
 constexpr uint8_t ROOM_HEIGHT = 14;
@@ -28,14 +29,6 @@ constexpr uint16_t DUNGEON_PIXEL_HEIGHT = ROOM_HEIGHT * TILE_SIZE;
 //==================================================
 // Rooms
 //==================================================
-enum EncounterTheme : uint8_t {
-    ENCOUNTER_NONE,
-    ENCOUNTER_GOBLIN,
-    ENCOUNTER_UNDEAD,
-    ENCOUNTER_ABERRATION,
-    ENCOUNTER_SPIDER
-};
-
 enum RoomShape : uint8_t {
     SHAPE_SQUARE,
     SHAPE_CROSS,
@@ -168,6 +161,28 @@ static_assert(sizeof(CompactDungeonRoomEntityStorage) <=
 
 // Room-owned occupants are compact while inactive. Full Entity objects exist
 // only in Dungeon::activeDungeonEntities for the currently loaded room.
+struct NumberPuzzleRuntime
+{
+    bool crossingActive = false;
+    uint8_t currentStep = 0;
+    uint8_t previousDigit = 0;
+    uint8_t currentDigit = 0;
+};
+
+struct RiddleDoorRuntime
+{
+    uint16_t openingStartedAt = 0;
+    uint8_t state = 0;
+};
+
+union DungeonPuzzleRuntime
+{
+    NumberPuzzleRuntime number;
+    RiddleDoorRuntime riddleDoor;
+
+    constexpr DungeonPuzzleRuntime() : number{} {}
+};
+
 struct DungeonRoomRuntime
 {
     DungeonRoomEntityStorage entityStorage;
@@ -176,10 +191,9 @@ struct DungeonRoomRuntime
     bool persistenceReady = false;
     // Only the currently matched prefix is retained; wrong input resets it.
     uint8_t bellEnteredCount = 0;
-    bool numberCrossingActive = false;
-    uint8_t numberCurrentStep = 0;
-    uint8_t numberPreviousDigit = 0;
-    uint8_t numberCurrentDigit = 0;
+    // Puzzle types are mutually exclusive per room, so their transient state
+    // shares four bytes instead of reserving memory for every puzzle system.
+    DungeonPuzzleRuntime puzzle;
 };
 
 struct Dungeon {
@@ -203,6 +217,9 @@ struct Dungeon {
     // Rolled once per new run and copied to every combat, ambush, and boss
     // room. This is separate from the loot system's DungeonTheme.
     EncounterTheme encounterTheme = ENCOUNTER_NONE;
+    // The generating player's level is the existing dungeon difficulty input.
+    // Capture it once so later rooms keep the same encounter eligibility.
+    uint8_t encounterLevel = 1;
     // Rolled once when a new dungeon is generated. Room terrain itself stores
     // the selected room/patch layout for the lifetime of the run.
     bool hasRubbleTheme = false;
@@ -217,28 +234,46 @@ struct DungeonRubblePlan
     bool middleRooms[MIDDLE_ROOM_COUNT] = {};
 };
 
+struct DungeonPuzzleGenerationStatistics
+{
+    struct Diagnostic
+    {
+        uint8_t roomIndex = NO_ROOM;
+        DungeonPuzzleType initiallySelectedType = PUZZLE_NONE;
+        DungeonPuzzleType plannedType = PUZZLE_NONE;
+        DungeonPuzzleType generatedType = PUZZLE_NONE;
+        uint8_t doorwayMask = 0;
+        uint8_t failureReason = 0;
+        bool numberTileEligible = false;
+        bool usedFallback = false;
+    };
+
+    uint8_t requestedRooms = 0;
+    uint8_t configuredRooms = 0;
+    uint8_t failedRooms = 0;
+    uint8_t fallbackSelections = 0;
+    uint8_t relocatedNumberRooms = 0;
+    uint8_t geometryReservedNumberRooms = 0;
+    uint8_t diagnosticCount = 0;
+    uint8_t preferredSelections[5] = {};
+    Diagnostic diagnostics[MAX_ROOMS] = {};
+};
+
 extern Dungeon dungeon;
 
 const char* roomTypeName(RoomType type);
-const char* encounterThemeName(EncounterTheme theme);
-EncounterTheme selectDungeonEncounterTheme(uint8_t roll);
-EncounterTheme rollDungeonEncounterTheme();
 EncounterTheme encounterThemeForRoom(
     RoomType roomType,
     EncounterTheme dungeonTheme);
-MonsterID getThemedMonster(EncounterTheme theme, uint8_t spawnIndex);
-MonsterID getThemedBossMonster(EncounterTheme theme, uint8_t spawnIndex);
-constexpr uint8_t getThemedBossMonsterCount(EncounterTheme theme)
-{
-    return theme == ENCOUNTER_SPIDER ? 2 : 3;
-}
 DungeonRubblePlan createDungeonRubblePlan(
     uint8_t themeRoll,
     uint8_t guaranteedMiddleRoomRoll,
     uint8_t optionalRoomChanceRoll,
     uint8_t optionalMiddleRoomRoll);
 void enterDungeon();
-void generateDungeon(Dungeon& dungeon);
+void generateDungeon(
+    Dungeon& dungeon,
+    DungeonPuzzleGenerationStatistics* puzzleStatistics = nullptr);
 void generateRoom(DungeonRoom& room);
 bool loadRoom(Dungeon& dungeon, RoomEntry entry);
 bool persistActiveDungeonRoom(Dungeon& dungeon);

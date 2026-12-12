@@ -66,7 +66,8 @@ Entity* spawnMonster(
     uint8_t& entityCount,
     MonsterID monsterID,
     uint8_t x,
-    uint8_t y)
+    uint8_t y,
+    MonsterVariant variant)
 {
     const Monster* monster = getMonster(monsterID);
 
@@ -85,7 +86,7 @@ Entity* spawnMonster(
     if (entity == nullptr)
         return nullptr;
 
-    if (!initializeMonsterDefinitionState(*entity, monsterID))
+    if (!initializeMonsterDefinitionState(*entity, monsterID, variant))
     {
         removeEntity(*entity);
         return nullptr;
@@ -103,26 +104,43 @@ Entity* spawnMonster(
 
     // Roll the definition's intended hit-die calculation exactly once, then
     // explicitly initialize both runtime health fields from that result.
-    const uint16_t maxHP = getMonsterMaxHP(*monster);
+    Monster effective = *monster;
+    effective.hitDice = getMonsterVariantHitDice(*monster, variant);
+    effective.abilities.constitution = entity->character.abilities.constitution;
+    const uint16_t maxHP = getMonsterMaxHP(effective);
     entity->character.health.maxHP = maxHP;
     entity->character.health.currentHP = entity->character.health.maxHP;
 
     return entity;
 }
 
-bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID)
+bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
+                                      MonsterVariant variant)
 {
     const Monster* monster = getMonster(monsterID);
-    if (monster == nullptr || monster->hitDice == 0) return false;
+    if (monster == nullptr || monster->hitDice == 0 ||
+        variant > MONSTER_LEGENDARY ||
+        (variant != MONSTER_STANDARD &&
+         (!(isGoblinoidMonster(monsterID) ||
+            isUndeadVariantMonster(monsterID) ||
+            isAberrationVariantMonster(monsterID)) ||
+          (monster->isBoss && !isAberrationVariantMonster(monsterID)))))
+        return false;
 
     entity.monsterID = monsterID;
+    entity.monsterVariant = variant;
     entity.monster = monster;
     entity.sprite = monster->sprite;
     entity.spriteWidth = SPRITE_W;
     entity.spriteHeight = SPRITE_H;
     if (monsterID == MONSTER_GIANT_SPIDER ||
         monsterID == MONSTER_GIANT_SPIDER_QUEEN ||
-        monsterID == MONSTER_SPECTATOR)
+        monsterID == MONSTER_SPECTATOR ||
+        monsterID == MONSTER_BEHOLDER ||
+        monsterID == MONSTER_ELDER_BEHOLDER ||
+        monsterID == MONSTER_ANCIENT_ABOLETH ||
+        monsterID == MONSTER_ELDRITCH_HORROR ||
+        monsterID == MONSTER_ABOLETH)
     {
         entity.spriteWidth = LRGSPRITE_W;
         entity.spriteHeight = LRGSPRITE_H;
@@ -137,6 +155,38 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID)
     entity.character.magic.maxMP = monster->maxMP;
     entity.character.magic.currentMP = monster->maxMP;
 
+    const MonsterVariantProgression progression =
+        monsterVariantProgressionFor(*monster, variant);
+    if (variant != MONSTER_STANDARD)
+    {
+        uint8_t& primary = monster->casterLevel != 0
+            ? (monster->arcaneUsesCharisma
+                ? entity.character.abilities.charisma
+                : isUndeadVariantMonster(monsterID)
+                    ? entity.character.abilities.intelligence
+                    : entity.character.abilities.wisdom)
+            : (monsterID == MONSTER_INTELLECT_DEVOURER
+                ? entity.character.abilities.intelligence
+                : monsterID == MONSTER_RUST_MONSTER ||
+                  monsterID == MONSTER_DARKMANTLE
+                ? entity.character.abilities.dexterity
+                : monster->weapon == ITEM_LONGBOW ||
+               monster->weapon == ITEM_SHORTBOW ||
+               monsterID == MONSTER_WRAITH
+                ? entity.character.abilities.dexterity
+                : entity.character.abilities.strength);
+        if (primary != 0)
+            primary += progression.primaryAbility;
+        if (entity.character.abilities.constitution != 0)
+            entity.character.abilities.constitution += progression.constitution;
+        if (monster->casterLevel != 0)
+        {
+            entity.character.level += progression.casterLevels;
+            entity.character.magic.maxMP += progression.magicPoints;
+            entity.character.magic.currentMP = entity.character.magic.maxMP;
+        }
+    }
+
     entity.character.equipment = EquipmentData{};
     const Weapon* weapon = getWeapon(monster->weapon);
     const EquipmentSlot weaponSlot = weapon != nullptr &&
@@ -146,6 +196,31 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID)
         makeItemInstance(monster->weapon);
     entity.character.equipment.equipped[SLOT_ARMOR] =
         makeItemInstance(monster->armor);
+    entity.character.equipment.equipped[SLOT_SHIELD] =
+        makeItemInstance(monster->shield);
+    if (variant != MONSTER_STANDARD)
+    {
+        entity.character.equipment.equipped[weaponSlot].enhancementBonus =
+            progression.weaponEnhancement;
+        if (monster->armor != ITEM_NONE)
+            entity.character.equipment.equipped[SLOT_ARMOR].enhancementBonus =
+                progression.armorEnhancement;
+    }
+    // Boss AC values are complete unbuffed targets; only weapons receive
+    // enhancement. This avoids counting armor twice in getEntityArmorClass.
+    if (monster->isBoss && variant == MONSTER_STANDARD)
+    {
+        const int bonus = monsterID == MONSTER_HOBGOBLIN_WARLORD ? 2 :
+            monsterID == MONSTER_BUGBEAR_CHAMPION ? 3 :
+            monsterID == MONSTER_LEGENDARY_WARLORD ? 5 :
+            monsterID == MONSTER_DEATH_KNIGHT ? 3 :
+            monsterID == MONSTER_LICH ? 2 :
+            monsterID == MONSTER_ANCIENT_LICH ? 4 : 0;
+        entity.character.equipment.equipped[weaponSlot].enhancementBonus = bonus;
+        if (bonus != 0 && monster->armor != ITEM_NONE)
+            entity.character.equipment.equipped[SLOT_ARMOR].enhancementBonus =
+                bonus;
+    }
     return true;
 }
 
@@ -221,6 +296,12 @@ Entity* getEntityAt(
     for (uint8_t i = 0; i < entityCount; i++)
     {
         if (!entities[i].active)
+            continue;
+
+        // Aboleth images are visual targets, not collision occupants.
+        if ((entities[i].monsterID == MONSTER_ABOLETH ||
+             entities[i].monsterID == MONSTER_ANCIENT_ABOLETH) &&
+            hasCondition(entities[i].character,CONDITION_ABOLETH_IMAGE))
             continue;
 
         if (!entityOccupiesTile(entities[i], x, y))
@@ -339,7 +420,16 @@ const char* getEntityName(const Entity* entity)
 
             if (monster != nullptr)
             {
-                return monster->name;
+                if (entity->monsterVariant == MONSTER_STANDARD)
+                    return monster->name;
+                static char names[4][48];
+                static uint8_t nextName = 0;
+                char* name = names[nextName++ % 4];
+                snprintf(name, 48, "%s %s",
+                    entity->monsterVariant == MONSTER_VETERAN ? "Veteran" :
+                    entity->monsterVariant == MONSTER_ELITE ? "Elite" :
+                    "Legendary", monster->name);
+                return name;
             }
 
             return "Monster";

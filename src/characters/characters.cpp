@@ -3,9 +3,11 @@
 //
 
 #include "characters.h"
+#include "dungeon/corrosion.h"
 #include "combat_rules.h"
 #include "data/progression.h"
 #include "graphics/sprites.h"
+#include "dungeon/aberrationabilities.h"
 
 #include <cstring>
 
@@ -425,14 +427,21 @@ const Shield* getEquippedShield(const Character& character)
 
 int getArmorClass(const Character& character, int dodgeBonus)
 {
+    const bool antimagic = isCharacterInBeholderAntimagic(character);
     const Armor* armor = getEquippedArmor(character);
     const Shield* shield = getEquippedShield(character);
     int armorBonus = armor ? armor->armorBonus +
-        character.equipment.equipped[SLOT_ARMOR].enhancementBonus : 0;
+        (antimagic ? 0 : character.equipment.equipped[SLOT_ARMOR].enhancementBonus) -
+        getEquipmentCorrosionPenalty(character, SLOT_ARMOR) : 0;
     int shieldBonus = shield ? shield->shieldBonus +
-        character.equipment.equipped[SLOT_SHIELD].enhancementBonus : 0;
-    int naturalArmor = 0;
-    int deflectionBonus = 0;
+        (antimagic ? 0 : character.equipment.equipped[SLOT_SHIELD].enhancementBonus) -
+        getEquipmentCorrosionPenalty(character, SLOT_SHIELD) : 0;
+    const int magicalArmor = getConditionArmorBonus(character);
+    const int magicalShield = getConditionShieldBonus(character);
+    if (magicalArmor > armorBonus) armorBonus = magicalArmor;
+    if (magicalShield > shieldBonus) shieldBonus = magicalShield;
+    int naturalArmor = getConditionNaturalArmorBonus(character);
+    int deflectionBonus = getConditionDeflectionBonus(character);
     int sizeModifier = 0;
 
     return calculateArmorClass(
@@ -441,21 +450,21 @@ int getArmorClass(const Character& character, int dodgeBonus)
         shieldBonus,
         naturalArmor,
         deflectionBonus,
-        dodgeBonus,
+        dodgeBonus + getConditionDodgeArmorClassModifier(character),
         sizeModifier);
 }
 
 int getTouchArmorClass(const Character& character, int dodgeBonus)
 {
-    const int deflectionBonus = 0;
+    const int deflectionBonus = getConditionDeflectionBonus(character);
     const int sizeModifier = 0;
 
     return calculateTouchArmorClass(
         getAbilityModifier(character, ABILITY_DEXTERITY),
         deflectionBonus,
-        dodgeBonus,
+        dodgeBonus + getConditionDodgeArmorClassModifier(character),
         sizeModifier,
-        getConditionArmorClassModifier(character));
+        0);
 }
 
 int getMeleeAttackBonus(const Character& character)
@@ -465,13 +474,20 @@ int getMeleeAttackBonus(const Character& character)
     const Weapon* weaponData = getWeapon(weapon.itemID);
     int weaponEnhancement = weaponData != nullptr
         ? getItemWeaponAttackBonus(weapon) : 0;
+    if (isCharacterInBeholderAntimagic(character) &&
+        weapon.enhancementBonus > 0) {
+        ItemInstance mundane = weapon;
+        mundane.enhancementBonus = 0;
+        weaponEnhancement = getItemWeaponAttackBonus(mundane);
+    }
     int fighterBonus = weaponData != nullptr
         ? getFighterWeaponAttackBonus(character, *weaponData) : 0;
 
     return calculateAttackBonus(
         getBaseAttackBonus(character.characterClass, character.level),
         getAbilityModifier(character, ABILITY_STRENGTH),
-        weaponEnhancement,
+        weaponEnhancement - getEquipmentCorrosionPenalty(character,
+            SLOT_MELEE_WEAPON),
         fighterBonus,
         getConditionAttackModifier(character));
 }
@@ -483,13 +499,20 @@ int getRangedAttackBonus(const Character& character)
     const Weapon* weaponData = getWeapon(weapon.itemID);
     int weaponEnhancement = weaponData != nullptr
         ? getItemWeaponAttackBonus(weapon) : 0;
+    if (isCharacterInBeholderAntimagic(character) &&
+        weapon.enhancementBonus > 0) {
+        ItemInstance mundane = weapon;
+        mundane.enhancementBonus = 0;
+        weaponEnhancement = getItemWeaponAttackBonus(mundane);
+    }
     int fighterBonus = weaponData != nullptr
         ? getFighterWeaponAttackBonus(character, *weaponData) : 0;
 
     return calculateAttackBonus(
         getBaseAttackBonus(character.characterClass, character.level),
         getAbilityModifier(character, ABILITY_DEXTERITY),
-        weaponEnhancement,
+        weaponEnhancement - getEquipmentCorrosionPenalty(character,
+            SLOT_RANGED_WEAPON),
         fighterBonus,
         getConditionAttackModifier(character));
 }
@@ -696,7 +719,13 @@ int getSkillBonus(const Character& character,
     return getSkillRank(aptitude,
                         character.level)
          + getAbilityModifier(character,
-                              ability);
+                              ability)
+         - (hasCondition(character, CONDITION_SICKENED) ? 2 : 0)
+         - (ability == ABILITY_INTELLIGENCE &&
+            hasCondition(character, CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0)
+         + (skill == SKILL_STEALTH &&
+            character.equipment.equipped[SLOT_MELEE_WEAPON].itemID == ITEM_WINTERS_WHISPER
+                ? 2 : 0);
 }
 
 //==================================================
@@ -730,7 +759,8 @@ int getWillSave(const Character& character)
             character.characterClass,
             SAVE_WILL,
             character.level),
-        getAbilityModifier(character, ABILITY_WISDOM));
+        getAbilityModifier(character, ABILITY_WISDOM)) -
+        (hasCondition(character, CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0);
 }
 
 //==================================================
@@ -901,8 +931,9 @@ EquipResult getEquipmentCompatibility(const Character& character,
 }
 
 EquipResult equipItemWithResult(Character& character,
-                               const ItemInstance& item)
+                               const ItemInstance& selectedItem)
 {
+    const ItemInstance item = selectedItem;
     if (!hasItem(character, item))
         return EQUIP_NOT_OWNED;
 
@@ -1094,6 +1125,12 @@ bool addItemToSlots(
         return false;
     }
 
+    if (isUniqueWeapon(item.itemID)) {
+        if (quantity != 1) return false;
+        for (uint8_t i = 0; i < itemCount; ++i)
+            if (slots[i].item.itemID == item.itemID) return false;
+    }
+
     if (isStackableItem(item))
     {
         for (uint8_t i = 0; i < itemCount; i++)
@@ -1177,10 +1214,11 @@ static bool removeItemFromSlotsInternal(
     InventorySlot slots[],
     uint8_t& itemCount,
     uint8_t capacity,
-    const ItemInstance& item,
+    const ItemInstance& selectedItem,
     bool matchExactInstance,
     uint8_t quantity)
 {
+    const ItemInstance item = selectedItem;
     if (!isValidInventoryItem(item) || quantity == 0 || itemCount > capacity)
     {
         return false;

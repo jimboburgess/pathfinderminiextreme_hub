@@ -38,14 +38,12 @@ void adoptNativeForestActor(PlayerID,Entity*);
 void invalidateNativeRoomView();
 // Local test diagnostics; never accepted from clients or published via protocol.
 bool nativePartySnapshot(PlayerID,PartySnapshot&);
-bool canOpenNativeTradeMenu();
-void openNativeTradeMenu();
-TradeResult proposeNativeTrade(
-    PlayerID recipient,
-    const TradeOfferLine* lines,
-    uint8_t lineCount,
-    uint32_t& offerID);
-TradeResult respondToNativeTrade(bool accept);
-bool cancelNativeTrade();
-const TradeOffer* pendingNativeTrade(PlayerID player);
+bool canGiveNativeItem();
+bool openNativeGiveItemMenu(const ItemInstance& item,
+                            uint8_t quantity,
+                            EquipmentSlot equipmentSlot);
+ItemGiveResult giveNativeItem(PlayerID recipient,
+                              const ItemInstance& item,
+                              uint8_t quantity,
+                              EquipmentSlot equipmentSlot);
 }}

@@ -151,6 +151,17 @@ void test_puzzle_selector_boundaries_are_34_33_33_without_a_none_hole()
     }
 }
 
+void test_puzzle_selector_renormalizes_after_excluding_used_types()
+{
+    uint8_t counts[5] = {};
+    const uint8_t excluded = dungeonPuzzleTypeMask(PUZZLE_BELLS);
+    for (uint8_t roll = 0; roll < 100; ++roll)
+        ++counts[selectRandomPuzzleType(roll, excluded)];
+    TEST_ASSERT_EQUAL_UINT8(0, counts[PUZZLE_BELLS]);
+    TEST_ASSERT_EQUAL_UINT8(50, counts[PUZZLE_NUMBER_TILES]);
+    TEST_ASSERT_EQUAL_UINT8(50, counts[PUZZLE_BRAZIERS]);
+}
+
 void test_each_registered_type_configures_and_clears_other_blueprints()
 {
     uint8_t rolls[PUZZLE_GENERATION_ROLL_COUNT];
@@ -204,11 +215,50 @@ void test_ineligible_preference_tries_each_other_type_once()
     prepareSquareRoom(room, false);
     uint8_t rolls[PUZZLE_GENERATION_ROLL_COUNT];
     fillRolls(rolls, 29);
+    PuzzleRoomGenerationReport report{};
     TEST_ASSERT_TRUE(configureRotatingPuzzleRoom(
         room, PUZZLE_NUMBER_TILES, DIR_EAST, 5,
-        rolls, sizeof(rolls)));
+        rolls, sizeof(rolls), 0, &report));
     TEST_ASSERT_EQUAL(PUZZLE_BRAZIERS, room.puzzleType);
     TEST_ASSERT_TRUE(isBrazierPuzzleRoom(room));
+    TEST_ASSERT_TRUE(report.usedFallback);
+    TEST_ASSERT_EQUAL(PUZZLE_NUMBER_TILES, report.preferredType);
+    TEST_ASSERT_EQUAL(PUZZLE_BRAZIERS, report.selectedType);
+    TEST_ASSERT_EQUAL_UINT8(2, report.attemptCount);
+}
+
+void test_fallback_avoids_a_puzzle_type_already_used_in_the_dungeon()
+{
+    DungeonRoom room;
+    prepareSquareRoom(room, false);
+    uint8_t rolls[PUZZLE_GENERATION_ROLL_COUNT];
+    fillRolls(rolls, 29);
+    PuzzleRoomGenerationReport report{};
+    TEST_ASSERT_TRUE(configureRotatingPuzzleRoom(
+        room, PUZZLE_NUMBER_TILES, DIR_EAST, 5,
+        rolls, sizeof(rolls), dungeonPuzzleTypeMask(PUZZLE_BRAZIERS),
+        &report));
+    TEST_ASSERT_EQUAL(PUZZLE_BELLS, room.puzzleType);
+    TEST_ASSERT_EQUAL(PUZZLE_BELLS, report.selectedType);
+    TEST_ASSERT_TRUE(report.usedFallback);
+}
+
+void test_number_puzzle_accepts_a_two_door_turn_layout()
+{
+    DungeonRoom room;
+    prepareSquareRoom(room);
+    room.map.tiles[6][0] = TILE_WALL;
+    room.map.tiles[0][7] = TILE_DOOR;
+    room.connections[1] = {DIR_NORTH, 7, 0};
+    uint8_t rolls[PUZZLE_GENERATION_ROLL_COUNT];
+    fillRolls(rolls, 17);
+    TEST_ASSERT_TRUE(isNumberTilePuzzleLayoutEligible(room, DIR_EAST));
+    TEST_ASSERT_TRUE(alignNumberTilePuzzleApproach(room, DIR_EAST));
+    TEST_ASSERT_EQUAL_UINT8(2, room.connections[1].x);
+    TEST_ASSERT_TRUE(configureSelectedPuzzleRoom(
+        room, PUZZLE_NUMBER_TILES, DIR_EAST, 8,
+        rolls, sizeof(rolls)));
+    TEST_ASSERT_TRUE(isNumberTilePuzzleRoom(room));
 }
 
 void test_no_eligible_type_falls_back_to_plain_traversable_empty_room()
@@ -268,7 +318,7 @@ void test_entry_instruction_dispatch_preserves_riddleman_dialogue()
         "Match the tones. Ring the bells in the same order.",
         getPuzzleEntryInstruction(PUZZLE_BELLS));
     TEST_ASSERT_EQUAL_STRING(
-        "Follow the rule. Cross using only the correct numbers.",
+        "Read the plaque. Cross the numbered stones.",
         getPuzzleEntryInstruction(PUZZLE_NUMBER_TILES));
     TEST_ASSERT_EQUAL_STRING(
         "Light all the braziers at the same time.",
@@ -282,8 +332,11 @@ void setup()
     UNITY_BEGIN();
     RUN_TEST(test_middle_room_category_boundaries_remain_thirty_thirty_thirty_ten);
     RUN_TEST(test_puzzle_selector_boundaries_are_34_33_33_without_a_none_hole);
+    RUN_TEST(test_puzzle_selector_renormalizes_after_excluding_used_types);
     RUN_TEST(test_each_registered_type_configures_and_clears_other_blueprints);
     RUN_TEST(test_ineligible_preference_tries_each_other_type_once);
+    RUN_TEST(test_fallback_avoids_a_puzzle_type_already_used_in_the_dungeon);
+    RUN_TEST(test_number_puzzle_accepts_a_two_door_turn_layout);
     RUN_TEST(test_no_eligible_type_falls_back_to_plain_traversable_empty_room);
     RUN_TEST(test_completion_dispatch_never_completes_an_unsolved_empty_puzzle_room);
     RUN_TEST(test_entry_instruction_dispatch_preserves_riddleman_dialogue);

@@ -151,11 +151,11 @@ const Ability abilityDatabase[] =
     }, // ABILITY_EXPEDITIOUS_RETREAT
 
     {
-        ABILITY_GREASE,"Grease","Creates slippery 3x3 ground for 3 rounds. Reflex or fall.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_AREA,TARGET_AREA,DURATION_ROUNDS,{{ EFFECT_PRONE, DAMAGE_NONE, 0, 0, 0, CONDITION_PRONE },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_NONE,ABILITY_CATEGORY_SPELL,6,SAVE_REFLEX,1,MAP_EFFECT_GREASE,3
+        ABILITY_GREASE,"Grease","Creates slippery 3x3 ground for 1 round per caster level. Reflex or fall.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_AREA,TARGET_AREA,DURATION_ROUNDS,{{ EFFECT_PRONE, DAMAGE_NONE, 0, 0, 0, CONDITION_PRONE },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_NONE,ABILITY_CATEGORY_SPELL,6,SAVE_REFLEX,1,MAP_EFFECT_GREASE,3
     }, // ABILITY_GREASE
 
     {
-        ABILITY_MAGE_ARMOR,"Mage Armor","Touched ally gains +4 AC for 10 rounds.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_ALLY,DURATION_COMBAT,{{ EFFECT_BUFF_AC, DAMAGE_NONE, 4, 0, 10 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_BLESS
+        ABILITY_MAGE_ARMOR,"Mage Armor","Touched ally gains a +4 armor bonus for 1 hour per caster level.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_ALLY,DURATION_COMBAT,{{ EFFECT_BUFF_AC, DAMAGE_NONE, 4, 0, 10, CONDITION_MAGE_ARMOR },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_BLESS
     }, // ABILITY_MAGE_ARMOR
 
     {
@@ -179,7 +179,7 @@ const Ability abilityDatabase[] =
     }, // ABILITY_REMOVE_FEAR
 
     {
-        ABILITY_SHIELD,"Shield","Gain +4 AC for 10 rounds.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_SELF,DURATION_COMBAT,{{ EFFECT_BUFF_AC, DAMAGE_NONE, 4, 0, 10 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_BLESS
+        ABILITY_SHIELD,"Shield","Gain a +4 shield bonus for 1 minute per caster level.",ABILITY_ARCANE,1,2,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_SELF,DURATION_COMBAT,{{ EFFECT_BUFF_AC, DAMAGE_NONE, 4, 0, 10, CONDITION_SHIELD },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 },{ EFFECT_NONE, DAMAGE_NONE, 0, 0, 0 }},1,ANIM_BLESS
     }, // ABILITY_SHIELD
 
     {
@@ -291,7 +291,7 @@ const Ability abilityDatabase[] =
     }, // ABILITY_FIREBALL
 
     {
-        ABILITY_HASTE,"Haste","Ally gains +6 speed, +1 attack/AC and a bonus attack for 5 rounds.",ABILITY_ARCANE,3,6,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_ALLY,DURATION_COMBAT,{{ EFFECT_BUFF_SPEED, DAMAGE_NONE, 6, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_BONUS_ATTACK, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_ATTACK, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_AC, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED }},4,ANIM_BLESS
+        ABILITY_HASTE,"Haste","Ally gains +6 speed, +1 attack/AC and a bonus attack for 1 round per caster level.",ABILITY_ARCANE,3,6,ACTION_STANDARD,DELIVERY_TOUCH,TARGET_ALLY,DURATION_COMBAT,{{ EFFECT_BUFF_SPEED, DAMAGE_NONE, 6, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_BONUS_ATTACK, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_ATTACK, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED },{ EFFECT_BUFF_AC, DAMAGE_NONE, 1, 0, 5, CONDITION_HASTED }},4,ANIM_BLESS
     }, // ABILITY_HASTE
 
     {
@@ -478,6 +478,63 @@ const char* getAbilityName(AbilityID id)
         return "Unknown";
 
     return ability->name;
+}
+
+int getAbilityDurationRounds(AbilityID id, int casterLevel,
+                             int configuredRounds)
+{
+    if (casterLevel < 1)
+        casterLevel = 1;
+
+    switch (id)
+    {
+        case ABILITY_GREASE:
+        case ABILITY_RAY_OF_ENFEEBLEMENT:
+        case ABILITY_FLAMING_SPHERE:
+        case ABILITY_HASTE:
+        case ABILITY_HOLD_PERSON:
+        case ABILITY_STINKING_CLOUD:
+        case ABILITY_FIRE_SHIELD:
+        case ABILITY_GREATER_INVISIBILITY:
+        case ABILITY_WALL_OF_FIRE:
+        case ABILITY_ACID_FOG:
+            return casterLevel;
+
+        case ABILITY_BANE:
+        case ABILITY_BLESS:
+        case ABILITY_DOOM:
+        case ABILITY_EXPEDITIOUS_RETREAT:
+        case ABILITY_OBSCURING_MIST:
+        case ABILITY_REDUCE_PERSON:
+        case ABILITY_SHIELD:
+        case ABILITY_SLEEP:
+        case ABILITY_BEARS_ENDURANCE:
+        case ABILITY_BLUR:
+        case ABILITY_BULLS_STRENGTH:
+        case ABILITY_CATS_GRACE:
+        case ABILITY_EAGLES_SPLENDOR:
+        case ABILITY_DEEP_SLUMBER:
+        case ABILITY_GREATER_HEROISM:
+        case ABILITY_SHIELD_OF_FAITH:
+        case ABILITY_BLADE_BARRIER:
+            return casterLevel * 10;
+
+        case ABILITY_HEROISM:
+        case ABILITY_STONESKIN:
+        case ABILITY_WEB:
+        case ABILITY_RESIST_ENERGY_ARCANE:
+        case ABILITY_PROTECTION_FROM_ENERGY_ARCANE:
+            return casterLevel * 100;
+
+        case ABILITY_MAGE_ARMOR:
+            return casterLevel * 600;
+
+        case ABILITY_ACID_ARROW:
+            return 1 + casterLevel / 3;
+
+        default:
+            return configuredRounds;
+    }
 }
 
 const char* getAbilityDescription(AbilityID id)

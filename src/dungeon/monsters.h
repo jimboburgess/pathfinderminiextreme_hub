@@ -26,9 +26,28 @@ enum ChallengeRating
     CR_THREE,
     CR_FOUR,
     CR_FIVE,
+    CR_SIX,
+    CR_SEVEN,
+    CR_EIGHT,
+    CR_NINE,
+    CR_TEN,
+    CR_ELEVEN,
+    CR_TWELVE,
+    CR_THIRTEEN,
+    CR_FOURTEEN,
+    CR_FIFTEEN,
+    CR_SIXTEEN,
+    CR_SEVENTEEN,
+    CR_EIGHTEEN,
+    CR_NINETEEN,
+    CR_TWENTY,
 
     CR_COUNT
 };
+
+static_assert(CR_ONE_EIGHTH == 0 && CR_FIVE == 8 && CR_SIX == 9 &&
+              CR_TWENTY == 23,
+              "Existing challenge rating values must remain serialized-stable.");
 
 // enum AbilityID
 // {
@@ -108,6 +127,47 @@ enum MonsterID
     // Appended so existing serialized MonsterIDs remain stable.
     MONSTER_MEDIUM_SPIDER,
 
+    MONSTER_HOBGOBLIN_SOLDIER,
+    MONSTER_HOBGOBLIN_CAPTAIN,
+    MONSTER_BUGBEAR_BRUTE,
+    MONSTER_HOBGOBLIN_COMMANDER,
+    MONSTER_GOBLIN_SHAMAN,
+    MONSTER_GOBLIN_SORCERER,
+    MONSTER_HOBGOBLIN_WARLORD,
+    MONSTER_BUGBEAR_CHAMPION,
+    MONSTER_GOBLIN_ARCHMAGE,
+    MONSTER_LEGENDARY_WARLORD,
+
+    MONSTER_SKELETON_ARCHER,
+    MONSTER_SKELETAL_WARRIOR,
+    MONSTER_SKELETAL_CHAMPION,
+
+    MONSTER_GHAST,
+    MONSTER_MUMMY,
+    MONSTER_WRAITH,
+    MONSTER_VAMPIRE,
+    MONSTER_MUMMY_LORD,
+    MONSTER_DEATH_KNIGHT,
+    MONSTER_LICH,
+    MONSTER_ANCIENT_LICH,
+
+    MONSTER_LESSER_GRAY_OOZE,
+    MONSTER_LESSER_CHOKER,
+    MONSTER_DARKMANTLE,
+
+    MONSTER_GIBBERING_MOUTHER,
+    MONSTER_CARRION_CRAWLER,
+    MONSTER_RUST_MONSTER,
+    MONSTER_OTYUGH,
+    MONSTER_CHUUL,
+    MONSTER_CLOAKER,
+    MONSTER_INTELLECT_DEVOURER,
+    MONSTER_BEHOLDER,
+    MONSTER_ABOLETH,
+    MONSTER_ELDER_BEHOLDER,
+    MONSTER_ANCIENT_ABOLETH,
+    MONSTER_ELDRITCH_HORROR,
+
     MONSTER_COUNT
 };
 
@@ -118,6 +178,46 @@ static_assert(MONSTER_GOBLIN_CHIEFTAIN == MONSTER_SKELETON_MAGE + 1 &&
               "New MonsterIDs must remain appended.");
 static_assert(MONSTER_MEDIUM_SPIDER == MONSTER_GIANT_SPIDER_QUEEN + 1,
               "Medium Spider must remain appended for persistence safety.");
+static_assert(MONSTER_HOBGOBLIN_SOLDIER == 17 &&
+              MONSTER_HOBGOBLIN_CAPTAIN == 18 &&
+              MONSTER_BUGBEAR_BRUTE == 19 &&
+              MONSTER_HOBGOBLIN_COMMANDER == 20,
+              "New goblinoid IDs must remain appended.");
+static_assert(MONSTER_GOBLIN_SHAMAN == 21 && MONSTER_GOBLIN_SORCERER == 22 &&
+              MONSTER_HOBGOBLIN_WARLORD == 23 &&
+              MONSTER_LEGENDARY_WARLORD == 26,
+              "B4 MonsterIDs must remain appended.");
+static_assert(MONSTER_SKELETON_ARCHER == 27 &&
+              MONSTER_SKELETAL_WARRIOR == 28 &&
+              MONSTER_SKELETAL_CHAMPION == 29,
+              "C1 skeleton IDs must follow existing serialized IDs.");
+static_assert(MONSTER_GHAST == 30 && MONSTER_MUMMY == 31 &&
+              MONSTER_WRAITH == 32, "C2 IDs must remain appended.");
+static_assert(MONSTER_VAMPIRE == 33 && MONSTER_MUMMY_LORD == 34,
+              "C3 IDs must remain appended.");
+static_assert(MONSTER_DEATH_KNIGHT == 35 && MONSTER_LICH == 36 &&
+              MONSTER_ANCIENT_LICH == 37,
+              "C4 IDs must remain appended.");
+static_assert(MONSTER_LESSER_GRAY_OOZE == 38 &&
+              MONSTER_LESSER_CHOKER == 39 && MONSTER_DARKMANTLE == 40,
+              "D1 IDs must remain appended.");
+static_assert(MONSTER_GIBBERING_MOUTHER == 41 &&
+              MONSTER_CARRION_CRAWLER == 42 &&
+              MONSTER_RUST_MONSTER == 43 && MONSTER_OTYUGH == 44,
+              "D2 IDs must remain appended.");
+static_assert(MONSTER_CHUUL == 45, "Chuul must append its serialized ID.");
+static_assert(MONSTER_CLOAKER == 46, "Cloaker must append its serialized ID.");
+static_assert(MONSTER_INTELLECT_DEVOURER == 47,
+              "Intellect Devourer must append its serialized ID.");
+static_assert(MONSTER_BEHOLDER == 48,
+              "Beholder must append its serialized ID.");
+static_assert(MONSTER_ABOLETH == 49,
+              "Aboleth must append its serialized ID.");
+static_assert(MONSTER_ELDER_BEHOLDER == 50,
+              "Elder Beholder must append its serialized ID.");
+static_assert(MONSTER_ANCIENT_ABOLETH == 51 &&
+              MONSTER_ELDRITCH_HORROR == 52,
+              "High-level aberration IDs must remain appended.");
 
 enum MonsterScript
 {
@@ -236,9 +336,30 @@ struct Monster
     const ActionSprite* walkSprite;
     const ActionSprite* actionSprite;
     const ActionSprite* hitSprite;
+
+    // Optional worn shield. Monster::armorClass already includes its protection.
+    ItemID shield;
+    // Arcane monster spells otherwise use Intelligence.
+    bool arcaneUsesCharisma;
+    // Zero for existing definitions. Undead bosses gain explicit durability
+    // without assigning a Constitution score.
+    uint8_t bonusHPPerHitDie;
+    // Only eligible nonboss undead use this definition-driven variant table.
+    // Zero preserves the existing goblinoid profile and older definitions.
+    uint8_t undeadVariantProfile;
+    // Acid dice on a successful natural hit. Zero for all other monsters.
+    uint8_t naturalAcidSides;
+    // Zero keeps ordinary adjacency and the shared weapon's normal dice.
+    // Only designated natural attacks may strike from two tiles away.
+    uint8_t naturalReachTiles;
+    uint8_t primaryNaturalDamageSides;
+    uint8_t biteDamageSides;
+    // Defaults to one die for all existing natural attacks.
+    uint8_t primaryNaturalDamageDice;
 };
 
 const Monster* getMonster(MonsterID id);
+bool isGoblinoidMonster(MonsterID id);
 
 bool monsterHasSpecialAbility(const Monster& monster, AbilityID ability);
 

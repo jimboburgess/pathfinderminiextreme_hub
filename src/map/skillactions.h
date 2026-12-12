@@ -6,6 +6,7 @@
 bool useSkill(Skill skill);
 bool canCutFreeFromWeb(const Entity& entity);
 bool cutFreeFromWeb();
+bool escapeAberrationGrab();
 bool canIgniteWeb(const Entity& entity);
 bool igniteWeb();
 

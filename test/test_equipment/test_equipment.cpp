@@ -32,12 +32,19 @@ int getBaseHitPoints(CharacterClass, uint8_t) { return 1; }
 int getBaseSave(CharacterClass, SaveType, uint8_t) { return 0; }
 uint32_t getExperienceForLevel(uint8_t level) { return level * 1000UL; }
 void updateConditionsAfterDamage(Character&, int) {}
+bool isCharacterInBeholderAntimagic(const Character&) { return false; }
 int getConditionAttackModifier(const Character&) {
     return controlledAttackModifier;
 }
 int getConditionArmorClassModifier(const Character&) {
     return controlledArmorClassModifier;
 }
+// Neutral typed-condition fixtures for the production AC calculation.
+int getConditionArmorBonus(const Character&) { return 0; }
+int getConditionShieldBonus(const Character&) { return 0; }
+int getConditionNaturalArmorBonus(const Character&) { return 0; }
+int getConditionDeflectionBonus(const Character&) { return 0; }
+int getConditionDodgeArmorClassModifier(const Character&) { return 0; }
 const Monster* getMonster(MonsterID) { return nullptr; }
 void markEntityFootprintDirty(const Entity&) {}
 void removeEntity(Entity& entity) { entity.active = false; }
@@ -704,10 +711,54 @@ void test_loot_builder_never_exceeds_effective_budget()
     TEST_ASSERT_EQUAL_UINT8(0, armor.weaponProperties);
 }
 
+void test_equipment_foundation_pricing_and_validation()
+{
+    ItemInstance item = makeItemInstance(ITEM_NONE);
+    TEST_ASSERT_TRUE(tryMakeMagicEquipment(ITEM_LONGSWORD, 5,
+        WEAPON_PROPERTY_FLAMING_BURST | WEAPON_PROPERTY_ICY_BURST |
+        WEAPON_PROPERTY_SHOCK, item));
+    TEST_ASSERT_EQUAL_UINT8(10, getEffectiveEnhancementBonus(item));
+    TEST_ASSERT_EQUAL_UINT32(200000, getItemMagicalValue(item));
+    TEST_ASSERT_EQUAL_UINT32(200300 + getItem(ITEM_LONGSWORD)->value, getItemMarketValue(item));
+    TEST_ASSERT_EQUAL(5, getItemWeaponAttackBonus(item));
+    TEST_ASSERT_EQUAL(5, getItemWeaponDamageBonus(item));
+    const ItemInstance before = item;
+    TEST_ASSERT_FALSE(tryAddWeaponSpecialAbility(item, WEAPON_PROPERTY_SHOCK));
+    TEST_ASSERT_FALSE(tryAddWeaponSpecialAbility(item, WEAPON_PROPERTY_SHOCKING_BURST));
+    TEST_ASSERT_TRUE(item == before);
+    TEST_ASSERT_FALSE(tryMakeMagicEquipment(ITEM_LONGSWORD, 5,
+        WEAPON_PROPERTY_FLAMING_BURST | WEAPON_PROPERTY_ICY_BURST |
+        WEAPON_PROPERTY_SHOCKING_BURST, item));
+    TEST_ASSERT_FALSE(tryMakeMagicEquipment(ITEM_LONGSWORD, 0,
+        WEAPON_PROPERTY_FLAMING, item));
+    TEST_ASSERT_TRUE(item == before);
+    const ItemInstance armor = makeMasterworkEquipment(ITEM_CHAINMAIL);
+    const ItemInstance shield = makeMasterworkEquipment(ITEM_HEAVY_STEEL_SHIELD);
+    TEST_ASSERT_TRUE(isValidItemInstance(armor));
+    TEST_ASSERT_TRUE(isValidItemInstance(shield));
+    TEST_ASSERT_EQUAL_UINT32(getItem(ITEM_CHAINMAIL)->value + 150,
+        getItemMarketValue(armor));
+    TEST_ASSERT_EQUAL(-4, getItemArmorCheckPenalty(armor));
+    TEST_ASSERT_EQUAL(-1, getItemArmorCheckPenalty(shield));
+    TEST_ASSERT_EQUAL(0, getItemArmorCheckPenalty(makeMasterworkEquipment(ITEM_PADDED_ARMOR)));
+    TEST_ASSERT_TRUE(tryMakeMagicEquipment(ITEM_CHAINMAIL, 3, 0, item));
+    TEST_ASSERT_EQUAL(-4, getItemArmorCheckPenalty(item));
+    uint32_t cost = 0;
+    TEST_ASSERT_TRUE(getEquipmentUpgradeCost(armor, item, cost));
+    TEST_ASSERT_EQUAL_UINT32(9000, cost);
+    Character character = makeTestCharacter();
+    TEST_ASSERT_TRUE(addItem(character, before));
+    TEST_ASSERT_TRUE(addItem(character, armor));
+    TEST_ASSERT_TRUE(equipItem(character, character.inventory.slots[0].item));
+    TEST_ASSERT_TRUE(character.equipment.equipped[SLOT_MELEE_WEAPON] == before);
+    TEST_ASSERT_TRUE(hasItem(character, armor));
+}
+
 void setup()
 {
     delay(2000);
     UNITY_BEGIN();
+    RUN_TEST(test_equipment_foundation_pricing_and_validation);
     RUN_TEST(test_exact_instance_swap_preserves_every_field);
     RUN_TEST(test_item_id_equip_copies_inventory_instance_before_removal);
     RUN_TEST(test_full_inventory_allows_one_for_one_swap);

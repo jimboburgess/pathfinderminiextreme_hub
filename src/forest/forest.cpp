@@ -25,6 +25,11 @@
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 
+#ifndef PFME_NATIVE_CONTROLLER_CONTEXT
+#include <esp_heap_caps.h>
+#include <new>
+#endif
+
 
 
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
@@ -155,6 +160,10 @@ bool setForestTileAuthoritative(int x, int y, TileType tile)
 
 void beginAuthoritativeForest()
 {
+#ifndef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (!initializeForestEntityStorage())
+        return;
+#endif
     abortCombat();
     clearMapEffects();
     clearEntities(forestEntities, forestEntityCount);
@@ -230,6 +239,13 @@ static void initForest()
 
 void enterForest()
 {
+#ifndef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (!initializeForestEntityStorage())
+    {
+        setGameMessage("Forest memory unavailable");
+        return;
+    }
+#endif
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     if(pfme::runtime::startNativePartyAdventure(true))return;
     if(pfme::runtime::nativeRoomsActive()){pfme::runtime::enterNativeForestController(true);return;}
@@ -261,8 +277,34 @@ void enterForest()
 }
 
 #ifndef PFME_NATIVE_CONTROLLER_CONTEXT
-Entity forestEntities[MAX_ENTITIES];
+Entity* forestEntities = nullptr;
 uint8_t forestEntityCount = 0;
+
+bool initializeForestEntityStorage()
+{
+    if (forestEntities != nullptr)
+        return true;
+
+    void* storage = heap_caps_malloc(
+        sizeof(Entity) * MAX_ENTITIES,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    if (storage == nullptr)
+    {
+        storage = heap_caps_malloc(
+            sizeof(Entity) * MAX_ENTITIES,
+            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+
+    if (storage == nullptr)
+        return false;
+
+    forestEntities = static_cast<Entity*>(storage);
+    for (uint8_t index = 0; index < MAX_ENTITIES; ++index)
+        new (&forestEntities[index]) Entity{};
+
+    return true;
+}
 #else
 namespace pfme { namespace runtime {
 namespace {Entity forestResidents[NATIVE_WORLD_CAPACITY][MAX_ENTITIES]{};uint8_t counts[NATIVE_WORLD_CAPACITY]{};}

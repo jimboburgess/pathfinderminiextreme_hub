@@ -4,6 +4,7 @@
 
 #include "map/activemap.h"
 #include "combat.h"
+#include "furniture.h"
 #include "npcs.h"
 #include "map/mapeffects.h"
 #include "characters/characters.h"
@@ -14,9 +15,30 @@
 #include "data/progression.h"
 #include "graphics/display.h"
 #include "graphics/actionpose.h"
+#include "graphics/messagelog.h"
+#include "dungeon/aberrationabilities.h"
 
 namespace
 {
+void damageBarrelsInArea(
+    const AreaFlashTile tiles[], uint8_t tileCount, int damage,
+    DamageType damageType)
+{
+    if (gameState != GAME_DUNGEON || dungeon.currentRoom >= dungeon.roomCount)
+        return;
+    for (uint8_t i = 0; i < tileCount; ++i)
+    {
+        const DungeonFurnitureInstance* furniture = getDungeonFurnitureAt(
+            dungeon.rooms[dungeon.currentRoom], tiles[i].x, tiles[i].y);
+        if (furniture == nullptr || furniture->type != FURNITURE_BARREL)
+            continue;
+        const DungeonFurnitureDamageResult result =
+            damageCurrentDungeonFurniture(
+                tiles[i].x, tiles[i].y, damage, damageType);
+        if (result.destroyed) setGameMessage("The barrel shatters!");
+    }
+}
+
 enum SupportedEffectKind : uint8_t
 {
     SUPPORTED_EFFECT_NONE,
@@ -83,6 +105,7 @@ bool hasSupportedDelivery(const Ability& ability)
 
 int getEffectAmount(const AbilityEffectData& effect, const Entity& caster);
 int getEffectAmountForLevel(const AbilityEffectData& effect, int level);
+int getCasterLevel(const Entity& caster);
 
 ConditionType getGenericBuffCondition(const AbilityEffectData& effect)
 {
@@ -310,11 +333,13 @@ void applyAreaSecondaryCondition(
         return;
     }
 
+    const int duration = getAbilityDurationRounds(
+        ability.id, getCasterLevel(caster), secondary->duration);
     if (addCondition(target.character, secondary->conditionType,
-                     getEffectAmount(*secondary, caster), secondary->duration))
+                     getEffectAmount(*secondary, caster), duration))
     {
         resolution.conditionApplied = secondary->conditionType;
-        resolution.conditionDuration = secondary->duration;
+        resolution.conditionDuration = duration;
     }
 }
 
@@ -971,8 +996,11 @@ AbilityResolution resolveEnvironmentalAbility(
         mapEffect.active = true; mapEffect.type = ability->mapEffectType;
         mapEffect.sourceAbility = abilityID; mapEffect.x = context.sourceX;
         mapEffect.y = context.sourceY; mapEffect.radius = ability->areaRadiusTiles;
-        mapEffect.roundsRemaining = ability->mapEffectDurationRounds;
-        mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT;
+        mapEffect.roundsRemaining = static_cast<uint16_t>(
+            getAbilityDurationRounds(abilityID, context.effectiveLevel,
+                                     ability->mapEffectDurationRounds));
+        mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT &&
+            mapEffect.roundsRemaining == 0;
         mapEffect.saveType = ability->saveType; mapEffect.saveDC = context.saveDC;
         resolution.savingThrow.dc = context.saveDC;
         mapEffect.conditionType = effect.conditionType;
@@ -1037,13 +1065,14 @@ AbilityResolution resolveEnvironmentalAbility(
         if (abilityID == ABILITY_SLEEP)
             playAbilityImpactFlash(
                 IMPACT_CONDITION, DAMAGE_NONE, target.x, target.y);
-        AbilitySavingThrow save=resolveSavingThrow(target.character,ability->saveType,context.saveDC);
+        AbilitySavingThrow save=resolveEntitySavingThrow(target,ability->saveType,context.saveDC);
         resolution.savingThrow=save;
         if(save.result==SAVE_RESULT_SUCCESS){ resolution.targetsResisted++; continue; }
         if(abilityID==ABILITY_SLEEP) {
             const AbilityEffectData& effect=ability->effects[0];
-            if(canReceiveCondition(target.character,effect.conditionType) && addCondition(target.character,effect.conditionType,0,effect.duration)) {
-                resolution.targetsAffected++; resolution.conditionApplied=effect.conditionType; resolution.conditionDuration=effect.duration;
+            const int duration=getAbilityDurationRounds(abilityID,context.effectiveLevel,effect.duration);
+            if(canReceiveCondition(target.character,effect.conditionType) && addCondition(target.character,effect.conditionType,0,duration)) {
+                resolution.targetsAffected++; resolution.conditionApplied=effect.conditionType; resolution.conditionDuration=duration;
             }
         } else {
             ColorSprayDurations durations=getColorSprayDurations(target,*ability);
@@ -1058,8 +1087,17 @@ AbilityResolution resolveEnvironmentalAbility(
 
 int getAbilitySaveDC(const Entity& caster, const Ability& ability)
 {
+    const int impairment = hasCondition(caster.character,
+        CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0;
     if (caster.monster != nullptr && ability.id == ABILITY_WEB)
-        return getMonsterAbilitySaveDC(caster, ability.id);
+        return getMonsterAbilitySaveDC(caster, ability.id) - impairment;
+    if (caster.monsterID == MONSTER_VAMPIRE)
+        return 10 + ability.level + getAbilityModifier(
+            caster.character.abilities.charisma) - impairment;
+    if (caster.monsterID == MONSTER_LICH ||
+        caster.monsterID == MONSTER_ANCIENT_LICH)
+        return 10 + ability.level + getAbilityModifier(
+            caster.character.abilities.intelligence) - impairment;
 
     int castingModifier = 0;
 
@@ -1067,7 +1105,9 @@ int getAbilitySaveDC(const Entity& caster, const Ability& ability)
     {
         case ABILITY_ARCANE:
             castingModifier = getAbilityModifier(
-                caster.character.abilities.intelligence);
+                caster.monster != nullptr && caster.monster->arcaneUsesCharisma
+                    ? caster.character.abilities.charisma
+                    : caster.character.abilities.intelligence);
             break;
 
         case ABILITY_DIVINE:
@@ -1084,7 +1124,8 @@ int getAbilitySaveDC(const Entity& caster, const Ability& ability)
             break;
     }
 
-    return 10 + ability.level + castingModifier;
+    return 10 + ability.level + castingModifier -
+        impairment;
 }
 
 int getMonsterAbilitySaveDC(const Entity& caster, AbilityID abilityID)
@@ -1101,7 +1142,7 @@ int getMonsterAbilitySaveDC(const Entity& caster, AbilityID abilityID)
         return 10 +
             getAbilityModifier(
                 caster.character, ABILITY_CONSTITUTION) +
-            caster.monster->hitDice / 2 +
+            getEffectiveHitDice(caster) / 2 +
             caster.monster->abilitySaveDCBonus;
     }
 
@@ -1135,8 +1176,8 @@ AbilitySavingThrow resolveAbilitySavingThrow(
 {
     const int coverBonus = getCoverSavingThrowBonus(
         getCoverBetween(caster, target), ability.saveType);
-    return resolveSavingThrow(
-        target.character,
+    return resolveEntitySavingThrow(
+        target,
         ability.saveType,
         getAbilitySaveDC(caster, ability),
         coverBonus);
@@ -1163,6 +1204,23 @@ AbilitySavingThrow resolveSavingThrow(
         : SAVE_RESULT_FAILURE;
 
     return savingThrow;
+}
+
+AbilitySavingThrow resolveEntitySavingThrow(
+    const Entity& target, SaveType saveType, int dc,
+    int circumstanceBonus)
+{
+    AbilitySavingThrow result = resolveSavingThrow(
+        target.character, saveType, dc, circumstanceBonus);
+    if (saveType != SAVE_NONE)
+    {
+        result.bonus = getEntitySavingThrowBonus(target, saveType) +
+            circumstanceBonus;
+        result.total = result.roll + result.bonus;
+        result.result = result.total >= dc
+            ? SAVE_RESULT_SUCCESS : SAVE_RESULT_FAILURE;
+    }
+    return result;
 }
 
 bool canPayAbilityCost(
@@ -1208,12 +1266,21 @@ bool applyAbilityModifierCondition(
     {
         const AbilityEffectData& effect = ability->effects[i];
         addModifierEffect(modifiers, effect, caster);
-        if (effect.duration > duration)
-            duration = effect.duration;
+        const int effectDuration = getAbilityDurationRounds(
+            abilityID, getCasterLevel(caster), effect.duration);
+        if (effectDuration > duration)
+            duration = effectDuration;
     }
 
     if (!addCondition(target, conditionType, modifiers, duration))
         return false;
+
+    Condition* storedCondition = getCondition(target, conditionType);
+    if (storedCondition != nullptr)
+    {
+        storedCondition->value = conditionType == CONDITION_HASTED
+            ? 1 : getEffectAmount(ability->effects[0], caster);
+    }
 
     if (appliedCondition != nullptr)
         *appliedCondition = conditionType;
@@ -1250,6 +1317,12 @@ AbilityResult validateAbility(
     {
         return ABILITY_RESULT_INVALID_CASTER;
     }
+
+    if (isEntityInBeholderAntimagic(caster) &&
+        (ability->type == ABILITY_ARCANE ||
+         ability->type == ABILITY_DIVINE ||
+         source == AbilityCastSource::SCROLL))
+        return ABILITY_RESULT_ANTIMAGIC;
 
     if (combat.active && caster.turn.standardActionUsed)
         return ABILITY_RESULT_NO_STANDARD_ACTION;
@@ -1417,7 +1490,7 @@ AbilityResolution resolveAbility(
             if (amount > 0)
             {
                 CombatDamageResult damageResult = applyCombatDamage(
-                    *resolvedTarget, amount, creatureEnergy->damageType);
+                    *resolvedTarget, amount, creatureEnergy->damageType, true);
                 if (!damageResult.applied)
                 {
                     resolution.result = ABILITY_RESULT_INVALID_TARGET;
@@ -1461,7 +1534,7 @@ AbilityResolution resolveAbility(
             {
                 const int damage = getEffectDamage(effect, caster);
                 CombatDamageResult damageResult = applyCombatDamage(
-                    *resolvedTarget, damage, effect.damageType);
+                    *resolvedTarget, damage, effect.damageType, true);
                 if (!damageResult.applied)
                 {
                     resolution.result = ABILITY_RESULT_INVALID_TARGET;
@@ -1470,8 +1543,9 @@ AbilityResolution resolveAbility(
                 resolution.damage += damageResult.damageApplied;
                 resolution.targetDefeated = damageResult.defeated;
                 resolution.levelReached = damageResult.levelReached;
-                playAbilityImpactFlash(IMPACT_DAMAGE, effect.damageType,
-                                       resolvedTarget->x, resolvedTarget->y);
+                playAbilityProjectile(ability->animation, effect.damageType,
+                                      caster.x, caster.y,
+                                      resolvedTarget->x, resolvedTarget->y);
             }
             else if (isTimedDamageEffect(effect.effect))
             {
@@ -1479,7 +1553,10 @@ AbilityResolution resolveAbility(
                 timed.damageType = static_cast<uint8_t>(effect.damageType);
                 timed.diceCount = effect.diceCount;
                 timed.diceSides = effect.diceSides;
-                timed.roundsRemaining = static_cast<uint8_t>(effect.duration);
+                const int duration = getAbilityDurationRounds(
+                    abilityID, getCasterLevel(caster), effect.duration);
+                timed.roundsRemaining = static_cast<uint8_t>(
+                    duration > 255 ? 255 : duration);
                 timed.sourceAbility = static_cast<uint16_t>(ability->id);
                 if (!addTimedDamageEffect(resolvedTarget->character, timed))
                 {
@@ -1508,7 +1585,7 @@ AbilityResolution resolveAbility(
 
         CombatDamageResult damageResult =
             applyCombatDamage(*resolvedTarget, damage,
-                              ability->effects[0].damageType);
+                              ability->effects[0].damageType, true);
 
         if (!damageResult.applied)
         {
@@ -1519,8 +1596,21 @@ AbilityResolution resolveAbility(
         resolution.damage = damageResult.damageApplied;
         resolution.targetDefeated = damageResult.defeated;
         resolution.levelReached = damageResult.levelReached;
-        playAbilityImpactFlash(IMPACT_DAMAGE, ability->effects[0].damageType,
-                               resolvedTarget->x, resolvedTarget->y);
+        if (ability->animation == ANIM_MAGIC_MISSILE ||
+            ability->animation == ANIM_LIGHTNING ||
+            ability->animation == ANIM_FIREBALL ||
+            ability->animation == ANIM_ACID_SPLASH)
+        {
+            playAbilityProjectile(
+                ability->animation, ability->effects[0].damageType,
+                caster.x, caster.y, resolvedTarget->x, resolvedTarget->y);
+        }
+        else
+        {
+            playAbilityImpactFlash(
+                IMPACT_DAMAGE, ability->effects[0].damageType,
+                resolvedTarget->x, resolvedTarget->y);
+        }
     }
     else if (resolution.savingThrow.result != SAVE_RESULT_SUCCESS &&
              effectKind == SUPPORTED_EFFECT_HEALING)
@@ -1549,8 +1639,12 @@ AbilityResolution resolveAbility(
             resolution.result = ABILITY_RESULT_CONDITION_LIMIT;
             return resolution;
         }
-        playAbilityImpactFlash(IMPACT_BUFF, DAMAGE_NONE,
-                               resolvedTarget->x, resolvedTarget->y);
+        if (abilityID == ABILITY_MAGE_ARMOR || abilityID == ABILITY_SHIELD)
+            playProtectiveSpellVisual(
+                abilityID, resolvedTarget->x, resolvedTarget->y);
+        else
+            playAbilityImpactFlash(IMPACT_BUFF, DAMAGE_NONE,
+                                   resolvedTarget->x, resolvedTarget->y);
     }
     else if (resolution.savingThrow.result != SAVE_RESULT_SUCCESS &&
              effectKind == SUPPORTED_EFFECT_ENERGY_RESISTANCE)
@@ -1562,7 +1656,8 @@ AbilityResolution resolveAbility(
                 resolvedTarget->character,
                 static_cast<uint8_t>(selectedDamageType),
                 amount,
-                effect.duration))
+                getAbilityDurationRounds(abilityID, getCasterLevel(caster),
+                                         effect.duration)))
         {
             resolution.result = ABILITY_RESULT_CONDITION_LIMIT;
             return resolution;
@@ -1570,7 +1665,8 @@ AbilityResolution resolveAbility(
 
         resolution.resistanceType = selectedDamageType;
         resolution.resistanceAmount = amount;
-        resolution.conditionDuration = effect.duration;
+        resolution.conditionDuration = getAbilityDurationRounds(
+            abilityID, getCasterLevel(caster), effect.duration);
         playAbilityImpactFlash(IMPACT_BUFF, DAMAGE_NONE,
                                resolvedTarget->x, resolvedTarget->y);
     }
@@ -1584,7 +1680,8 @@ AbilityResolution resolveAbility(
                 resolvedTarget->character,
                 static_cast<uint8_t>(selectedDamageType),
                 amount,
-                effect.duration))
+                getAbilityDurationRounds(abilityID, getCasterLevel(caster),
+                                         effect.duration)))
         {
             resolution.result = ABILITY_RESULT_CONDITION_LIMIT;
             return resolution;
@@ -1592,7 +1689,8 @@ AbilityResolution resolveAbility(
 
         resolution.protectionType = selectedDamageType;
         resolution.protectionAmount = amount;
-        resolution.conditionDuration = effect.duration;
+        resolution.conditionDuration = getAbilityDurationRounds(
+            abilityID, getCasterLevel(caster), effect.duration);
         playAbilityImpactFlash(IMPACT_BUFF, selectedDamageType,
                                resolvedTarget->x, resolvedTarget->y);
     }
@@ -1650,6 +1748,9 @@ AbilityResult validateAbilityAt(
     if (!isValidCaster(caster))
         return ABILITY_RESULT_INVALID_CASTER;
 
+    if (isEntityInBeholderAntimagic(caster))
+        return ABILITY_RESULT_ANTIMAGIC;
+
     if (combat.active && caster.turn.standardActionUsed)
         return ABILITY_RESULT_NO_STANDARD_ACTION;
 
@@ -1706,6 +1807,9 @@ AbilityResolution resolveAbilityAt(
         uint8_t entityCount = 0;
         Entity* entities = getActiveMapEntities(entityCount);
         const int fullDamage = getEffectAmount(ability->effects[0], caster);
+        damageBarrelsInArea(
+            flashTiles, flashTileCount, fullDamage,
+            ability->effects[0].damageType);
         for (uint8_t i = 0; entities != nullptr && i < entityCount; i++)
         {
             Entity& target = entities[i];
@@ -1718,8 +1822,8 @@ AbilityResolution resolveAbilityAt(
             const int coverBonus = getCoverSavingThrowBonus(
                 getCoverFromEntityToTile(target, targetX, targetY),
                 ability->saveType);
-            AbilitySavingThrow save = resolveSavingThrow(
-                target.character, ability->saveType,
+            AbilitySavingThrow save = resolveEntitySavingThrow(
+                target, ability->saveType,
                 getAbilitySaveDC(caster, *ability), coverBonus);
             resolution.savingThrow = save;
             int damage = fullDamage;
@@ -1730,7 +1834,7 @@ AbilityResolution resolveAbilityAt(
                 if (ability->saveEffect == SAVE_EFFECT_HALF) damage /= 2;
             }
             CombatDamageResult result = applyCombatDamage(
-                target, damage, ability->effects[0].damageType);
+                target, damage, ability->effects[0].damageType, true);
             if (result.applied)
             {
                 resolution.damage += result.damageApplied;
@@ -1753,8 +1857,11 @@ AbilityResolution resolveAbilityAt(
     mapEffect.x = static_cast<int8_t>(targetX);
     mapEffect.y = static_cast<int8_t>(targetY);
     mapEffect.radius = ability->areaRadiusTiles;
-    mapEffect.roundsRemaining = ability->mapEffectDurationRounds;
-    mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT;
+    mapEffect.roundsRemaining = static_cast<uint16_t>(
+        getAbilityDurationRounds(abilityID, getCasterLevel(caster),
+                                 ability->mapEffectDurationRounds));
+    mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT &&
+        mapEffect.roundsRemaining == 0;
     mapEffect.saveType = ability->saveType;
     mapEffect.saveDC = getAbilitySaveDC(caster, *ability);
     mapEffect.conditionType = effect.conditionType;
@@ -1833,6 +1940,9 @@ AbilityResult validateDirectionalAbility(
     if (!isValidCaster(caster))
         return ABILITY_RESULT_INVALID_CASTER;
 
+    if (isEntityInBeholderAntimagic(caster))
+        return ABILITY_RESULT_ANTIMAGIC;
+
     if (!isInsideActiveMap(caster.x, caster.y))
         return ABILITY_RESULT_INVALID_TARGET;
 
@@ -1877,6 +1987,9 @@ AbilityResolution resolveAbilityInDirection(
         playAreaDamageFlash(ability->effects[0].damageType,
                             flashTiles, flashTileCount);
         const int fullDamage = getEffectAmount(ability->effects[0], caster);
+        damageBarrelsInArea(
+            flashTiles, flashTileCount, fullDamage,
+            ability->effects[0].damageType);
         for (uint8_t i = 0; entities != nullptr && i < entityCount; i++)
         {
             Entity& target = entities[i];
@@ -1899,7 +2012,7 @@ AbilityResolution resolveAbilityInDirection(
                     damage /= 2;
             }
             CombatDamageResult result = applyCombatDamage(
-                target, damage, ability->effects[0].damageType);
+                target, damage, ability->effects[0].damageType, true);
             if (result.applied)
             {
                 resolution.damage += result.damageApplied;
@@ -1933,8 +2046,11 @@ AbilityResolution resolveAbilityInDirection(
         mapEffect.sourceAbility = abilityID;
         mapEffect.x = effectTiles[0].x;
         mapEffect.y = effectTiles[0].y;
-        mapEffect.roundsRemaining = ability->mapEffectDurationRounds;
-        mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT;
+        mapEffect.roundsRemaining = static_cast<uint16_t>(
+            getAbilityDurationRounds(abilityID, getCasterLevel(caster),
+                                     ability->mapEffectDurationRounds));
+        mapEffect.expiresWithCombat = ability->duration == DURATION_COMBAT &&
+            mapEffect.roundsRemaining == 0;
         mapEffect.saveType = ability->saveType;
         mapEffect.saveDC = getAbilitySaveDC(caster, *ability);
         mapEffect.damageType = effect.damageType;
@@ -2052,6 +2168,9 @@ const char* getAbilityResultMessage(AbilityResult result)
 
         case ABILITY_RESULT_INVALID_CASTER:
             return "You cannot cast right now.";
+
+        case ABILITY_RESULT_ANTIMAGIC:
+            return "Antimagic suppresses spellcasting.";
 
         case ABILITY_RESULT_INVALID_TARGET:
             return "Invalid target.";

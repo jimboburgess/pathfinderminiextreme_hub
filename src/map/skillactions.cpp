@@ -10,7 +10,10 @@
 #include "data/entitytraits.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
+#include "data/progression.h"
 #include "dungeon/combat.h"
+#include "dungeon/aberrationabilities.h"
+#include "multiplayer/multiplayer_activity.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/traps.h"
 #include "graphics/display.h"
@@ -561,6 +564,28 @@ bool useSkill(Skill skill)
             setGameMessage("That skill is unavailable.");
             return false;
     }
+}
+
+bool escapeAberrationGrab()
+{
+    Entity* player = getActiveMapPlayer();
+    if (isMultiplayerCombatActive())
+        return player != nullptr && canEscapeAberrationGrab(*player) &&
+            requestMultiplayerEscapeGrab();
+    if (player == nullptr || !canEscapeAberrationGrab(*player) ||
+        !canUseStandardSkillAction(*player)) return false;
+    const int acrobatics = getSkillBonus(player->character,
+        SKILL_ACROBATICS);
+    const int strength = getBaseAttackBonus(
+        player->character.characterClass, player->character.level) +
+        getAbilityModifier(player->character, ABILITY_STRENGTH);
+    const int total = rollDie(20) +
+        (acrobatics > strength ? acrobatics : strength);
+    const bool escaped = attemptEscapeAberrationGrab(*player, total);
+    setGameMessage(escaped ? "You escape the grab." :
+        "Escape Grab fails.");
+    spendStandardSkillAction(*player);
+    return true;
 }
 
 bool canCutFreeFromWeb(const Entity& entity)

@@ -12,6 +12,10 @@ const DungeonFurnitureDefinition BARREL_DEFINITION = {
     FURNITURE_BARREL, TILE_BARREL, "barrel", 6, 1, BARREL_STRENGTH_DC,
     true, false, false
 };
+const DungeonFurnitureDefinition BARREL_DEBRIS_DEFINITION = {
+    FURNITURE_BARREL_DEBRIS, TILE_BARREL_DEBRIS, "broken barrel", 0, 0, 0,
+    false, false, false
+};
 const DungeonFurnitureDefinition CRATE_DEFINITION = {
     FURNITURE_CRATE, TILE_CRATE, "crate", 10, 2, CRATE_STRENGTH_DC,
     true, false, false
@@ -87,6 +91,7 @@ const DungeonFurnitureDefinition* getDungeonFurnitureDefinition(
         case FURNITURE_BELL_LOW: return &BELL_LOW_DEFINITION;
         case FURNITURE_BELL_MID: return &BELL_MID_DEFINITION;
         case FURNITURE_BELL_HIGH: return &BELL_HIGH_DEFINITION;
+        case FURNITURE_BARREL_DEBRIS: return &BARREL_DEBRIS_DEFINITION;
         case FURNITURE_NONE:
         default: return nullptr;
     }
@@ -103,6 +108,7 @@ DungeonFurnitureType getDungeonFurnitureTypeForTile(TileType tile)
         case TILE_BELL_LOW: return FURNITURE_BELL_LOW;
         case TILE_BELL_MID: return FURNITURE_BELL_MID;
         case TILE_BELL_HIGH: return FURNITURE_BELL_HIGH;
+        case TILE_BARREL_DEBRIS: return FURNITURE_BARREL_DEBRIS;
         default: return FURNITURE_NONE;
     }
 }
@@ -202,10 +208,19 @@ DungeonFurnitureDamageResult damageDungeonFurniture(
 
     furniture->hp = 0;
     result.destroyed = true;
-    result.becameRubble = definition->becomesRubble;
-    room.map.tiles[y][x] = definition->becomesRubble
-        ? TILE_RUBBLE : TILE_FLOOR;
-    *furniture = DungeonFurnitureInstance{};
+    const bool barrelDestroyed = furniture->type == FURNITURE_BARREL;
+    result.becameRubble = definition->becomesRubble || barrelDestroyed;
+    if (barrelDestroyed)
+    {
+        furniture->type = FURNITURE_BARREL_DEBRIS;
+        room.map.tiles[y][x] = TILE_BARREL_DEBRIS;
+    }
+    else
+    {
+        room.map.tiles[y][x] = definition->becomesRubble
+            ? TILE_RUBBLE : TILE_FLOOR;
+        *furniture = DungeonFurnitureInstance{};
+    }
     return result;
 }
 

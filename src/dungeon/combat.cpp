@@ -14,10 +14,14 @@
 #include "actioneconomy.h"
 #include "characters/combat_rules.h"
 #include "loot.h"
+#include "furniture.h"
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 #include "map/worlditems.h"
 #include "monsterscripts.h"
+#include "supernaturalundead.h"
+#include "aberrationabilities.h"
+#include "corrosion.h"
 #include "monsterpresentation.h"
 #include "npcs.h"
 #include "riddlepuzzle.h"
@@ -34,6 +38,48 @@
 
 Combat combat;
 
+bool dismissAbolethImages() {
+    Entity* actor=getActiveMapPlayer();
+    if (!actor || !combat.active || !isPlayerTurn()) return false;
+    if (isMultiplayerCombatActive())
+        return requestMultiplayerDismissIllusions();
+    const int result=attemptDismissAbolethIllusions(*actor,rollDie(20));
+    if (result<0) {setGameMessage("No visible illusions to dismiss.");return false;}
+    setGameMessage(result>0 ? "Aboleth illusions are dispelled!" :
+        "The Aboleth illusions remain.");
+    checkEndPlayerTurn();
+    needsRedraw=true;
+    return result>0;
+}
+
+// Skeletal DR 5/bludgeoning is applied once to the physical portion of a
+// successful hit. Elemental dice are added afterward by the existing path.
+static int mitigateSkeletalPhysicalDamage(const Entity& target,
+    DamageType type, int damage)
+{
+    if (target.character.creatureType == CREATURE_SKELETON &&
+        (type == DAMAGE_SLASHING || type == DAMAGE_PIERCING))
+        return damage > 5 ? damage - 5 : 0;
+    return damage;
+}
+
+static bool magicalWeapon(const ItemInstance& item)
+{
+    return item.enhancementBonus > 0 || item.weaponProperties != 0;
+}
+
+static void adjustUndeadWeaponEnergy(const Entity& target,
+    WeaponEnergyResult& energy)
+{
+    const DamageType types[] = {DAMAGE_FIRE, DAMAGE_COLD, DAMAGE_ELECTRIC};
+    energy.total = 0;
+    for (uint8_t index = 0; index < 3; ++index) {
+        energy.damage[index] = modifySupernaturalUndeadDamage(
+            target, types[index], energy.damage[index], true);
+        energy.total += energy.damage[index];
+    }
+}
+
 static const char* getEnergyTypeName(DamageType type)
 {
     switch (type)
@@ -46,8 +92,8 @@ static const char* getEnergyTypeName(DamageType type)
     }
 }
 
-static int rollMitigatedWeaponEnergyDamage(const ItemInstance& weaponItem,
-                                           Character& target)
+WeaponEnergyResult rollWeaponEnergyHit(const ItemInstance& weaponItem,
+    Character& target, bool confirmedCritical, uint8_t criticalMultiplier)
 {
     const DamageType energyTypes[] =
     {
@@ -55,25 +101,140 @@ static int rollMitigatedWeaponEnergyDamage(const ItemInstance& weaponItem,
         DAMAGE_COLD,
         DAMAGE_ELECTRIC
     };
-    int total = 0;
-    for (DamageType damageType : energyTypes)
+    WeaponEnergyResult result{};
+    for (uint8_t index = 0; index < 3; ++index)
     {
-        const uint8_t dice = getWeaponElementalDamageDice(
-            weaponItem, damageType);
-        if (dice > 0)
-        {
-            total += applyEnergyMitigation(
-                target, static_cast<uint8_t>(damageType), rollDice(dice, 6));
-        }
+        const DamageType damageType = energyTypes[index];
+        const uint8_t dice = getWeaponElementalDamageDice(weaponItem, damageType);
+        if (dice == 0) continue;
+        const uint8_t burstDice = getWeaponBurstCriticalDice(
+            weaponItem, damageType, criticalMultiplier, confirmedCritical);
+        const int rolled = rollDice(dice, 6) + (burstDice ? rollDice(burstDice, 10) : 0);
+        result.damage[index] = applyEnergyMitigation(
+            target, static_cast<uint8_t>(damageType), rolled);
+        result.burst[index] = burstDice != 0;
+        result.total += result.damage[index];
     }
-    return total;
+    return result;
 }
 
 int rollWeaponEnergyDamage(
     const ItemInstance& weaponItem,
     Character& target)
 {
-    return rollMitigatedWeaponEnergyDamage(weaponItem, target);
+    return rollWeaponEnergyHit(weaponItem, target, false, 2).total;
+}
+
+int rollMonsterNaturalAcidDamage(const Monster& monster, ItemID weaponID,
+    Character& target, int variantDamageBonus)
+{
+    if (monster.naturalAcidSides == 0 || !isNaturalWeaponItem(weaponID))
+        return 0;
+    return applyEnergyMitigation(target, DAMAGE_ACID,
+        rollDice(1, monster.naturalAcidSides) + variantDamageBonus);
+}
+
+bool canMonsterReachTarget(const Entity& attacker, const Entity& target)
+{
+    if (!attacker.active || !target.active || attacker.monster == nullptr ||
+        attacker.character.state != STATE_ALIVE ||
+        target.character.state != STATE_ALIVE) return false;
+    const int distance = getEntityGridDistance(attacker, target);
+    // Close for a bite instead of repeating a harmless tentacle attempt
+    // against an opponent whose paralysis is already active.
+    if (attacker.monsterID == MONSTER_CARRION_CRAWLER &&
+        distance > 1 && hasCondition(target.character,
+            CONDITION_PARALYZED)) return false;
+    const int reach = attacker.monster->naturalReachTiles > 1 ?
+        attacker.monster->naturalReachTiles : 1;
+    return distance >= 1 && distance <= reach &&
+        (distance == 1 || hasLineOfSightBetweenFootprintsAt(
+            attacker, attacker.x, attacker.y, target));
+}
+
+uint8_t tryDarkmantleShroud(Entity& source, Entity* entities, uint8_t count)
+{
+    if (source.monsterID != MONSTER_DARKMANTLE || entities == nullptr ||
+        !source.active || source.character.state != STATE_ALIVE ||
+        source.turn.standardActionUsed || source.turn.oncePerCombatAbilityUsed ||
+        hasCondition(source.character, CONDITION_DARKMANTLE_SHROUD_USED))
+        return 0;
+
+    bool hostileInRange = false;
+    for (uint8_t i = 0; i < count; ++i) {
+        const Entity& candidate = entities[i];
+        if (!candidate.active || candidate.character.state != STATE_ALIVE ||
+            candidate.character.team == source.character.team ||
+            !canSee(candidate) ||
+            abs(static_cast<int>(candidate.x) - source.x) > 2 ||
+            abs(static_cast<int>(candidate.y) - source.y) > 2)
+            continue;
+        hostileInRange = true;
+        break;
+    }
+    if (!hostileInRange || !addCondition(source.character,
+            CONDITION_DARKMANTLE_SHROUD_USED, 0, 0))
+        return 0;
+
+    uint8_t affected = 0;
+    for (uint8_t i = 0; i < count; ++i) {
+        Entity& candidate = entities[i];
+        if (!candidate.active || candidate.character.state != STATE_ALIVE ||
+            !canSee(candidate) ||
+            abs(static_cast<int>(candidate.x) - source.x) > 2 ||
+            abs(static_cast<int>(candidate.y) - source.y) > 2)
+            continue;
+        if (addCondition(candidate.character, CONDITION_BLINDED, 0, 3))
+            ++affected;
+    }
+    if (affected == 0) {
+        removeCondition(source.character, CONDITION_DARKMANTLE_SHROUD_USED);
+        return 0;
+    }
+    source.turn.standardActionUsed = true;
+    source.turn.oncePerCombatAbilityUsed = true;
+    return affected;
+}
+
+void formatWeaponEnergySummary(const WeaponEnergyResult& result,
+    char* buffer, size_t size)
+{
+    if (!buffer || size == 0) return;
+    buffer[0] = '\0';
+    const char* names[] = {"fire", "cold", "electric"};
+    for (uint8_t i = 0; i < 3; ++i) {
+        if (result.damage[i] <= 0) continue;
+        const size_t used = strlen(buffer);
+        if (used < size - 1)
+            snprintf(buffer + used, size - used, "%s%d %s%s",
+                used ? ", " : " (", result.damage[i], names[i],
+                result.burst[i] ? " burst" : "");
+    }
+    if (result.acidDamage > 0) {
+        const size_t used = strlen(buffer);
+        if (used < size - 1)
+            snprintf(buffer + used, size - used, "%s%d acid",
+                used ? ", " : " (", result.acidDamage);
+    }
+    const size_t used = strlen(buffer);
+    if (used && used < size - 1) snprintf(buffer + used, size - used, ")");
+}
+
+void playWeaponEnergyVisual(const WeaponEnergyResult& result, int x, int y)
+{
+    const DamageType types[] = {DAMAGE_FIRE, DAMAGE_COLD, DAMAGE_ELECTRIC};
+    // The shared visual queue shows one short effect per hit; a confirmed
+    // burst uses its more expansive area flash instead of the impact circle.
+    for (uint8_t pass = 0; pass < 2; ++pass) for (uint8_t i = 0; i < 3; ++i) {
+        if (result.damage[i] <= 0 || result.burst[i] != (pass == 0)) continue;
+        if (result.burst[i]) {
+            const AreaFlashTile tile = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
+            playAreaDamageFlash(types[i], &tile, 1);
+        } else playAbilityImpactFlash(IMPACT_DAMAGE, types[i], x, y);
+        return;
+    }
+    if (result.acidDamage > 0)
+        playAbilityImpactFlash(IMPACT_DAMAGE, DAMAGE_ACID, x, y);
 }
 
 static Entity* getPlayerCombatant()
@@ -394,19 +555,42 @@ static bool selectNextEntityTarget(
     uint8_t entityCount = 0;
     Entity* entities = getActiveMapEntities(entityCount);
 
-    if (player == nullptr || entities == nullptr || entityCount == 0)
+    if (player == nullptr || entities == nullptr)
         return false;
 
+    const uint8_t furnitureCount =
+        !abilityTargeting && gameState == GAME_DUNGEON &&
+        dungeon.currentRoom < dungeon.roomCount
+            ? MAX_FURNITURE_PER_ROOM : 0;
+    const uint8_t candidateCount = entityCount + furnitureCount;
+    if (candidateCount == 0) return false;
     int index = combat.selectedTargetIndex;
 
-    for (uint8_t checked = 0; checked < entityCount; checked++)
+    for (uint8_t checked = 0; checked < candidateCount; checked++)
     {
         index += forward ? 1 : -1;
 
         if (index < 0)
-            index = entityCount - 1;
-        else if (index >= entityCount)
+            index = candidateCount - 1;
+        else if (index >= candidateCount)
             index = 0;
+
+        if (index >= entityCount)
+        {
+            const DungeonFurnitureInstance& furniture =
+                dungeon.rooms[dungeon.currentRoom].furniture[
+                    index - entityCount];
+            if (furniture.type == FURNITURE_BARREL &&
+                hasLineOfSight(player->x, player->y,
+                               furniture.x, furniture.y))
+            {
+                combat.selectedTargetIndex = index;
+                combat.selectedFurnitureX = furniture.x;
+                combat.selectedFurnitureY = furniture.y;
+                return true;
+            }
+            continue;
+        }
 
         bool valid = abilityTargeting
             ? isValidAbilitySelectionTarget(player, &entities[index])
@@ -422,11 +606,15 @@ static bool selectNextEntityTarget(
         if (valid)
         {
             combat.selectedTargetIndex = index;
+            combat.selectedFurnitureX = -1;
+            combat.selectedFurnitureY = -1;
             return true;
         }
     }
 
     combat.selectedTargetIndex = -1;
+    combat.selectedFurnitureX = -1;
+    combat.selectedFurnitureY = -1;
     return false;
 }
 
@@ -655,6 +843,12 @@ static DefeatResult finalizeDefeat(Entity& defeated)
 {
     DefeatResult result;
 
+    if (isAbolethImage(defeated)) {
+        markEntityFootprintDirty(defeated);
+        removeEntity(defeated);
+        return result;
+    }
+
     // This is the one-time ALIVE -> DEAD transition for combat damage and
     // turn-start condition damage. A corpse, inactive entity, or already
     // defeated combatant cannot pass through it again.
@@ -678,6 +872,10 @@ static DefeatResult finalizeDefeat(Entity& defeated)
     }
 
     defeated.character.state = STATE_DEAD;
+    if (defeated.monsterID == MONSTER_ABOLETH ||
+        defeated.monsterID == MONSTER_ANCIENT_ABOLETH)
+        clearAbolethIllusions(defeated);
+    releaseAberrationGrabsFrom(defeated);
     generateCorpseLoot(defeated, getCurrentLootCharacterLevel());
 
     // Only a hostile static monster definition carries a combat XP award.
@@ -699,7 +897,8 @@ static DefeatResult finalizeDefeat(Entity& defeated)
         return result;
 
     uint32_t monsterExperience =
-        getExperienceAward(monster->challengeRating);
+        getExperienceAward(getMonsterVariantCR(*monster,
+            defeated.monsterVariant));
 
     if (monsterExperience > UINT32_MAX - combat.defeatedMonsterExperience)
         combat.defeatedMonsterExperience = UINT32_MAX;
@@ -756,7 +955,8 @@ void applyEnvironmentalDamage(Entity& target, int damage)
 }
 
 CombatDamageResult applyCombatDamage(Entity& target, int damage,
-                                     DamageType damageType)
+                                     DamageType damageType,
+                                     bool magicalSource)
 {
     CombatDamageResult result;
 
@@ -772,8 +972,16 @@ CombatDamageResult applyCombatDamage(Entity& target, int damage,
         return result;
     }
 
+    damage = mitigateSkeletalPhysicalDamage(target, damageType, damage);
+    damage = mitigateUndeadBossPhysicalDamage(target, damageType, damage,
+        magicalSource);
     damage = applyEnergyMitigation(
         target.character, static_cast<uint8_t>(damageType), damage);
+    damage = modifySupernaturalUndeadDamage(
+        target, damageType, damage, magicalSource);
+    if (damageType == DAMAGE_POSITIVE && damage > 0)
+        suppressVampireFastHealing(target);
+    suppressEldritchHealing(target,damageType,damage);
     result.damageApplied = damage;
     if (damage == 0)
     {
@@ -1084,22 +1292,14 @@ static bool anotherMonsterDetectsAfterOpeningAttack(
 
 static void beginInitiativeAfterOpeningAttack()
 {
-    // The provisional roster existed only so the established attack resolver
-    // could run. Rebuild now so a dead opener is removed while every living
-    // room combatant remains represented.
-    clearCombatFlatFootedConditions();
-    findCombatants();
-    rollInitiative();
-    sortInitiative();
-    applyFlatFootedToCombatants();
-
+    // startCombat() already enrolled and rolled every living room enemy.
+    // Resume that order after the opening action without resetting the round,
+    // spell durations, action allowances, or unaware-enemy initiative slots.
     combat.phase = COMBAT_INITIATIVE;
     combat.phaseStartTime = millis();
     combat.initiativeMessageShown = false;
     combat.currentTurnIndex = 0;
-    combat.combatRound = 1;
     combat.waitingForPlayer = false;
-    showCombatStartMessage();
 }
 
 static void finishPlayerAttack()
@@ -1139,6 +1339,8 @@ static void finishPlayerAttack()
     combat.attackResolutionPending = false;
     combat.pendingAttackTarget = nullptr;
     combat.pendingDamage = 0;
+    combat.pendingEnergy = WeaponEnergyResult{};
+    combat.pendingUnique = UniqueWeaponHitResult{};
     combat.pendingSneakAttack = false;
     combat.pendingSneakAttackDamage = 0;
     combat.pendingPowerAttack = false;
@@ -1160,9 +1362,11 @@ static void finishPlayerAttack()
         const bool anotherMonsterDetected =
             wasAmbush && targetDefeated &&
             anotherMonsterDetectsAfterOpeningAttack(resolvedTarget);
+        const uint8_t livingEnemies = getLivingEnemyCombatantCount();
 
         if (!shouldContinueCombatAfterOpeningAttack(
-                wasAmbush, targetDefeated, anotherMonsterDetected))
+                wasAmbush, targetDefeated, anotherMonsterDetected,
+                livingEnemies))
         {
             // A quiet stealth kill does not establish a room-wide encounter.
             // endCombat() preserves the normal XP/death/loot feedback while
@@ -1174,7 +1378,7 @@ static void finishPlayerAttack()
 
         beginInitiativeAfterOpeningAttack();
 
-        if (getLivingEnemyCombatantCount() == 0)
+        if (livingEnemies == 0)
         {
             endCombat();
             resetAwarenessTimer();
@@ -1229,7 +1433,7 @@ static void resolveMonsterPoison(Entity* monster, Entity* target)
     }
 
     int dieRoll = rollDie(20);
-    int fortitude = getFortitudeSave(target->character);
+    int fortitude = getEntitySavingThrowBonus(*target, SAVE_FORTITUDE);
     int total = dieRoll + fortitude;
 
     Serial.print(monster->monsterID == MONSTER_GIANT_SPIDER
@@ -1312,16 +1516,30 @@ static void updateMonsterAttack()
         case MONSTER_ATTACK_DAMAGE_RESULT:
         {
             bool poisonPending = false;
+              VampireBloodDrainResult blood{};
 
             if (combat.monsterAttackHit && target != nullptr &&
                 target->character.state == STATE_ALIVE)
             {
                 damageCharacter(
                     target->character, combat.monsterPendingDamage);
-                if (combat.monsterPendingDamage > 0)
+                  if (monster != nullptr &&
+                      monster->monsterID == MONSTER_VAMPIRE &&
+                      combat.monsterAttackType == COMBAT_ATTACK_MELEE &&
+                      monster->character.equipment.equipped[
+                          SLOT_MELEE_WEAPON].itemID == ITEM_SLAM &&
+                      combat.monsterPendingDamage > 0 &&
+                      target->character.health.currentHP > 0) {
+                      blood = resolveVampireBloodDrain(*monster, *target,
+                          combat.monsterPendingDamage, rollDie(20));
+                      combat.monsterPendingDamage += blood.damage;
+                  }
+                if (combat.monsterPendingDamage > 0) {
                     triggerEntityHitPose(*target);
+                    playWeaponEnergyVisual(combat.monsterPendingEnergy, target->x, target->y);
+                }
 
-                char message[64];
+                char message[128];
 
                 if (target->character.health.currentHP <= 0)
                 {
@@ -1365,6 +1583,79 @@ static void updateMonsterAttack()
                     }
                 }
 
+                char energyText[64];
+                formatWeaponEnergySummary(combat.monsterPendingEnergy, energyText, sizeof(energyText));
+                const size_t used = strlen(message);
+                if (used < sizeof(message) - 1)
+                    snprintf(message + used, sizeof(message) - used, "%s", energyText);
+                char uniqueText[64];
+                formatUniqueWeaponHit(combat.monsterPendingUnique,
+                    uniqueText, sizeof(uniqueText));
+                const size_t afterEnergy = strlen(message);
+                if (afterEnergy < sizeof(message) - 1)
+                    snprintf(message + afterEnergy, sizeof(message) - afterEnergy,
+                        "%s", uniqueText);
+                if (monster != nullptr &&
+                    (monster->monsterID == MONSTER_GHOUL ||
+                     monster->monsterID == MONSTER_GHAST ||
+                     monster->monsterID == MONSTER_WIGHT ||
+                       monster->monsterID == MONSTER_WRAITH ||
+                       monster->monsterID == MONSTER_VAMPIRE ||
+                       monster->monsterID == MONSTER_DEATH_KNIGHT ||
+                       monster->monsterID == MONSTER_LICH ||
+                       monster->monsterID == MONSTER_ANCIENT_LICH) &&
+                    target->character.state == STATE_ALIVE &&
+                    combat.monsterAttackType == COMBAT_ATTACK_MELEE &&
+                    combat.monsterPendingDamage > 0) {
+                    const UndeadEffectResult effect = resolveUndeadContact(
+                        *monster, *target, combat.monsterPendingDamage,
+                        rollDie(20));
+                    const char* status = effect == UNDEAD_EFFECT_APPLIED
+                        ? (monster->monsterID == MONSTER_GHOUL ||
+                           monster->monsterID == MONSTER_GHAST ||
+                           monster->monsterID == MONSTER_LICH ||
+                           monster->monsterID == MONSTER_ANCIENT_LICH
+                            ? " Paralyzed!" : " Life drained (-2)!")
+                        : effect == UNDEAD_EFFECT_RESISTED
+                            ? " Fortitude save succeeds." : "";
+                    const size_t used = strlen(message);
+                    if (used < sizeof(message) - 1)
+                        snprintf(message + used, sizeof(message) - used,
+                            "%s", status);
+                }
+                if (monster != nullptr && target->character.state == STATE_ALIVE &&
+                    combat.monsterAttackType == COMBAT_ATTACK_MELEE &&
+                    combat.monsterPendingDamage > 0) {
+                    const AberrationEffect effect = resolveAberrationContact(
+                        *monster, *target, combat.monsterPendingDamage,
+                        combat.monsterBiteAttack, rollDie(20), rollDie(20));
+                    const char* status = effect == ABERRATION_GRABBED_PARALYZED
+                        ? " Grabbed and paralyzed!" :
+                        effect == ABERRATION_APPLIED
+                        ? (monster->monsterID == MONSTER_CARRION_CRAWLER
+                            ? " Paralyzed!" : monster->monsterID == MONSTER_OTYUGH &&
+                              combat.monsterBiteAttack ? " Sickened!" :
+                              monster->monsterID == MONSTER_CLOAKER ?
+                              " Engulfed!" : " Grabbed!")
+                        : effect == ABERRATION_RESISTED ? " Resisted." : "";
+                    const size_t used = strlen(message);
+                    if (used < sizeof(message) - 1)
+                        snprintf(message + used, sizeof(message) - used,
+                            "%s", status);
+                }
+                  if (blood.damage > 0) {
+                      const size_t used = strlen(message);
+                      if (used < sizeof(message) - 1)
+                          snprintf(message + used, sizeof(message) - used,
+                              " Blood Drain +%d, heals %d.",
+                              blood.damage, blood.healing);
+                  }
+                  else if (blood.save == UNDEAD_EFFECT_RESISTED) {
+                      const size_t used = strlen(message);
+                      if (used < sizeof(message) - 1)
+                          snprintf(message + used, sizeof(message) - used,
+                              " Blood Drain resisted.");
+                  }
                 setGameMessage(message);
                 // A target can cover more than one map tile (for example,
                 // the giant spider).  Redraw its entire footprint so damage
@@ -1639,10 +1930,40 @@ void startCombat()
     combat.active = true;
 
     findCombatants();
+    {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+        {
+            resetUndeadEncounterImmunities(entities[i]);
+            clearCombatCorrosion(entities[i].character);
+            removeCondition(entities[i].character,
+                CONDITION_GIBBERING_RESOLVED);
+            removeCondition(entities[i].character,
+                CONDITION_MOUTHER_GROUND_USED);
+            removeCondition(entities[i].character,
+                CONDITION_CLOAKER_MOAN_USED);
+            removeCondition(entities[i].character,
+                CONDITION_DEVOURER_CONTROL_USED);
+            removeCondition(entities[i].character,
+                CONDITION_DEVOURER_ASSAULT_COOLDOWN);
+            removeCondition(entities[i].character,
+                CONDITION_BEHOLDER_RAY_INDEX);
+            removeCondition(entities[i].character,
+                CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+            removeCondition(entities[i].character,
+                CONDITION_ABERRATION_GRABBED);
+            removeCondition(entities[i].character,
+                CONDITION_DARKMANTLE_SHROUD_USED);
+        }
+    }
     resetCombatAbilityUsage(
         combat.initiativeOrder, combat.combatantCount);
     captureInitialUnawareEnemies();
-    playSound(combatRosterHasBoss(
+    const bool themedBossRoom = gameState == GAME_DUNGEON &&
+        dungeon.currentRoom < dungeon.roomCount &&
+        dungeon.rooms[dungeon.currentRoom].type == ROOM_BOSS;
+    playSound(themedBossRoom || combatRosterHasBoss(
                   combat.initiativeOrder, combat.combatantCount)
               ? SoundEffect::BOSS_THEME
               : SoundEffect::DUNGEON_THEME);
@@ -1691,6 +2012,7 @@ void startCombat()
     showCombatStartMessage();
 
     backgroundNeedsRedraw = true;
+    redrawType = REDRAW_FULL;
 
     redrawType = REDRAW_FULL;
     needsRedraw = true;
@@ -1901,6 +2223,12 @@ void resetActions(Entity* entity)
 {
     if (entity == nullptr)
         return;
+    if ((entity->monsterID == MONSTER_ABOLETH ||
+         entity->monsterID == MONSTER_ANCIENT_ABOLETH) &&
+        !isAbolethImage(*entity))
+        ageAbolethIllusions(*entity);
+    faceBeholderAntimagic(*entity);
+    getValidGrabber(*entity);
 
     // This condition is intentionally untimed: its first start-of-turn
     // removal marks that this combatant has acted in the current combat.
@@ -1919,8 +2247,67 @@ void resetActions(Entity* entity)
     combat.waitingForPlayer = false;
     combat.turnStartEntity = entity;
 
+    const bool dominated = entity->type == ENTITY_PLAYER &&
+        resolveAbolethDominatedTurn(*entity);
+
+    bool sickenedByStench = false;
+    bool resistedStench = false;
+    bool confusedByGibbering = false;
+    bool frightenedByHorror = false;
+    if (entity->type == ENTITY_PLAYER) {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+            if (entities[i].active && entities[i].monsterID == MONSTER_GHAST &&
+                !hasUndeadSourceSave(entity->character,
+                    CONDITION_STENCH_RESOLVED, i)) {
+                const UndeadEffectResult effect = resolveGhastStench(
+                    entities[i], *entity, i, rollDie(20));
+                sickenedByStench |= effect == UNDEAD_EFFECT_APPLIED;
+                resistedStench |= effect == UNDEAD_EFFECT_RESISTED;
+            }
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+            if (entities[i].active &&
+                entities[i].monsterID == MONSTER_ELDRITCH_HORROR)
+                frightenedByHorror |= resolveEldritchTerror(
+                    entities[i],*entity,i,rollDie(20))==ABERRATION_APPLIED;
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+            if (entities[i].active &&
+                (entities[i].monsterID == MONSTER_GIBBERING_MOUTHER ||
+                 entities[i].monsterID == MONSTER_ELDRITCH_HORROR))
+                confusedByGibbering |= resolveGibbering(entities[i],
+                    *entity, i, rollDie(20)) == ABERRATION_APPLIED;
+    }
     ConditionTurnResult result =
         processConditionsAtTurnStart(entity->character);
+    const bool vampireSuppressed = hasCondition(entity->character,
+        CONDITION_VAMPIRE_HEAL_SUPPRESSED);
+    const int vampireHealing = entity->type == ENTITY_MONSTER
+        ? beginVampireTurn(*entity) : 0;
+    const int horrorHealing = entity->type == ENTITY_MONSTER
+        ? beginEldritchHorrorTurn(*entity) : 0;
+    const int constrictionDamage = entity->type == ENTITY_MONSTER
+        ? applyAberrationConstriction(*entity) : 0;
+    if (vampireHealing > 0)
+        setGameMessage("Vampire fast healing restores HP.");
+    else if (vampireSuppressed && entity->monsterID==MONSTER_VAMPIRE)
+        setGameMessage("Positive energy suppresses Vampire healing.");
+    if (horrorHealing > 0)
+        setGameMessage("Eldritch Horror regenerates HP.");
+    else if (vampireSuppressed &&
+             entity->monsterID==MONSTER_ELDRITCH_HORROR)
+        setGameMessage("Fire or acid suppresses Horror healing.");
+    if (constrictionDamage > 0)
+        setGameMessage("A grabbed victim takes constriction damage.");
+    if (constrictionDamage > 0) {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+            if (entities[i].active &&
+                entities[i].character.state == STATE_ALIVE &&
+                entities[i].character.health.currentHP <= 0)
+                finalizeDefeat(entities[i]);
+    }
     if (result.poisonDamage > 0)
         triggerEntityHitPose(*entity);
     if (entity->character.state == STATE_ALIVE)
@@ -1933,14 +2320,26 @@ void resetActions(Entity* entity)
             result.actionPrevented = true;
         }
     }
-    combat.turnStartActionPrevented = result.actionPrevented;
+    combat.turnStartActionPrevented = result.actionPrevented || dominated;
+    if (dominated) setGameMessage("Aboleth domination controls your turn!");
     beginTurnStartConditionMessages(entity, result);
+    if (sickenedByStench &&
+        combat.turnStartConditionPhase == TURN_START_CONDITION_NONE)
+        setGameMessage("Ghast stench sickens you (-2).");
+    else if (resistedStench &&
+        combat.turnStartConditionPhase == TURN_START_CONDITION_NONE)
+        setGameMessage("You resist the Ghast's stench.");
+    if (confusedByGibbering)
+        setGameMessage("Gibbering confuses you!");
+    else if (frightenedByHorror)
+        setGameMessage("Eldritch terror frightens you!");
 }
 
 void announceTurn(Entity* entity)
 {
     entity->turn.movementRemaining =
-        (hasCondition(entity->character, CONDITION_GRAPPLED) ||
+        (hasCondition(entity->character, CONDITION_ABERRATION_GRABBED) ||
+         hasCondition(entity->character, CONDITION_GRAPPLED) ||
          hasCondition(entity->character, CONDITION_WEBBED))
             ? 0
             : getEffectiveSpeed(entity->character);
@@ -2062,6 +2461,29 @@ void runMonsterTurn(Entity* monster)
                 needsRedraw = true;
             }
 
+            if (hasUndeadFearAura(monster->monsterID) &&
+                monster->awareOfPlayer) {
+                uint8_t count = 0;
+                Entity* entities = getActiveMapEntities(count);
+                bool frightened = false;
+                bool resisted = false;
+                for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                    if (entities[i].type == ENTITY_PLAYER &&
+                        !hasUndeadSourceSave(entities[i].character,
+                            CONDITION_DESPAIR_RESOLVED,
+                            static_cast<uint8_t>(monster - entities))) {
+                        const UndeadEffectResult effect =
+                            resolveMummyDespair(*monster, entities[i],
+                            static_cast<uint8_t>(monster - entities),
+                            rollDie(20));
+                        frightened |= effect == UNDEAD_EFFECT_APPLIED;
+                        resisted |= effect == UNDEAD_EFFECT_RESISTED;
+                    }
+                if (frightened) setGameMessage(
+                    "An undead fear aura frightens the living!");
+                else if (resisted) setGameMessage(
+                    "You resist the undead fear aura.");
+            }
             monster->turn.monsterState = MONSTER_MOVE;
             break;
 
@@ -2276,6 +2698,7 @@ void updateCombat()
 {
     if (isMultiplayerCombatActive())
         return;
+    pruneAbolethIllusions();
 
     if (combat.phase != COMBAT_END &&
         !combat.abilityResolutionPending &&
@@ -2389,8 +2812,10 @@ void updateCombat()
                    {
                         damageCharacter(
                             target->character, combat.pendingDamage);
-                        if (combat.pendingDamage > 0)
+                        if (combat.pendingDamage > 0) {
                             triggerEntityHitPose(*target);
+                            playWeaponEnergyVisual(combat.pendingEnergy, target->x, target->y);
+                        }
 
                        char message[128];
 
@@ -2448,6 +2873,46 @@ void updateCombat()
                            }
                        }
 
+                       char energyText[64];
+                       formatWeaponEnergySummary(combat.pendingEnergy, energyText, sizeof(energyText));
+                       const size_t used = strlen(message);
+                       if (used < sizeof(message) - 1)
+                           snprintf(message + used, sizeof(message) - used, "%s", energyText);
+                       char uniqueText[64];
+                       formatUniqueWeaponHit(combat.pendingUnique,
+                           uniqueText, sizeof(uniqueText));
+                       const size_t afterEnergy = strlen(message);
+                       if (afterEnergy < sizeof(message) - 1)
+                           snprintf(message + afterEnergy, sizeof(message) - afterEnergy,
+                               "%s", uniqueText);
+                       if (target->monsterID == MONSTER_WRAITH) {
+                           const char* note = combat.pendingDamage == 0
+                               ? " Attack passes through!"
+                               : " Incorporeal defense applied.";
+                           const size_t used = strlen(message);
+                           if (used < sizeof(message) - 1)
+                               snprintf(message + used, sizeof(message) - used,
+                                   "%s", note);
+                       }
+                        if (target->monsterID == MONSTER_VAMPIRE ||
+                            target->monsterID == MONSTER_DEATH_KNIGHT ||
+                            target->monsterID == MONSTER_LICH ||
+                            target->monsterID == MONSTER_ANCIENT_LICH) {
+                            Entity* attacker = getPlayerCombatant();
+                            if (attacker == nullptr) attacker = getActiveMapPlayer();
+                            const EquipmentSlot weaponSlot =
+                                combat.attackType == COMBAT_ATTACK_RANGED
+                                    ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON;
+                            if (attacker != nullptr &&
+                                attacker->character.equipment.equipped[
+                                    weaponSlot].enhancementBonus == 0) {
+                                const size_t used = strlen(message);
+                                if (used < sizeof(message) - 1)
+                                    snprintf(message + used,
+                                        sizeof(message) - used,
+                                        " Undead damage reduction applies.");
+                            }
+                        }
                        setGameMessage(message);
 
                        combat.attackDamagePending = false;
@@ -2524,6 +2989,34 @@ void endCombat()
 {
     clearCombatMapEffects();
     clearCombatFlatFootedConditions();
+    uint8_t activeCount = 0;
+    Entity* active = getActiveMapEntities(activeCount);
+    for (uint8_t i = 0; active != nullptr && i < activeCount; ++i) {
+        if (isAbolethImage(active[i])) {
+            markEntityFootprintDirty(active[i]);
+            removeEntity(active[i]);
+            continue;
+        }
+        clearCombatCorrosion(active[i].character);
+        removeCondition(active[i].character,
+            CONDITION_ELDRITCH_TERROR_RESOLVED);
+        removeCondition(active[i].character,
+            CONDITION_VAMPIRE_HEAL_SUPPRESSED);
+        removeCondition(active[i].character,
+            CONDITION_ABOLETH_DOMINATED);
+        removeCondition(active[i].character,
+            CONDITION_ABOLETH_DOMINATION_IMMUNE);
+        removeCondition(active[i].character,
+            CONDITION_ABOLETH_DOMINATION_COOLDOWN);
+        removeCondition(active[i].character,
+            CONDITION_ABOLETH_ILLUSIONS_USED);
+        removeCondition(active[i].character, CONDITION_ABERRATION_GRABBED);
+        removeCondition(active[i].character, CONDITION_GIBBERING_RESOLVED);
+        removeCondition(active[i].character, CONDITION_MOUTHER_GROUND_USED);
+        removeCondition(active[i].character,
+            CONDITION_BEHOLDER_ANTIMAGIC_FACING);
+    }
+    backgroundNeedsRedraw = true;
 
     for (uint8_t i = 0; i < combat.combatantCount; i++)
     {
@@ -2658,6 +3151,19 @@ bool canPlayerAttackOutsideCombat(CombatAttackType attackType)
             return true;
         }
     }
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount)
+    {
+        for (const DungeonFurnitureInstance& furniture :
+             dungeon.rooms[dungeon.currentRoom].furniture)
+        {
+            if (furniture.type != FURNITURE_BARREL) continue;
+            const bool validGeometry = attackType == COMBAT_ATTACK_MELEE
+                ? gridDistanceToTile(player, furniture.x, furniture.y) <= 1
+                : hasLineOfSight(player->x, player->y,
+                                 furniture.x, furniture.y);
+            if (validGeometry) return true;
+        }
+    }
     return false;
 }
 
@@ -2668,6 +3174,8 @@ void beginOutOfCombatAttack(CombatAttackType attackType)
     combat.openingAttackTargeting = true;
     combat.attackType = attackType;
     combat.selectedTargetIndex = -1;
+    combat.selectedFurnitureX = -1;
+    combat.selectedFurnitureY = -1;
     if (attackType == COMBAT_ATTACK_RANGED)
         rotateAttackTarget(true);
     setGameMessage(attackType == COMBAT_ATTACK_MELEE
@@ -2721,6 +3229,12 @@ Entity* getSelectedAttackTarget()
             entityCount,
             targetX,
             targetY);
+        if (target == nullptr)
+            for (uint8_t i = 0; i < entityCount; ++i)
+                if (isAbolethImage(entities[i]) &&
+                    entityOccupiesTile(entities[i],targetX,targetY)) {
+                    target=&entities[i]; break;
+                }
 
         return target != nullptr && target->revealedToPlayer &&
                (areHostile(*player, *target) ||
@@ -2743,6 +3257,29 @@ Entity* getSelectedAttackTarget()
            isValidRangedTarget(player, target) ? target : nullptr;
 }
 
+bool getSelectedAttackFurniture(int& x, int& y)
+{
+    Entity* player = combat.openingAttackTargeting
+        ? getActiveMapPlayer() : getPlayerCombatant();
+    if (player == nullptr || !isPlayerTargetingAttack() ||
+        gameState != GAME_DUNGEON || dungeon.currentRoom >= dungeon.roomCount)
+        return false;
+
+    if (combat.attackType == COMBAT_ATTACK_MELEE)
+    {
+        x = player->x + directionOffsets[moveDirection].dx;
+        y = player->y + directionOffsets[moveDirection].dy;
+    }
+    else
+    {
+        x = combat.selectedFurnitureX;
+        y = combat.selectedFurnitureY;
+    }
+    const DungeonFurnitureInstance* furniture = getDungeonFurnitureAt(
+        dungeon.rooms[dungeon.currentRoom], x, y);
+    return furniture != nullptr && furniture->type == FURNITURE_BARREL;
+}
+
 static void markAttackCursorDirty()
 {
     if (combat.attackType == COMBAT_ATTACK_MELEE)
@@ -2758,6 +3295,13 @@ static void markAttackCursorDirty()
     if (target != nullptr)
     {
         markEntityFootprintDirty(*target);
+    }
+    else
+    {
+        int furnitureX = -1;
+        int furnitureY = -1;
+        if (getSelectedAttackFurniture(furnitureX, furnitureY))
+            markTileDirty(furnitureX, furnitureY);
     }
 }
 
@@ -2793,17 +3337,70 @@ void confirmPlayerAttack()
         ? getActiveMapPlayer()
         : getCurrentCombatant();
     Entity* target = getSelectedAttackTarget();
+    int furnitureX = -1;
+    int furnitureY = -1;
+    const bool furnitureSelected =
+        getSelectedAttackFurniture(furnitureX, furnitureY);
 
     if (isMultiplayerCombatActive())
     {
         if (requestMultiplayerCombatAttack(
-                combat.attackType == COMBAT_ATTACK_RANGED, target))
+                combat.attackType == COMBAT_ATTACK_RANGED, target,
+                furnitureX, furnitureY))
         {
             markAttackCursorDirty();
             combat.attackType = COMBAT_ATTACK_NONE;
             combat.selectedTargetIndex = -1;
             combat.waitingForPlayer = false;
             requestCombatTileRedraw();
+        }
+        return;
+    }
+
+    if (player != nullptr && furnitureSelected &&
+        canCharacterAct(player->character))
+    {
+        const EquipmentSlot weaponSlot =
+            combat.attackType == COMBAT_ATTACK_MELEE
+                ? SLOT_MELEE_WEAPON : SLOT_RANGED_WEAPON;
+        const ItemInstance& weaponItem =
+            player->character.equipment.equipped[weaponSlot];
+        const Weapon* weapon = getWeapon(weaponItem.itemID);
+        if (weapon == nullptr)
+        {
+            cancelPlayerAttack();
+            setGameMessage("No weapon equipped.");
+            return;
+        }
+        int damage = rollDice(weapon->damageDice, weapon->damageSides) +
+            getEffectiveWeaponDamageBonus(player->character, weaponItem) -
+            getEquipmentCorrosionPenalty(player->character, weaponSlot);
+        if (combat.attackType == COMBAT_ATTACK_MELEE)
+            damage += getAbilityModifier(player->character, ABILITY_STRENGTH);
+        if (damage < 1) damage = 1;
+        playSound(getAttackSound(player, weapon));
+        const DungeonFurnitureDamageResult result =
+            damageCurrentDungeonFurniture(
+                furnitureX, furnitureY, damage, weapon->damageType);
+        setGameMessage(result.destroyed
+            ? "The barrel shatters!" : "The barrel splinters.");
+        if (result.destroyed) playSound(SoundEffect::ENEMY_DIE);
+        combat.attackType = COMBAT_ATTACK_NONE;
+        combat.selectedTargetIndex = -1;
+        combat.selectedFurnitureX = -1;
+        combat.selectedFurnitureY = -1;
+        combat.openingAttackTargeting = false;
+        markTileDirty(furnitureX, furnitureY);
+        requestCombatTileRedraw();
+        if (combat.active)
+        {
+            player->turn.standardActionUsed = true;
+            combat.waitingForPlayer = true;
+            checkEndPlayerTurn();
+        }
+        else
+        {
+            synchronizeCurrentMultiplayerDungeonRoom();
         }
         return;
     }
@@ -2865,6 +3462,30 @@ void confirmPlayerAttack()
     {
         cancelPlayerAttack();
         setGameMessage("No weapon equipped.");
+        return;
+    }
+
+    if (isAbolethImage(*target)) {
+        const int roll = rollDie(20);
+        const int bonus = combat.attackType == COMBAT_ATTACK_MELEE
+            ? getMeleeAttackBonus(player->character)
+            : getRangedAttackBonus(player->character);
+        const bool hit = roll == 20 ||
+            (roll != 1 && roll + bonus >= getEntityArmorClass(*target));
+        if (hit) {
+            playAbilityImpactFlash(IMPACT_CONDITION,DAMAGE_FORCE,
+                target->x,target->y);
+            markEntityFootprintDirty(*target);
+            removeEntity(*target);
+        }
+        player->turn.standardActionUsed = true;
+        combat.attackType = COMBAT_ATTACK_NONE;
+        combat.selectedTargetIndex = -1;
+        combat.iterativeAttackActive = false;
+        setGameMessage(hit ? "The Aboleth image vanishes!" :
+            "The attack misses the Aboleth image.");
+        checkEndPlayerTurn();
+        needsRedraw=true;
         return;
     }
 
@@ -2966,7 +3587,8 @@ void confirmPlayerAttack()
     }
 
     const bool hit = attackResult.hit;
-    const bool criticalConfirmed = attackResult.criticalConfirmed;
+    const bool criticalConfirmed = attackResult.criticalConfirmed &&
+        !isImmuneToCriticalHits(*target);
     const int total = attackResult.attackTotal;
 
     char message[64];
@@ -2980,6 +3602,7 @@ void confirmPlayerAttack()
 
     combat.pendingAttackTarget = target;
     combat.pendingDamage = 0;
+    combat.pendingUnique = UniqueWeaponHitResult{};
     combat.pendingSneakAttack = false;
     combat.pendingSneakAttackDamage = 0;
     combat.pendingPowerAttack = false;
@@ -3021,22 +3644,45 @@ void confirmPlayerAttack()
 
         damageInput.classBonus = getFighterWeaponDamageBonus(
             player->character, *weapon);
-        damageInput.itemBonus = getItemWeaponDamageBonus(weaponItem);
+        damageInput.itemBonus = getEffectiveWeaponDamageBonus(
+            player->character, weaponItem) -
+            getEquipmentCorrosionPenalty(player->character,
+                equippedWeaponSlot);
         damageInput.conditionBonus =
             getConditionDamageModifier(player->character);
         damageInput.criticalMultiplier = weapon->criticalMultiplier;
         damageInput.criticalConfirmed = criticalConfirmed;
-        combat.pendingDamage = calculatePhysicalWeaponDamage(damageInput);
+        combat.pendingDamage = mitigateSkeletalPhysicalDamage(
+            *target, weapon->damageType,
+            calculatePhysicalWeaponDamage(damageInput));
+        combat.pendingDamage = mitigateUndeadBossPhysicalDamage(*target,
+            weapon->damageType, combat.pendingDamage,
+            magicalWeapon(weaponItem));
+        combat.pendingDamage = modifySupernaturalUndeadDamage(*target,
+            weapon->damageType, combat.pendingDamage, magicalWeapon(weaponItem));
 
         // Energy dice are independent successful-hit damage and therefore are
         // added after the physical critical multiplier.
-        combat.pendingDamage += rollMitigatedWeaponEnergyDamage(
-            weaponItem, target->character);
+        combat.pendingEnergy = rollWeaponEnergyHit(weaponItem, target->character,
+            criticalConfirmed, weapon->criticalMultiplier);
+        adjustUndeadWeaponEnergy(*target, combat.pendingEnergy);
+        suppressEldritchHealing(*target,DAMAGE_FIRE,
+            combat.pendingEnergy.damage[0]);
+        combat.pendingDamage += combat.pendingEnergy.total;
+        combat.pendingUnique = resolveUniqueWeaponHit(
+            weaponItem, target->character, criticalConfirmed);
+        combat.pendingUnique.bonusDamage = modifySupernaturalUndeadDamage(
+            *target, weapon->damageType, combat.pendingUnique.bonusDamage,
+            magicalWeapon(weaponItem));
+        combat.pendingDamage += combat.pendingUnique.bonusDamage;
 
         combat.pendingSneakAttackDamage =
             rollSneakAttackDamage(*player, *target);
         combat.pendingSneakAttack =
             combat.pendingSneakAttackDamage > 0;
+        combat.pendingSneakAttackDamage = modifySupernaturalUndeadDamage(*target,
+            weapon->damageType, combat.pendingSneakAttackDamage,
+            magicalWeapon(weaponItem));
         combat.pendingDamage += combat.pendingSneakAttackDamage;
     }
 
@@ -4527,7 +5173,9 @@ void beginMonsterAttack(
     if (monster == nullptr || target == nullptr ||
         monster->monster == nullptr ||
         isMonsterAttackResolving() ||
-        !canCharacterAct(monster->character))
+        !canCharacterAct(monster->character) ||
+        (attackType == COMBAT_ATTACK_MELEE &&
+         !canMonsterReachTarget(*monster, *target)))
     {
         return;
     }
@@ -4564,7 +5212,8 @@ void beginMonsterAttack(
     const ItemID weaponID = getEquippedItem(monster->character, weaponSlot);
     const ItemInstance& weaponItem =
         monster->character.equipment.equipped[weaponSlot];
-    const int itemAttackBonus = getItemWeaponAttackBonus(weaponItem);
+    const int itemAttackBonus = getEffectiveWeaponAttackBonus(
+        monster->character, weaponItem);
 
     if (!combat.monsterIterativeAttackActive)
     {
@@ -4575,7 +5224,8 @@ void beginMonsterAttack(
         const uint8_t bonusAttacks = fullAttack
             ? monster->turn.bonusAttacksRemaining : 0;
         combat.monsterIterativeAttackCount = fullAttack
-            ? getIterativeAttackCount(monster->monster->baseAttack) + bonusAttacks
+            ? getIterativeAttackCount(getMonsterVariantBAB(*monster->monster,
+                monster->monsterVariant)) + bonusAttacks
             : 1;
         if (fullAttack)
             monster->turn.bonusAttacksRemaining = 0;
@@ -4584,9 +5234,13 @@ void beginMonsterAttack(
     playSound(getAttackSound(monster, weapon));
     triggerEntityActionPose(*monster);
 
+    const bool spectralTouch = (monster->monsterID == MONSTER_WRAITH &&
+        weaponID == ITEM_SPECTRAL_TOUCH) ||
+        monster->monsterID == MONSTER_LICH ||
+        monster->monsterID == MONSTER_ANCIENT_LICH;
     int abilityModifier = getAbilityModifier(
         monster->character,
-        weapon->type == WEAPON_RANGED
+        weapon->type == WEAPON_RANGED || spectralTouch
             ? ABILITY_DEXTERITY
             : ABILITY_STRENGTH);
     int rangePenalty = 0;
@@ -4602,20 +5256,26 @@ void beginMonsterAttack(
     }
 
     int dieRoll = rollDie(20);
-    const int baseIteratives = getIterativeAttackCount(monster->monster->baseAttack);
+    const uint8_t effectiveBAB = getMonsterVariantBAB(*monster->monster,
+        monster->monsterVariant);
+    const int baseIteratives = getIterativeAttackCount(effectiveBAB);
     const int iterativeBAB = getSequenceAttackBAB(
-        monster->monster->baseAttack, combat.monsterIterativeAttackIndex,
+        effectiveBAB, combat.monsterIterativeAttackIndex,
         combat.monsterIterativeAttackCount > baseIteratives
             ? combat.monsterIterativeAttackCount - baseIteratives : 0);
+    const int powerAttackPenalty =
+        monsterHasSpecialAbility(*monster->monster, ABILITY_POWER_ATTACK)
+        ? calculatePowerAttackPenalty(CLASS_FIGHTER,
+            getEffectiveHitDice(*monster), effectiveBAB) : 0;
     const int totalAttackBonus = iterativeBAB + abilityModifier +
         itemAttackBonus + getConditionAttackModifier(monster->character) +
-        rangePenalty;
+        rangePenalty + powerAttackPenalty;
 
     const int coverBonus = attackType == COMBAT_ATTACK_RANGED
         ? getCoverArmorClassBonus(getCoverBetween(*monster, *target))
         : 0;
-    const int targetArmorClass = getEntityArmorClass(
-        *target,
+    const int targetArmorClass = supernaturalAttackTargetAC(
+        *monster, *target,
         (target->turn.fullDefense ? 4 : 0) + coverBonus);
 
     AttackRollResult attackResult = resolveAttackRoll(
@@ -4639,31 +5299,60 @@ void beginMonsterAttack(
             confirmationRoll);
     }
     combat.monsterAttackHit = attackResult.hit;
-    const bool criticalConfirmed = attackResult.criticalConfirmed;
+    combat.monsterBiteAttack = attackType == COMBAT_ATTACK_MELEE &&
+        monster->monster != nullptr &&
+        monster->monster->biteDamageSides > 0 &&
+        getEntityGridDistance(*monster, *target) == 1 &&
+        (hasCondition(target->character, CONDITION_PARALYZED) ||
+         (monster->monsterID == MONSTER_OTYUGH &&
+          hasCondition(target->character, CONDITION_ABERRATION_GRABBED)));
+    const bool criticalConfirmed = attackResult.criticalConfirmed &&
+        !isImmuneToCriticalHits(*target);
     combat.monsterPendingDamage = 0;
+    combat.monsterPendingEnergy = WeaponEnergyResult{};
+    combat.monsterPendingUnique = UniqueWeaponHitResult{};
     combat.monsterSneakAttack = false;
     combat.monsterPendingSneakAttackDamage = 0;
 
     if (combat.monsterAttackHit)
     {
         PhysicalDamageInput damageInput;
-        damageInput.rolledWeaponDamage = rollDice(
-            weapon->damageDice,
-            weapon->damageSides);
+        damageInput.rolledWeaponDamage = combat.monsterBiteAttack
+            ? rollDice(1, monster->monster->biteDamageSides)
+            : monster->monster->primaryNaturalDamageSides > 0 &&
+              isNaturalWeaponItem(weaponID)
+                ? rollDice(monster->monster->primaryNaturalDamageDice > 0 ?
+                    monster->monster->primaryNaturalDamageDice : 1,
+                    monster->monster->primaryNaturalDamageSides)
+                : rollDice(weapon->damageDice, weapon->damageSides);
 
-        if (weapon->type == WEAPON_MELEE)
+        if (weapon->type == WEAPON_MELEE && !spectralTouch)
             damageInput.abilityModifier = abilityModifier;
 
-        damageInput.itemBonus = getItemWeaponDamageBonus(weaponItem);
+        damageInput.itemBonus = getEffectiveWeaponDamageBonus(
+            monster->character, weaponItem);
+        damageInput.powerAttackBonus = calculatePowerAttackDamageBonus(
+            powerAttackPenalty, weapon->type, weapon->properties);
         damageInput.conditionBonus = getConditionDamageModifier(
             monster->character);
         damageInput.criticalMultiplier = weapon->criticalMultiplier;
         damageInput.criticalConfirmed = criticalConfirmed;
-        combat.monsterPendingDamage =
-            calculatePhysicalWeaponDamage(damageInput);
+        combat.monsterPendingDamage = mitigateSkeletalPhysicalDamage(
+            *target, weapon->damageType,
+            calculatePhysicalWeaponDamage(damageInput));
 
-        combat.monsterPendingDamage += rollMitigatedWeaponEnergyDamage(
-            weaponItem, target->character);
+        combat.monsterPendingEnergy = rollWeaponEnergyHit(weaponItem, target->character,
+            criticalConfirmed, weapon->criticalMultiplier);
+        adjustUndeadWeaponEnergy(*target, combat.monsterPendingEnergy);
+        combat.monsterPendingEnergy.acidDamage = rollMonsterNaturalAcidDamage(
+            *monster->monster, weaponID, target->character,
+            monsterVariantSpecialDCBonus(monster->monsterVariant));
+        combat.monsterPendingEnergy.total +=
+            combat.monsterPendingEnergy.acidDamage;
+        combat.monsterPendingDamage += combat.monsterPendingEnergy.total;
+        combat.monsterPendingUnique = resolveUniqueWeaponHit(
+            weaponItem, target->character, criticalConfirmed);
+        combat.monsterPendingDamage += combat.monsterPendingUnique.bonusDamage;
 
         combat.monsterPendingSneakAttackDamage =
             rollSneakAttackDamage(*monster, *target);

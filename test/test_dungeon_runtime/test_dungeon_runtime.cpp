@@ -4,6 +4,7 @@
 #include "../../src/dungeon/dungeon.h"
 #include "../../src/dungeon/combat.h"
 #include "../../src/data/entityspawn.h"
+#include "../themed_registry_fixture.h"
 
 // This embedded Unity suite compiles the dungeon lifecycle implementation
 // directly and supplies narrow stubs for geometry, rendering, and hardware-
@@ -224,21 +225,24 @@ Entity* spawnMonster(
     uint8_t& entityCount,
     MonsterID monsterID,
     uint8_t x,
-    uint8_t y)
+    uint8_t y,
+    MonsterVariant variant)
 {
     Entity* entity = spawnEntity(
         entities, entityCount, ENTITY_MONSTER, x, y);
 
     if (entity != nullptr)
-        initializeMonsterDefinitionState(*entity, monsterID);
+        initializeMonsterDefinitionState(*entity, monsterID, variant);
 
     return entity;
 }
 
-bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID)
+bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
+                                      MonsterVariant variant)
 {
     if (monsterID == MONSTER_NONE || monsterID >= MONSTER_COUNT) return false;
     entity.monsterID = monsterID;
+    entity.monsterVariant = variant;
     entity.character.team = TEAM_MONSTER;
     entity.character.state = STATE_ALIVE;
     entity.character.creatureType = CREATURE_MONSTER;
@@ -387,6 +391,20 @@ bool isNumberTilePuzzleRoom(const DungeonRoom& room)
 {
     return room.puzzleType == PUZZLE_NUMBER_TILES &&
         room.numberPuzzle.progress != NUMBER_PUZZLE_NONE;
+}
+
+bool isNumberTilePuzzleLayoutEligible(
+    const DungeonRoom& room, Direction direction)
+{
+    if (room.connectionCount != 2) return false;
+    for (uint8_t index = 0; index < room.connectionCount; ++index)
+        if (room.connections[index].direction == direction) return true;
+    return false;
+}
+
+bool alignNumberTilePuzzleApproach(DungeonRoom& room, Direction direction)
+{
+    return isNumberTilePuzzleLayoutEligible(room, direction);
 }
 
 bool configureBrazierPuzzleRoom(
@@ -757,7 +775,7 @@ void test_neutral_npc_spawn_persists_when_room_is_resumed()
     room.npcSpawn.id = NPC_BERTRAM_RIDDLEMAN;
     room.npcSpawn.x = 9;
     room.npcSpawn.y = 4;
-    room.npcSpawn.puzzleState = RIDDLE_ROOM_KEY_COLLECTED;
+    room.npcSpawn.puzzleState = RIDDLE_ROOM_LEGACY_KEY_COLLECTED;
     room.npcSpawn.lockedExitDirection = DIR_EAST;
 
     loadRoom(dungeon, ENTRY_START);
@@ -780,7 +798,8 @@ void test_neutral_npc_spawn_persists_when_room_is_resumed()
     TEST_ASSERT_EQUAL(NPC_BERTRAM_RIDDLEMAN, resumed->npcID);
     TEST_ASSERT_EQUAL(assignedRiddle, room.npcSpawn.riddle.id);
     TEST_ASSERT_EQUAL(RIDDLE_ANSWERED_INCORRECT, room.npcSpawn.riddle.result);
-    TEST_ASSERT_EQUAL(RIDDLE_ROOM_KEY_COLLECTED, room.npcSpawn.puzzleState);
+    TEST_ASSERT_EQUAL(
+        RIDDLE_ROOM_LEGACY_KEY_COLLECTED, room.npcSpawn.puzzleState);
     TEST_ASSERT_EQUAL(DIR_EAST, room.npcSpawn.lockedExitDirection);
 }
 
@@ -875,14 +894,13 @@ void test_encounter_theme_selection_and_room_inheritance_are_centralized()
 {
     static constexpr EncounterTheme expected[] = {
         ENCOUNTER_GOBLIN,
-        ENCOUNTER_UNDEAD,
-        ENCOUNTER_ABERRATION,
-        ENCOUNTER_SPIDER};
+        ENCOUNTER_SPIDER,
+        ENCOUNTER_UNDEAD};
 
     for (uint8_t roll = 0; roll < 8; roll++)
     {
         const EncounterTheme theme = selectDungeonEncounterTheme(roll);
-        TEST_ASSERT_EQUAL(expected[roll % 4], theme);
+        TEST_ASSERT_EQUAL(expected[roll % 3], theme);
         TEST_ASSERT_NOT_EQUAL(ENCOUNTER_NONE, theme);
         TEST_ASSERT_NOT_EQUAL(0, strcmp("None", encounterThemeName(theme)));
     }
@@ -937,7 +955,7 @@ void test_themed_encounters_spawn_only_their_theme_monsters()
                     id == MONSTER_GOBLIN_ARCHER || id == MONSTER_BUGBEAR);
             else if (theme == ENCOUNTER_UNDEAD)
                 TEST_ASSERT_TRUE(id == MONSTER_SKELETON || id == MONSTER_ZOMBIE ||
-                    id == MONSTER_GHOUL || id == MONSTER_WIGHT);
+                    id == MONSTER_SKELETON_ARCHER);
             else if (theme == ENCOUNTER_ABERRATION)
                 TEST_ASSERT_TRUE(id == MONSTER_GRAY_OOZE ||
                     id == MONSTER_VIOLET_FUNGUS || id == MONSTER_CHOKER ||
@@ -959,7 +977,7 @@ void test_themed_monster_pools_and_boss_mappings_are_exact()
         {MONSTER_GOBLIN_SCIMITAR, MONSTER_GOBLIN_ARCHER,
          MONSTER_BUGBEAR, MONSTER_GOBLIN_SCIMITAR},
         {MONSTER_SKELETON, MONSTER_ZOMBIE,
-         MONSTER_GHOUL, MONSTER_WIGHT},
+         MONSTER_SKELETON_ARCHER, MONSTER_SKELETON},
         {MONSTER_GRAY_OOZE, MONSTER_VIOLET_FUNGUS,
          MONSTER_CHOKER, MONSTER_SPECTATOR},
         {MONSTER_GIANT_SPIDER, MONSTER_GIANT_SPIDER,
@@ -1022,8 +1040,12 @@ void test_generic_boss_markers_spawn_the_complete_themed_encounter()
         for (uint8_t index = 0; index < dungeon.entityCount; index++)
         {
             const Entity& entity = dungeon.entities[index];
-            TEST_ASSERT_EQUAL(
-                getThemedBossMonster(theme, index), entity.monsterID);
+            if (theme == ENCOUNTER_UNDEAD)
+                TEST_ASSERT_TRUE(dungeonThemeContainsMonster(theme,
+                    entity.monsterID));
+            else
+                TEST_ASSERT_EQUAL(
+                    getThemedBossMonster(theme, index), entity.monsterID);
             const uint8_t footprint =
                 entity.monsterID == MONSTER_GIANT_SPIDER ||
                 entity.monsterID == MONSTER_GIANT_SPIDER_QUEEN ||
@@ -1313,13 +1335,13 @@ void test_successful_pack_clears_active_entity_pointer_holders()
     TEST_ASSERT_NULL(dungeon.entities);
 }
 
-void test_puzzle_npc_cat_and_key_use_compact_room_persistence()
+void test_puzzle_npc_cat_and_legacy_key_use_compact_room_persistence()
 {
     configureLoadedRoom(2);
     DungeonRoom& room = dungeon.rooms[2];
     room.puzzleType = PUZZLE_RIDDLEMAN;
     room.npcSpawn.id = NPC_BERTRAM_RIDDLEMAN;
-    room.npcSpawn.puzzleState = RIDDLE_ROOM_KEY_PRESENTED;
+    room.npcSpawn.puzzleState = RIDDLE_ROOM_DOOR_OPENING;
     room.npcSpawn.riddle.id = RIDDLE_MOUNTAIN;
     const RiddleRoomState originalPuzzleState = room.npcSpawn.puzzleState;
 
@@ -1535,7 +1557,7 @@ void test_each_unsolved_puzzle_entry_emits_one_instruction()
         PUZZLE_BELLS, PUZZLE_NUMBER_TILES, PUZZLE_BRAZIERS};
     const char* instructions[] = {
         "Match the tones. Ring the bells in the same order.",
-        "Follow the rule. Cross using only the correct numbers.",
+        "Read the plaque. Cross the numbered stones.",
         "Light all the braziers at the same time."};
     for (uint8_t index = 0; index < 3; ++index)
     {
@@ -1608,7 +1630,7 @@ void setup()
     RUN_TEST(test_shared_buffer_round_trip_between_two_rooms_preserves_monster_state);
     RUN_TEST(test_transactional_pack_failure_preserves_room_and_active_buffer);
     RUN_TEST(test_successful_pack_clears_active_entity_pointer_holders);
-    RUN_TEST(test_puzzle_npc_cat_and_key_use_compact_room_persistence);
+    RUN_TEST(test_puzzle_npc_cat_and_legacy_key_use_compact_room_persistence);
     RUN_TEST(test_entrance_fountain_is_one_persistent_multi_tile_healing_object);
     RUN_TEST(test_abort_clears_combat_only_state_and_preserves_characters);
     RUN_TEST(test_each_unsolved_puzzle_entry_emits_one_instruction);

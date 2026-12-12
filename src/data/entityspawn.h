@@ -19,12 +19,14 @@ Entity* spawnMonster(
     uint8_t& entityCount,
     MonsterID monsterID,
     uint8_t x,
-    uint8_t y);
+    uint8_t y,
+    MonsterVariant variant = MONSTER_STANDARD);
 
 // Applies only definition-derived monster state. It deliberately does not
 // roll HP or grant mutable starting inventory, so persistence inflation can
 // restore those values without consuming RNG.
-bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID);
+bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
+    MonsterVariant variant = MONSTER_STANDARD);
 
 Entity* spawnNPC(
     Entity* entities,

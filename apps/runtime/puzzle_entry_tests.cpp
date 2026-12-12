@@ -98,7 +98,7 @@ int main(int argc, char** argv)
         else if (argument == "number")
         {
             puzzleType = PUZZLE_NUMBER_TILES;
-            visiblePrefix = "Follow the rule.";
+            visiblePrefix = "Read the plaque.";
         }
         else if (argument == "brazier")
         {

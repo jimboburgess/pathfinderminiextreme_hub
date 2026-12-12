@@ -143,6 +143,12 @@ bool configureNumberTilePuzzleRoom(
     uint8_t level,
     const uint8_t* rolls,
     uint16_t rollCount);
+bool isNumberTilePuzzleLayoutEligible(
+    const DungeonRoom& room,
+    Direction lockedExitDirection);
+bool alignNumberTilePuzzleApproach(
+    DungeonRoom& room,
+    Direction lockedExitDirection);
 bool isNumberTilePuzzleRoom(const DungeonRoom& room);
 bool interactWithCurrentNumberPuzzleClue(int x, int y);
 bool tryEnterCurrentNumberPuzzleTile(Entity& player, int x, int y);

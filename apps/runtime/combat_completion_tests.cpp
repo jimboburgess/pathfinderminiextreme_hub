@@ -117,6 +117,32 @@ int main()
         enterTestDungeon();
 
         Entity* actor = prepareActor();
+        Entity* detectingEnemy = addMonster(7, 6);
+        Entity* unawareEnemy = addMonster(12, 10);
+        unawareEnemy->awareOfPlayer = false;
+        unawareEnemy->revealedToPlayer = false;
+        startCombat();
+        check(combat.active && combat.combatantCount == 3,
+              "combat start enrolls every living room enemy");
+        check(!unawareEnemy->awareOfPlayer,
+              "initiative enrollment does not reveal unaware enemy");
+        const uint16_t originalRound = combat.combatRound;
+        const int unawareInitiative = unawareEnemy->character.initiative;
+        applyCombatDamage(*detectingEnemy, 1);
+        check(combat.active && combat.combatantCount == 2 &&
+                  combat.combatRound == originalRound,
+              "first enemy defeat preserves encounter and round");
+        unawareEnemy->awareOfPlayer = true;
+        startCombat();
+        check(combat.combatantCount == 2 &&
+                  unawareEnemy->character.initiative == unawareInitiative &&
+                  combat.combatRound == originalRound,
+              "new awareness preserves initiative and round");
+        applyCombatDamage(*unawareEnemy, 1);
+        completePendingCombat();
+        check(!combat.active, "final enrolled enemy defeat ends combat");
+
+        actor = prepareActor();
         Entity* onlyEnemy = addMonster(7, 6);
         Entity* oneEnemy[] = {onlyEnemy};
         prepareCombat(*actor, oneEnemy, 1);

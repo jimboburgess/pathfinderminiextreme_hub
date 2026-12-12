@@ -48,7 +48,7 @@ Native stateful crossing prefix/previous/current digits now belong to each full 
 
 Successful real movement across the numbered field and off its far edge completes the room and unlocks passage for everyone. Leaving/re-entering preserves exact layout, rule, seeds and completion; the generator is not rerun for existing rooms. Character save files remain separate from dungeon persistence.
 
-A visible plaque uses the existing interaction/message UI and shows the chosen rule. Stateful clues also state the starting digit(s). Digits use the existing small font on the 240x240 C++ framebuffer. The existing entry message remains "Follow the rule. Cross using only the correct numbers." and appears once per unsolved room entry.
+A visible stone-tablet plaque uses the existing interaction/message UI and shows the chosen rule repeatedly. Stateful clues also state the starting digit(s). Number stones now use high-contrast carved digits, with cyan/gold field-edge markers that identify the starting and destination sides without revealing safe tiles. The entry message is "Read the plaque. Cross the numbered stones." and appears once per unsolved room entry.
 
 ### All 25 existing rules, unchanged
 
@@ -60,7 +60,7 @@ Digit ranges: level1-4:1..6; level5-9:0..7; level10+:0..9. Stateful fields use0.
 
 ### Reachability and distribution
 
-The unchanged selector weights are Bell34/Number33/Brazier33. Bertram remains a separate pre-boss puzzle. Middle-room category weights remain30%combat/30%ambush/30%puzzle/10%empty. **These weights are not equal observed generated frequencies:** existing geometry requirements/fallbacks favor Braziers. Number requires an opposite doorway pair. The deterministic 640-dungeon production sample yielded Bell337, Number28, Brazier670 and Bertram640;6 Number rooms were stateful. No PUZZLE_NONE broken puzzle was accepted. Rebalancing geometry/distribution is deliberately deferred.
+The selector weights remain Bell34/Number33/Brazier33. Bertram remains a separate mandatory pre-boss puzzle, and middle-room category weights remain30%combat/30%ambush/30%puzzle/10%empty. The follow-up generation audit reserves compatible two-door rooms before assigning types, removes fixed-order fallback bias, supports validated Number turns, relocates planned Number rooms without increasing puzzle-room count, and prefers unused types within a dungeon. The verified 10,000-dungeon result is Bell34.4%, Number31.7%, Brazier33.9%; see `docs/PUZZLE_GENERATION_AUDIT.md`.
 
 ## Verification
 
@@ -72,7 +72,7 @@ The six puzzle modes exercise:
 
 1. Real original C++ framebuffer pixels: four side marks only on the active bell; at299ms still present, at300ms removed; muted strikes/replay; stored notes and pauses; expiry; standing-on-button A replay.
 2. All four puzzle bypasses: non-Rogue/foreign/remote/combat rejection, real contextual menu, real natural-1 failed Disable Device action/retry, real successful roll, shared flag, unchanged physical states and sealed optional Brazier reward.
-3. Actual production generation of640 dungeons across representative levels, valid Number paths/ranges/clues, all puzzle types, no empty puzzle, unchanged selector weights.
+3. Actual production generation of10,000 dungeons across levels1-20 and every theme, valid Number paths/ranges/clues, all puzzle types and rules, no empty failed puzzle, and recorded fallback/repetition diagnostics.
 4. **5,120 Number configurations**, levels1-20, four crossing directions,64 deterministic inputs including all-zero fallback input: all25 rules observed, valid digits, cardinal solution, unsolved physical exit approach.
 5. Actual production-generated Number rooms at levels1/12/20 (two stateful): real entrance/load, plaque, nonlethal invalid movement, original tile-by-tile tryMovePlayer solution, exact re-entry persistence and permanently unlocked solved exit.
 6. Two original C++ controllers: different rooms/framebuffers, same Number layout/clue/completion, independent crossing progress, occupied reset landing, no peer teleport, shared muted Bell timing, local Rogue vs remote Fighter ownership.
@@ -87,4 +87,4 @@ ESP32 release firmware compiled; all26 existing embedded compile-only targets pa
 
 Only the puzzle files listed above are included. Unrelated lag/profiling edits remain preserved and unstaged in the main checkout. No generated build files, credentials, server configuration, package installation or live service changes belong to this commit. Final git diff --check and canonical-master publication are recorded in the delivery report; no merge/rebase/force/tag push is used.
 
-Deferred: existing baseline combat failures, geometry/distribution rebalancing, physical ESP32/ESP-NOW new-feedback verification and manual hosted puzzle playtests, durable whole-dungeon saves, and activation of this puzzle revision. No new puzzle types or browser gameplay engine were introduced. The reliability release remains running until a separate game deployment is requested.
+Deferred: existing baseline combat failures, physical ESP32/ESP-NOW new-feedback verification and manual hosted puzzle playtests, durable whole-dungeon saves, and activation of this puzzle revision. No new puzzle types or browser gameplay engine were introduced. The reliability release remains running until a separate game deployment is requested.

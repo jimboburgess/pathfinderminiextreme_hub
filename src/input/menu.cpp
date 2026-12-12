@@ -20,6 +20,7 @@
 #include "map/interaction.h"
 #include "map/skillactions.h"
 #include "dungeon/abilityresolver.h"
+#include "dungeon/aberrationabilities.h"
 #include "dungeon/actioneconomy.h"
 #include "dungeon/dungeon.h"
 #include "forest/forest.h"
@@ -28,6 +29,8 @@
 #include "input/savemenu.h"
 #include "input/riddlemenu.h"
 #include "town/shop.h"
+#include "town/shady_fellow.h"
+#include "graphics/shady_fellow_portrait.h"
 #include "data/progression.h"
 #include "multiplayer/multiplayer_session.h"
 #include "multiplayer/multiplayer_activity.h"
@@ -510,16 +513,9 @@ const MenuItem characterMenuItems[] =
         MENU_CLASS_ALL
     },
     {
-        "Inventory",
-        "View carried items.",
+        "Inventory & Equipment",
+        "Use items and manage equipped gear.",
         MENU_INVENTORY,
-        nullptr,
-        MENU_CLASS_ALL
-    },
-    {
-        "Equipment",
-        "View equipped gear.",
-        MENU_EQUIPMENT,
         nullptr,
         MENU_CLASS_ALL
     },
@@ -982,6 +978,20 @@ const MenuItem combatMenuItems[] =
         MENU_CLASS_ALL
     },
     {
+        "Escape Grab",
+        "Use a standard action to break a monster's hold.",
+        MENU_ESCAPE_GRAB,
+        nullptr,
+        MENU_CLASS_ALL
+    },
+    {
+        "Dismiss Illusions",
+        "Will DC 20; spend a standard action to dismiss Aboleth images.",
+        MENU_DISMISS_ILLUSIONS,
+        nullptr,
+        MENU_CLASS_ALL
+    },
+    {
         "Burn Web",
         "Ignite this web with a flaming weapon.",
         MENU_IGNITE_WEB,
@@ -992,13 +1002,6 @@ const MenuItem combatMenuItems[] =
     "Inspect",
     "Examine a creature's condition.",
     MENU_INSPECT,
-    nullptr,
-    MENU_CLASS_ALL
-},
-{
-    "Trade Items",
-    "Offer items to any connected party member.",
-    MENU_TRADE_ITEMS,
     nullptr,
     MENU_CLASS_ALL
 },
@@ -1434,6 +1437,16 @@ void menuActivate()
             cutFreeFromWeb();
             break;
 
+        case MENU_ESCAPE_GRAB:
+            closeMenu();
+            escapeAberrationGrab();
+            break;
+
+        case MENU_DISMISS_ILLUSIONS:
+            closeMenu();
+            dismissAbolethImages();
+            break;
+
         case MENU_IGNITE_WEB:
             closeMenu();
             igniteWeb();
@@ -1475,16 +1488,12 @@ void menuActivate()
             break;
 
         case MENU_TRADE_ITEMS:
-#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
-            closeMenu();
-            pfme::runtime::openNativeTradeMenu();
-#endif
             break;
 
         case MENU_EQUIPMENT:
 
             closeMenu();
-            openCharacterView(CHARACTER_VIEW_EQUIPMENT);
+            openPlayerInventoryMenu();
             break;
 
         case MENU_SKILLS:
@@ -1666,6 +1675,16 @@ void menuActivate()
             closeMenu();
             break;
 
+        case MENU_SHADY_BUY: shadyBuyMenu(); break;
+        case MENU_SHADY_WEAPON: shadySelectMenu(0); break;
+        case MENU_SHADY_ARMOR: shadySelectMenu(1); break;
+        case MENU_SHADY_SHIELD: shadySelectMenu(2); break;
+        case MENU_SHADY_LEAVE: closeMenu(); break;
+        case MENU_SHADY_BUY_ITEM: shadyBuy(menuState.cursorIndex); break;
+        case MENU_SHADY_ITEM: shadyChooseItem(menuState.cursorIndex); break;
+        case MENU_SHADY_OPTION: shadyChooseUpgrade(menuState.cursorIndex); break;
+        case MENU_SHADY_CONFIRM: shadyConfirm(true); break;
+        case MENU_SHADY_CANCEL: shadyConfirm(false); break;
         case MENU_SHOP_BUY:
             openShopBuyMenu();
             break;
@@ -2191,6 +2210,14 @@ void drawMenu()
         tft.print(menu->headerText);
     }
 
+      if (isShadyFellowRootMenu(menu))
+      {
+          drawSpriteTransparent(MENU_X + MENU_WIDTH - SHADY_FELLOW_PORTRAIT_SIZE - 2,
+                                MENU_Y, shadyFellowPortrait,
+                                SHADY_FELLOW_PORTRAIT_SIZE,
+                                SHADY_FELLOW_PORTRAIT_SIZE);
+      }
+
     //--------------------------------------------------
     // Description
     //--------------------------------------------------
@@ -2386,6 +2413,21 @@ bool isMenuItemVisible(MenuAction action)
                      !entity->turn.standardActionUsed));
         }
 
+        case MENU_ESCAPE_GRAB:
+        {
+            Entity* entity = getActiveMapPlayer();
+            return entity != nullptr && canEscapeAberrationGrab(*entity) &&
+                combat.active && isPlayerCombatTurn() &&
+                !entity->turn.standardActionUsed;
+        }
+
+        case MENU_DISMISS_ILLUSIONS:
+        {
+            Entity* entity = getActiveMapPlayer();
+            return entity != nullptr && combat.active &&
+                isPlayerCombatTurn() && !entity->turn.standardActionUsed;
+        }
+
         case MENU_IGNITE_WEB:
         {
             Entity* entity = getActiveMapPlayer();
@@ -2403,11 +2445,7 @@ bool isMenuItemVisible(MenuAction action)
                      !getCurrentCombatant()->turn.standardActionUsed));
 
         case MENU_TRADE_ITEMS:
-#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
-            return pfme::runtime::canOpenNativeTradeMenu();
-#else
             return false;
-#endif
 
         case MENU_DOUBLE_MOVE:
             return isPlayerCombatTurn() &&

@@ -9,6 +9,7 @@
 #include "dungeon/combat.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/bellpuzzle.h"
+#include "dungeon/riddlepuzzle.h"
 #include "map/awareness.h"
 #include "map/monsteridle.h"
 #include "graphics/elementalvisual.h"
@@ -43,6 +44,15 @@ static void printHardwareMemoryDiagnostics()
 void setup()
 {
     Serial.begin(115200);
+
+#ifndef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (!initializeForestEntityStorage())
+    {
+        Serial.println("Forest memory unavailable");
+        while (true)
+            delay(1000);
+    }
+#endif
 
 #if defined(PFME_HARDWARE_DIAGNOSTICS)
     printHardwareMemoryDiagnostics();
@@ -94,8 +104,10 @@ void setup()
 void loop()
 {
     updateMultiplayerRuntime();
+    updateCurrentRiddlemanDoorSequence(millis());
 
-    if (!isMultiplayerActivityLoading())
+    if (!isMultiplayerActivityLoading() &&
+        !isCurrentRiddlemanDoorOpening())
         handleButtons();
 
     if (!isMultiplayerExplorationActive() &&
@@ -123,6 +135,7 @@ void loop()
     updateGameMessage();
     updateTownRest();
     updateEnvironmentalTorchAnimation();
+    updateAntimagicVisual();
 
     updateAudio();
 

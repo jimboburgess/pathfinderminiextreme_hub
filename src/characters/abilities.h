@@ -279,7 +279,8 @@ enum MapEffectType : uint8_t
     MAP_EFFECT_WEB,
     MAP_EFFECT_WALL_OF_FIRE,
     MAP_EFFECT_ACID_FOG,
-    MAP_EFFECT_BLADE_BARRIER
+    MAP_EFFECT_BLADE_BARRIER,
+    MAP_EFFECT_CHURNED_GROUND
 };
 
 //--------------------------------------------------
@@ -383,7 +384,10 @@ enum AbilityAnimation
     ANIM_BITE,
     ANIM_POISON,
     ANIM_FEAR,
-    ANIM_BREATH
+    ANIM_BREATH,
+    ANIM_EYE_RAY,
+    ANIM_EYE_RAY_DISINTEGRATE,
+    ANIM_ABOLETH_PSYCHIC
 };
 
 //--------------------------------------------------
@@ -477,6 +481,11 @@ struct Ability
 extern const Ability abilityDatabase[];
 
 const Ability* getAbility(AbilityID id);
+
+// Converts a spell's canonical level-based duration to combat rounds. The
+// configured value remains authoritative for fixed-duration effects.
+int getAbilityDurationRounds(AbilityID id, int casterLevel,
+                             int configuredRounds);
 
 const char* getAbilityName(AbilityID id);
 

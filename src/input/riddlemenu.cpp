@@ -57,9 +57,10 @@ bool openBertramRiddle(const Entity& npc)
     if (definition == nullptr || !isValidRiddleAnswerOrder(*state)) return false;
 
     DungeonNPCSpawn& spawn = dungeon.rooms[dungeon.currentRoom].npcSpawn;
-    if (spawn.puzzleState == RIDDLE_ROOM_KEY_PRESENTED)
+    if (spawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING ||
+        spawn.puzzleState == RIDDLE_ROOM_LEGACY_KEY_COLLECTED)
     {
-        setGameMessage("The key is yours. Now move along.");
+        setGameMessage("Bertram watches the doors grind open.");
         return true;
     }
     if (spawn.puzzleState == RIDDLE_ROOM_COMPLETE &&
@@ -68,8 +69,7 @@ bool openBertramRiddle(const Entity& npc)
         setGameMessage("Bertram pointedly ignores the open door.");
         return true;
     }
-    if (spawn.puzzleState == RIDDLE_ROOM_KEY_COLLECTED ||
-        spawn.puzzleState == RIDDLE_ROOM_COMPLETE)
+    if (spawn.puzzleState == RIDDLE_ROOM_COMPLETE)
     {
         setGameMessage("You have answered my riddle. Next time perhaps?");
         return true;

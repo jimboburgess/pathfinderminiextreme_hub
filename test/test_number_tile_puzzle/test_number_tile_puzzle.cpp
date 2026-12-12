@@ -216,7 +216,7 @@ void test_crossing_completion_directly_unlocks_once()
     Entity player{};
     player.active = true;
     player.type = ENTITY_PLAYER;
-    dungeon.roomRuntime[0].numberCrossingActive = true;
+    dungeon.roomRuntime[0].puzzle.number.crossingActive = true;
     const int previousX = room.numberPuzzle.fieldX + room.numberPuzzle.fieldWidth - 1;
     const int previousY = room.numberPuzzle.fieldY;
     player.x = previousX + 1;
@@ -347,15 +347,15 @@ void test_stateful_movement_is_value_based_and_wrong_step_resets()
     player.x = x - 1;
     player.y = y;
     TEST_ASSERT_TRUE(tryEnterCurrentNumberPuzzleTile(player, x, y));
-    dungeon.roomRuntime[0].numberCrossingActive = false;
-    dungeon.roomRuntime[0].numberCurrentStep = 0;
+    dungeon.roomRuntime[0].puzzle.number.crossingActive = false;
+    dungeon.roomRuntime[0].puzzle.number.currentStep = 0;
     TEST_ASSERT_TRUE(tryEnterCurrentNumberPuzzleTile(player, x, y + 1));
     room.numberPuzzle.digits[1 * NUMBER_FIELD_STORAGE_WIDTH + 1] = 8;
     player.x = x;
     player.y = y + 1;
     TEST_ASSERT_FALSE(tryEnterCurrentNumberPuzzleTile(player, x + 1, y + 1));
-    TEST_ASSERT_EQUAL_UINT8(0, dungeon.roomRuntime[0].numberCurrentStep);
-    TEST_ASSERT_FALSE(dungeon.roomRuntime[0].numberCrossingActive);
+    TEST_ASSERT_EQUAL_UINT8(0, dungeon.roomRuntime[0].puzzle.number.currentStep);
+    TEST_ASSERT_FALSE(dungeon.roomRuntime[0].puzzle.number.crossingActive);
     TEST_ASSERT_EQUAL_STRING("The sequence breaks.", messageText);
 }
 

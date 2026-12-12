@@ -22,6 +22,7 @@ enum PersistentEntityFlag : uint8_t
 struct PersistentMonsterState
 {
     MonsterID monsterID = MONSTER_NONE;
+    MonsterVariant variant = MONSTER_STANDARD;
     CharacterState state = STATE_ALIVE;
     int currentHP = 0;
     int maxHP = 0;

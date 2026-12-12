@@ -20,6 +20,7 @@ void redrawMapMessage();
 
 void drawForestScreen();
 void drawDungeonScreen();
+void updateAntimagicVisual();
 void drawEntity(const Entity& entity);
 void drawForestTile(int x, int y);
 void redrawForestTile(int x, int y);
@@ -42,6 +43,28 @@ extern uint8_t dirtyTileCount;
 extern bool backgroundNeedsRedraw;
 
 struct AreaFlashTile { int8_t x; int8_t y; };
+enum SpellVisualType : uint8_t
+{
+    SPELL_VISUAL_NONE,
+    SPELL_VISUAL_AREA,
+    SPELL_VISUAL_IMPACT,
+    SPELL_VISUAL_PROJECTILE,
+    SPELL_VISUAL_PROTECTION
+};
+struct AbilityVisualEvent
+{
+    uint16_t serial = 0;
+    SpellVisualType type = SPELL_VISUAL_NONE;
+    DamageType damageType = DAMAGE_NONE;
+    AbilityAnimation animation = ANIM_NONE;
+    AbilityID abilityID = ABILITY_NONE;
+    AreaFlashTile tiles[MAX_DIRTY_TILES]{};
+    uint8_t tileCount = 0;
+    int8_t sourceX = 0;
+    int8_t sourceY = 0;
+    int8_t targetX = 0;
+    int8_t targetY = 0;
+};
 enum AbilityImpactVisual : uint8_t
 {
     IMPACT_DAMAGE,
@@ -56,6 +79,16 @@ void playAreaDamageFlash(
 void playAbilityImpactFlash(AbilityImpactVisual visual,
                             DamageType damageType,
                             int tileX, int tileY);
+void playAbilityProjectile(AbilityAnimation animation, DamageType damageType,
+                           int sourceX, int sourceY, int targetX, int targetY);
+inline uint8_t eyeRayAnimationPhase(uint32_t elapsedMs)
+{
+    const uint32_t phase = elapsedMs / 90;
+    return static_cast<uint8_t>(phase < 3 ? phase : 3);
+}
+void playProtectiveSpellVisual(AbilityID abilityID, int tileX, int tileY);
+const AbilityVisualEvent& getLastAbilityVisualEvent();
+void replayAbilityVisualEvent(const AbilityVisualEvent& event);
 
 
 

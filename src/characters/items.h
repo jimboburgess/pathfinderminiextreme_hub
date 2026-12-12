@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include "abilities.h"
 
+struct Character;
+
 
 //==================================================
 // Items IDs
@@ -208,6 +210,17 @@ enum ItemID : uint8_t
     // Appended natural weapon for the Medium Spider's weaker bite.
     ITEM_SMALL_BITE,
 
+    // Stable IDs appended after all persisted items. Never reorder.
+    ITEM_SHORTSWORD,
+    ITEM_SPELLBREAKER,
+    ITEM_EMBERFANG,
+    ITEM_WINTERS_WHISPER,
+    ITEM_STORMCALLER,
+    ITEM_WIDOWS_KISS,
+    ITEM_DAWNBRINGER,
+
+    ITEM_SPECTRAL_TOUCH,
+
     ITEM_COUNT
 };
 
@@ -225,10 +238,13 @@ constexpr uint16_t ANTIDOTE_EFFECT_INDEX = 21;
 // appended entry named so later item additions cannot accidentally shift it.
 constexpr uint16_t SCYTHE_WEAPON_EFFECT_INDEX = 33;
 constexpr uint16_t SMALL_BITE_WEAPON_EFFECT_INDEX = 34;
+constexpr uint16_t SHORTSWORD_WEAPON_EFFECT_INDEX = 35;
+constexpr uint16_t SPECTRAL_TOUCH_WEAPON_EFFECT_INDEX = 36;
 
 // Per-instance weapon quality.  These are flags so one generated weapon can
 // combine properties (for example Flaming + Keen) without adding ItemIDs.
-// Every magical special property currently costs +1 effective enhancement.
+// Existing bit values are persisted. Burst abilities use the remaining bits.
+// Masterwork applies to manufactured armor/shields too; magic implies it.
 enum WeaponProperty : uint8_t
 {
     WEAPON_PROPERTY_NONE       = 0,
@@ -236,12 +252,17 @@ enum WeaponProperty : uint8_t
     WEAPON_PROPERTY_FROST      = 1 << 1,
     WEAPON_PROPERTY_SHOCK      = 1 << 2,
     WEAPON_PROPERTY_KEEN       = 1 << 3,
-    WEAPON_PROPERTY_MASTERWORK = 1 << 4
+    WEAPON_PROPERTY_MASTERWORK = 1 << 4,
+    WEAPON_PROPERTY_FLAMING_BURST = 1 << 5,
+    WEAPON_PROPERTY_ICY_BURST = 1 << 6,
+    WEAPON_PROPERTY_SHOCKING_BURST = 1 << 7
 };
 
 constexpr uint8_t WEAPON_MAGICAL_PROPERTY_MASK =
     WEAPON_PROPERTY_FLAMING | WEAPON_PROPERTY_FROST |
-    WEAPON_PROPERTY_SHOCK | WEAPON_PROPERTY_KEEN;
+    WEAPON_PROPERTY_SHOCK | WEAPON_PROPERTY_KEEN |
+    WEAPON_PROPERTY_FLAMING_BURST | WEAPON_PROPERTY_ICY_BURST |
+    WEAPON_PROPERTY_SHOCKING_BURST;
 constexpr uint8_t WEAPON_PROPERTY_MASK =
     WEAPON_MAGICAL_PROPERTY_MASK | WEAPON_PROPERTY_MASTERWORK;
 
@@ -255,16 +276,18 @@ struct ItemInstance
 static_assert(sizeof(ItemInstance) == 3,
               "ItemInstance must remain compact for entity storage.");
 
+// Keep this constructor inline for the portable headless targets.
 inline ItemInstance makeItemInstance(ItemID itemID)
 {
-    ItemInstance item =
-    {
-        itemID,
-        0,
-        WEAPON_PROPERTY_NONE
-    };
-
-    return item;
+    switch (itemID) {
+        case ITEM_SPELLBREAKER: return {itemID, 2, WEAPON_PROPERTY_NONE};
+        case ITEM_EMBERFANG: return {itemID, 2, WEAPON_PROPERTY_FLAMING_BURST};
+        case ITEM_WINTERS_WHISPER: return {itemID, 1, WEAPON_PROPERTY_FROST};
+        case ITEM_STORMCALLER: return {itemID, 3, WEAPON_PROPERTY_SHOCKING_BURST};
+        case ITEM_WIDOWS_KISS: return {itemID, 1, WEAPON_PROPERTY_NONE};
+        case ITEM_DAWNBRINGER: return {itemID, 3, WEAPON_PROPERTY_NONE};
+        default: return {itemID, 0, WEAPON_PROPERTY_NONE};
+    }
 }
 
 inline bool operator==(const ItemInstance& left,
@@ -562,11 +585,48 @@ inline bool hasWeaponProperty(const ItemInstance& item,
     return (item.weaponProperties & static_cast<uint8_t>(property)) != 0;
 }
 
+struct UniqueWeaponTemplate
+{
+    ItemID id;
+    ItemID baseWeapon;
+    uint8_t enhancement;
+    uint8_t properties;
+    uint32_t marketValue;
+};
+const UniqueWeaponTemplate* getUniqueWeaponTemplate(ItemID itemID);
+bool isUniqueWeapon(ItemID itemID);
+// Future quest scripts grant by stable ID; a character cannot receive it twice.
+bool grantUniqueWeapon(Character& character, ItemID itemID);
+
 bool isManufacturedWeapon(ItemID itemID);
 bool isKeenEligibleWeapon(ItemID itemID);
 bool isValidItemInstance(const ItemInstance& item, bool allowNone = false);
 
+// Natural weapons/armor retain legacy save support but cannot be crafted.
+bool isEnhanceableEquipment(ItemID itemID);
+bool isMasterworkEquipment(const ItemInstance& item);
+ItemInstance makeMasterworkEquipment(ItemID itemID);
 ItemInstance makeMasterworkWeapon(ItemID itemID);
+
+// Strict crafting API: actual enhancement 1..5, effective bonus <=10.
+// Failure leaves output untouched. A bitset cannot store duplicate abilities;
+// adding an already present ability is explicitly rejected by the mutator.
+bool tryMakeMagicEquipment(ItemID itemID, uint8_t enhancement,
+                           uint8_t properties, ItemInstance& output);
+bool tryAddWeaponSpecialAbility(ItemInstance& item, WeaponProperty property);
+
+// gp, including base + masterwork in market value; magic value is only the
+// squared effective-bonus surcharge. Invalid instances have value zero.
+uint32_t getItemMagicalValue(const ItemInstance& item);
+uint32_t getItemMarketValue(const ItemInstance& item);
+// Same base item, no downgrades/removals (elemental -> burst is permitted).
+// Success quotes only new magical value minus old; failure sets cost to zero.
+bool getEquipmentUpgradeCost(const ItemInstance& existing,
+                             const ItemInstance& upgraded, uint32_t& cost);
+int getItemArmorCheckPenalty(const ItemInstance& item);
+
+// Legacy loot builder uses an effective budget capped at five and chooses
+// affordable properties. Crafting callers should use the strict API above.
 ItemInstance makeMagicWeapon(ItemID itemID,
                              uint8_t effectiveEnhancement,
                              uint8_t desiredProperties = WEAPON_PROPERTY_NONE);
@@ -574,6 +634,8 @@ ItemInstance makeMagicWeapon(ItemID itemID,
 uint8_t getEffectiveEnhancementBonus(const ItemInstance& item);
 int getItemWeaponAttackBonus(const ItemInstance& item);
 int getItemWeaponDamageBonus(const ItemInstance& item);
+uint8_t getWeaponBurstCriticalDice(const ItemInstance& item, DamageType damageType,
+                                   uint8_t criticalMultiplier, bool confirmed);
 uint8_t getWeaponElementalDamageDice(const ItemInstance& item,
                                      DamageType damageType);
 

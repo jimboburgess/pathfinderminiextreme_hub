@@ -1,0 +1,818 @@
+level,party_size,monster_id,monster_name,count
+1,1,4,Skeleton,4345
+1,1,5,Zombie,3729
+1,1,13,Skeleton Mage,1000
+1,1,27,Skeleton Archer,458
+1,2,4,Skeleton,4370
+1,2,5,Zombie,3759
+1,2,13,Skeleton Mage,1000
+1,2,27,Skeleton Archer,461
+1,3,4,Skeleton,4346
+1,3,5,Zombie,3729
+1,3,13,Skeleton Mage,1000
+1,3,27,Skeleton Archer,461
+1,4,4,Skeleton,4414
+1,4,5,Zombie,3827
+1,4,13,Skeleton Mage,1000
+1,4,27,Skeleton Archer,441
+2,1,4,Skeleton,3133
+2,1,5,Zombie,3492
+2,1,13,Skeleton Mage,1000
+2,1,27,Skeleton Archer,1983
+2,2,4,Skeleton,3176
+2,2,5,Zombie,3521
+2,2,13,Skeleton Mage,1000
+2,2,27,Skeleton Archer,1961
+2,3,4,Skeleton,3121
+2,3,5,Zombie,3493
+2,3,13,Skeleton Mage,1000
+2,3,27,Skeleton Archer,2006
+2,4,4,Skeleton,3125
+2,4,5,Zombie,3503
+2,4,13,Skeleton Mage,1000
+2,4,27,Skeleton Archer,1990
+3,1,4,Skeleton,1507
+3,1,5,Zombie,4527
+3,1,6,Ghoul,620
+3,1,13,Skeleton Mage,1000
+3,1,27,Skeleton Archer,1126
+3,1,28,Skeletal Warrior,928
+3,2,4,Skeleton,1392
+3,2,5,Zombie,4396
+3,2,6,Ghoul,660
+3,2,13,Skeleton Mage,1000
+3,2,27,Skeleton Archer,1097
+3,2,28,Skeletal Warrior,937
+3,3,4,Skeleton,1447
+3,3,5,Zombie,4623
+3,3,6,Ghoul,705
+3,3,13,Skeleton Mage,1000
+3,3,27,Skeleton Archer,1137
+3,3,28,Skeletal Warrior,902
+3,4,4,Skeleton,1437
+3,4,5,Zombie,4442
+3,4,6,Ghoul,621
+3,4,13,Skeleton Mage,1000
+3,4,27,Skeleton Archer,1056
+3,4,28,Skeletal Warrior,920
+4,1,4,Skeleton,1211
+4,1,5,Zombie,4675
+4,1,6,Ghoul,750
+4,1,13,Skeleton Mage,1000
+4,1,27,Skeleton Archer,858
+4,1,28,Skeletal Warrior,1002
+4,2,4,Skeleton,1215
+4,2,5,Zombie,4748
+4,2,6,Ghoul,758
+4,2,13,Skeleton Mage,1000
+4,2,27,Skeleton Archer,870
+4,2,28,Skeletal Warrior,1063
+4,3,4,Skeleton,1197
+4,3,5,Zombie,4758
+4,3,6,Ghoul,795
+4,3,13,Skeleton Mage,1000
+4,3,27,Skeleton Archer,848
+4,3,28,Skeletal Warrior,1072
+4,4,4,Skeleton,1234
+4,4,5,Zombie,4598
+4,4,6,Ghoul,750
+4,4,13,Skeleton Mage,1000
+4,4,27,Skeleton Archer,854
+4,4,28,Skeletal Warrior,994
+5,1,4,Skeleton,1235
+5,1,5,Zombie,1590
+5,1,6,Ghoul,775
+5,1,7,Wight,1075
+5,1,13,Skeleton Mage,483
+5,1,27,Skeleton Archer,1166
+5,1,28,Skeletal Warrior,1597
+5,1,29,Skeletal Champion,1537
+5,1,30,Ghast,186
+5,2,4,Skeleton,1271
+5,2,5,Zombie,1511
+5,2,6,Ghoul,865
+5,2,7,Wight,1044
+5,2,13,Skeleton Mage,445
+5,2,27,Skeleton Archer,1166
+5,2,28,Skeletal Warrior,1505
+5,2,29,Skeletal Champion,1566
+5,2,30,Ghast,195
+5,3,4,Skeleton,1256
+5,3,5,Zombie,1519
+5,3,6,Ghoul,842
+5,3,7,Wight,1077
+5,3,13,Skeleton Mage,486
+5,3,27,Skeleton Archer,1175
+5,3,28,Skeletal Warrior,1529
+5,3,29,Skeletal Champion,1510
+5,3,30,Ghast,192
+5,4,4,Skeleton,1289
+5,4,5,Zombie,1562
+5,4,6,Ghoul,852
+5,4,7,Wight,1094
+5,4,13,Skeleton Mage,425
+5,4,27,Skeleton Archer,1169
+5,4,28,Skeletal Warrior,1572
+5,4,29,Skeletal Champion,1607
+5,4,30,Ghast,184
+6,1,4,Skeleton,1803
+6,1,5,Zombie,2385
+6,1,6,Ghoul,940
+6,1,7,Wight,317
+6,1,13,Skeleton Mage,478
+6,1,27,Skeleton Archer,1572
+6,1,28,Skeletal Warrior,998
+6,1,29,Skeletal Champion,930
+6,1,30,Ghast,83
+6,2,4,Skeleton,1804
+6,2,5,Zombie,2377
+6,2,6,Ghoul,953
+6,2,7,Wight,334
+6,2,13,Skeleton Mage,463
+6,2,27,Skeleton Archer,1641
+6,2,28,Skeletal Warrior,1012
+6,2,29,Skeletal Champion,941
+6,2,30,Ghast,87
+6,3,4,Skeleton,1773
+6,3,5,Zombie,2362
+6,3,6,Ghoul,943
+6,3,7,Wight,327
+6,3,13,Skeleton Mage,469
+6,3,27,Skeleton Archer,1648
+6,3,28,Skeletal Warrior,1047
+6,3,29,Skeletal Champion,939
+6,3,30,Ghast,104
+6,4,4,Skeleton,1726
+6,4,5,Zombie,2268
+6,4,6,Ghoul,977
+6,4,7,Wight,316
+6,4,13,Skeleton Mage,494
+6,4,27,Skeleton Archer,1586
+6,4,28,Skeletal Warrior,1016
+6,4,29,Skeletal Champion,962
+6,4,30,Ghast,83
+7,1,4,Skeleton,2318
+7,1,5,Zombie,1577
+7,1,6,Ghoul,815
+7,1,7,Wight,619
+7,1,13,Skeleton Mage,288
+7,1,27,Skeleton Archer,1686
+7,1,28,Skeletal Warrior,1012
+7,1,29,Skeletal Champion,498
+7,1,30,Ghast,72
+7,1,31,Mummy,795
+7,2,4,Skeleton,2312
+7,2,5,Zombie,1566
+7,2,6,Ghoul,814
+7,2,7,Wight,575
+7,2,13,Skeleton Mage,296
+7,2,27,Skeleton Archer,1687
+7,2,28,Skeletal Warrior,1008
+7,2,29,Skeletal Champion,545
+7,2,30,Ghast,84
+7,2,31,Mummy,795
+7,3,4,Skeleton,2395
+7,3,5,Zombie,1602
+7,3,6,Ghoul,808
+7,3,7,Wight,599
+7,3,13,Skeleton Mage,284
+7,3,27,Skeleton Archer,1624
+7,3,28,Skeletal Warrior,953
+7,3,29,Skeletal Champion,508
+7,3,30,Ghast,67
+7,3,31,Mummy,808
+7,4,4,Skeleton,2324
+7,4,5,Zombie,1543
+7,4,6,Ghoul,785
+7,4,7,Wight,573
+7,4,13,Skeleton Mage,297
+7,4,27,Skeleton Archer,1654
+7,4,28,Skeletal Warrior,936
+7,4,29,Skeletal Champion,491
+7,4,30,Ghast,74
+7,4,31,Mummy,811
+8,1,4,Skeleton,1474
+8,1,5,Zombie,1335
+8,1,6,Ghoul,1468
+8,1,7,Wight,751
+8,1,13,Skeleton Mage,425
+8,1,27,Skeleton Archer,1289
+8,1,28,Skeletal Warrior,1087
+8,1,29,Skeletal Champion,943
+8,1,30,Ghast,12
+8,1,31,Mummy,343
+8,1,32,Wraith,393
+8,2,4,Skeleton,1531
+8,2,5,Zombie,1323
+8,2,6,Ghoul,1514
+8,2,7,Wight,758
+8,2,13,Skeleton Mage,415
+8,2,27,Skeleton Archer,1205
+8,2,28,Skeletal Warrior,1068
+8,2,29,Skeletal Champion,987
+8,2,30,Ghast,18
+8,2,31,Mummy,360
+8,2,32,Wraith,407
+8,3,4,Skeleton,1522
+8,3,5,Zombie,1343
+8,3,6,Ghoul,1492
+8,3,7,Wight,737
+8,3,13,Skeleton Mage,385
+8,3,27,Skeleton Archer,1267
+8,3,28,Skeletal Warrior,1113
+8,3,29,Skeletal Champion,960
+8,3,30,Ghast,5
+8,3,31,Mummy,364
+8,3,32,Wraith,380
+8,4,4,Skeleton,1533
+8,4,5,Zombie,1321
+8,4,6,Ghoul,1531
+8,4,7,Wight,693
+8,4,13,Skeleton Mage,426
+8,4,27,Skeleton Archer,1265
+8,4,28,Skeletal Warrior,1058
+8,4,29,Skeletal Champion,992
+8,4,30,Ghast,13
+8,4,31,Mummy,331
+8,4,32,Wraith,369
+9,1,4,Skeleton,1691
+9,1,5,Zombie,1559
+9,1,6,Ghoul,925
+9,1,7,Wight,864
+9,1,27,Skeleton Archer,1525
+9,1,28,Skeletal Warrior,904
+9,1,29,Skeletal Champion,578
+9,1,30,Ghast,357
+9,1,31,Mummy,609
+9,1,32,Wraith,450
+9,2,4,Skeleton,1709
+9,2,5,Zombie,1561
+9,2,6,Ghoul,872
+9,2,7,Wight,886
+9,2,27,Skeleton Archer,1514
+9,2,28,Skeletal Warrior,981
+9,2,29,Skeletal Champion,535
+9,2,30,Ghast,356
+9,2,31,Mummy,655
+9,2,32,Wraith,479
+9,3,4,Skeleton,1755
+9,3,5,Zombie,1596
+9,3,6,Ghoul,933
+9,3,7,Wight,879
+9,3,27,Skeleton Archer,1553
+9,3,28,Skeletal Warrior,922
+9,3,29,Skeletal Champion,558
+9,3,30,Ghast,360
+9,3,31,Mummy,642
+9,3,32,Wraith,458
+9,4,4,Skeleton,1700
+9,4,5,Zombie,1641
+9,4,6,Ghoul,885
+9,4,7,Wight,887
+9,4,27,Skeleton Archer,1469
+9,4,28,Skeletal Warrior,890
+9,4,29,Skeletal Champion,559
+9,4,30,Ghast,383
+9,4,31,Mummy,644
+9,4,32,Wraith,492
+10,1,4,Skeleton,1790
+10,1,5,Zombie,1121
+10,1,6,Ghoul,629
+10,1,7,Wight,1351
+10,1,27,Skeleton Archer,1386
+10,1,28,Skeletal Warrior,966
+10,1,29,Skeletal Champion,721
+10,1,30,Ghast,76
+10,1,31,Mummy,598
+10,1,32,Wraith,837
+10,1,34,Mummy Lord,255
+10,2,4,Skeleton,1760
+10,2,5,Zombie,1046
+10,2,6,Ghoul,670
+10,2,7,Wight,1315
+10,2,27,Skeleton Archer,1295
+10,2,28,Skeletal Warrior,960
+10,2,29,Skeletal Champion,750
+10,2,30,Ghast,90
+10,2,31,Mummy,566
+10,2,32,Wraith,814
+10,2,34,Mummy Lord,228
+10,3,4,Skeleton,1785
+10,3,5,Zombie,1038
+10,3,6,Ghoul,625
+10,3,7,Wight,1309
+10,3,27,Skeleton Archer,1308
+10,3,28,Skeletal Warrior,997
+10,3,29,Skeletal Champion,689
+10,3,30,Ghast,71
+10,3,31,Mummy,624
+10,3,32,Wraith,846
+10,3,34,Mummy Lord,234
+10,4,4,Skeleton,1855
+10,4,5,Zombie,1088
+10,4,6,Ghoul,630
+10,4,7,Wight,1295
+10,4,27,Skeleton Archer,1332
+10,4,28,Skeletal Warrior,1000
+10,4,29,Skeletal Champion,698
+10,4,30,Ghast,69
+10,4,31,Mummy,592
+10,4,32,Wraith,790
+10,4,34,Mummy Lord,259
+11,1,4,Skeleton,1595
+11,1,5,Zombie,1431
+11,1,6,Ghoul,780
+11,1,7,Wight,328
+11,1,27,Skeleton Archer,2097
+11,1,28,Skeletal Warrior,998
+11,1,29,Skeletal Champion,1404
+11,1,30,Ghast,333
+11,1,31,Mummy,465
+11,1,32,Wraith,36
+11,1,34,Mummy Lord,303
+11,2,4,Skeleton,1594
+11,2,5,Zombie,1468
+11,2,6,Ghoul,739
+11,2,7,Wight,293
+11,2,27,Skeleton Archer,2020
+11,2,28,Skeletal Warrior,995
+11,2,29,Skeletal Champion,1315
+11,2,30,Ghast,320
+11,2,31,Mummy,446
+11,2,32,Wraith,31
+11,2,34,Mummy Lord,325
+11,3,4,Skeleton,1563
+11,3,5,Zombie,1419
+11,3,6,Ghoul,733
+11,3,7,Wight,344
+11,3,27,Skeleton Archer,2075
+11,3,28,Skeletal Warrior,977
+11,3,29,Skeletal Champion,1313
+11,3,30,Ghast,342
+11,3,31,Mummy,451
+11,3,32,Wraith,32
+11,3,34,Mummy Lord,323
+11,4,4,Skeleton,1567
+11,4,5,Zombie,1388
+11,4,6,Ghoul,713
+11,4,7,Wight,318
+11,4,27,Skeleton Archer,2071
+11,4,28,Skeletal Warrior,951
+11,4,29,Skeletal Champion,1390
+11,4,30,Ghast,315
+11,4,31,Mummy,448
+11,4,32,Wraith,27
+11,4,34,Mummy Lord,302
+12,1,4,Skeleton,1596
+12,1,5,Zombie,940
+12,1,6,Ghoul,910
+12,1,7,Wight,1419
+12,1,27,Skeleton Archer,946
+12,1,28,Skeletal Warrior,1094
+12,1,29,Skeletal Champion,1
+12,1,30,Ghast,11
+12,1,31,Mummy,587
+12,1,32,Wraith,1089
+12,1,33,Vampire,628
+12,1,34,Mummy Lord,345
+12,2,4,Skeleton,1612
+12,2,5,Zombie,1032
+12,2,6,Ghoul,874
+12,2,7,Wight,1385
+12,2,27,Skeleton Archer,955
+12,2,28,Skeletal Warrior,1044
+12,2,30,Ghast,11
+12,2,31,Mummy,636
+12,2,32,Wraith,1077
+12,2,33,Vampire,589
+12,2,34,Mummy Lord,391
+12,3,4,Skeleton,1598
+12,3,5,Zombie,1082
+12,3,6,Ghoul,886
+12,3,7,Wight,1431
+12,3,27,Skeleton Archer,930
+12,3,28,Skeletal Warrior,1109
+12,3,29,Skeletal Champion,1
+12,3,30,Ghast,12
+12,3,31,Mummy,660
+12,3,32,Wraith,1080
+12,3,33,Vampire,624
+12,3,34,Mummy Lord,347
+12,4,4,Skeleton,1633
+12,4,5,Zombie,1010
+12,4,6,Ghoul,895
+12,4,7,Wight,1468
+12,4,27,Skeleton Archer,984
+12,4,28,Skeletal Warrior,1082
+12,4,30,Ghast,13
+12,4,31,Mummy,663
+12,4,32,Wraith,1095
+12,4,33,Vampire,601
+12,4,34,Mummy Lord,348
+13,1,4,Skeleton,1965
+13,1,5,Zombie,2044
+13,1,6,Ghoul,879
+13,1,7,Wight,571
+13,1,27,Skeleton Archer,1008
+13,1,28,Skeletal Warrior,801
+13,1,29,Skeletal Champion,1246
+13,1,30,Ghast,1
+13,1,31,Mummy,317
+13,1,32,Wraith,1
+13,1,33,Vampire,210
+13,1,34,Mummy Lord,275
+13,1,35,Death Knight,300
+13,2,4,Skeleton,2026
+13,2,5,Zombie,1957
+13,2,6,Ghoul,873
+13,2,7,Wight,584
+13,2,27,Skeleton Archer,986
+13,2,28,Skeletal Warrior,786
+13,2,29,Skeletal Champion,1181
+13,2,30,Ghast,1
+13,2,31,Mummy,302
+13,2,32,Wraith,2
+13,2,33,Vampire,232
+13,2,34,Mummy Lord,263
+13,2,35,Death Knight,321
+13,3,4,Skeleton,1981
+13,3,5,Zombie,2077
+13,3,6,Ghoul,855
+13,3,7,Wight,572
+13,3,27,Skeleton Archer,1041
+13,3,28,Skeletal Warrior,783
+13,3,29,Skeletal Champion,1248
+13,3,30,Ghast,4
+13,3,31,Mummy,303
+13,3,33,Vampire,226
+13,3,34,Mummy Lord,273
+13,3,35,Death Knight,293
+13,4,4,Skeleton,2009
+13,4,5,Zombie,1970
+13,4,6,Ghoul,911
+13,4,7,Wight,616
+13,4,27,Skeleton Archer,987
+13,4,28,Skeletal Warrior,787
+13,4,29,Skeletal Champion,1204
+13,4,31,Mummy,311
+13,4,32,Wraith,1
+13,4,33,Vampire,194
+13,4,34,Mummy Lord,284
+13,4,35,Death Knight,304
+14,1,4,Skeleton,1145
+14,1,5,Zombie,1218
+14,1,6,Ghoul,1170
+14,1,7,Wight,229
+14,1,27,Skeleton Archer,2153
+14,1,28,Skeletal Warrior,993
+14,1,29,Skeletal Champion,109
+14,1,30,Ghast,861
+14,1,31,Mummy,610
+14,1,32,Wraith,30
+14,1,33,Vampire,308
+14,1,34,Mummy Lord,249
+14,1,35,Death Knight,443
+14,2,4,Skeleton,1082
+14,2,5,Zombie,1224
+14,2,6,Ghoul,1210
+14,2,7,Wight,217
+14,2,27,Skeleton Archer,2143
+14,2,28,Skeletal Warrior,1016
+14,2,29,Skeletal Champion,132
+14,2,30,Ghast,872
+14,2,31,Mummy,682
+14,2,32,Wraith,26
+14,2,33,Vampire,317
+14,2,34,Mummy Lord,249
+14,2,35,Death Knight,434
+14,3,4,Skeleton,1126
+14,3,5,Zombie,1202
+14,3,6,Ghoul,1249
+14,3,7,Wight,207
+14,3,27,Skeleton Archer,2229
+14,3,28,Skeletal Warrior,1059
+14,3,29,Skeletal Champion,105
+14,3,30,Ghast,862
+14,3,31,Mummy,680
+14,3,32,Wraith,37
+14,3,33,Vampire,327
+14,3,34,Mummy Lord,226
+14,3,35,Death Knight,447
+14,4,4,Skeleton,1120
+14,4,5,Zombie,1176
+14,4,6,Ghoul,1205
+14,4,7,Wight,192
+14,4,27,Skeleton Archer,2158
+14,4,28,Skeletal Warrior,984
+14,4,29,Skeletal Champion,114
+14,4,30,Ghast,857
+14,4,31,Mummy,614
+14,4,32,Wraith,24
+14,4,33,Vampire,284
+14,4,34,Mummy Lord,246
+14,4,35,Death Knight,470
+15,1,4,Skeleton,1694
+15,1,5,Zombie,1096
+15,1,6,Ghoul,813
+15,1,7,Wight,1637
+15,1,27,Skeleton Archer,1173
+15,1,28,Skeletal Warrior,725
+15,1,29,Skeletal Champion,32
+15,1,31,Mummy,12
+15,1,32,Wraith,414
+15,1,33,Vampire,1263
+15,1,34,Mummy Lord,238
+15,1,35,Death Knight,302
+15,1,36,Lich,219
+15,2,4,Skeleton,1674
+15,2,5,Zombie,1102
+15,2,6,Ghoul,748
+15,2,7,Wight,1674
+15,2,27,Skeleton Archer,1119
+15,2,28,Skeletal Warrior,716
+15,2,29,Skeletal Champion,23
+15,2,31,Mummy,8
+15,2,32,Wraith,386
+15,2,33,Vampire,1242
+15,2,34,Mummy Lord,225
+15,2,35,Death Knight,295
+15,2,36,Lich,238
+15,3,4,Skeleton,1726
+15,3,5,Zombie,1073
+15,3,6,Ghoul,811
+15,3,7,Wight,1692
+15,3,27,Skeleton Archer,1177
+15,3,28,Skeletal Warrior,723
+15,3,29,Skeletal Champion,34
+15,3,31,Mummy,13
+15,3,32,Wraith,364
+15,3,33,Vampire,1311
+15,3,34,Mummy Lord,255
+15,3,35,Death Knight,272
+15,3,36,Lich,243
+15,4,4,Skeleton,1728
+15,4,5,Zombie,1139
+15,4,6,Ghoul,797
+15,4,7,Wight,1805
+15,4,27,Skeleton Archer,1200
+15,4,28,Skeletal Warrior,736
+15,4,29,Skeletal Champion,33
+15,4,31,Mummy,20
+15,4,32,Wraith,434
+15,4,33,Vampire,1239
+15,4,34,Mummy Lord,244
+15,4,35,Death Knight,296
+15,4,36,Lich,243
+16,1,4,Skeleton,1785
+16,1,5,Zombie,2067
+16,1,6,Ghoul,574
+16,1,7,Wight,256
+16,1,27,Skeleton Archer,1172
+16,1,28,Skeletal Warrior,1051
+16,1,29,Skeletal Champion,1379
+16,1,30,Ghast,221
+16,1,31,Mummy,1
+16,1,33,Vampire,245
+16,1,34,Mummy Lord,264
+16,1,35,Death Knight,220
+16,1,36,Lich,279
+16,2,4,Skeleton,1771
+16,2,5,Zombie,2171
+16,2,6,Ghoul,574
+16,2,7,Wight,244
+16,2,27,Skeleton Archer,1242
+16,2,28,Skeletal Warrior,1075
+16,2,29,Skeletal Champion,1433
+16,2,30,Ghast,241
+16,2,31,Mummy,1
+16,2,33,Vampire,236
+16,2,34,Mummy Lord,225
+16,2,35,Death Knight,253
+16,2,36,Lich,300
+16,3,4,Skeleton,1744
+16,3,5,Zombie,2072
+16,3,6,Ghoul,594
+16,3,7,Wight,236
+16,3,27,Skeleton Archer,1243
+16,3,28,Skeletal Warrior,1052
+16,3,29,Skeletal Champion,1426
+16,3,30,Ghast,214
+16,3,31,Mummy,1
+16,3,33,Vampire,242
+16,3,34,Mummy Lord,235
+16,3,35,Death Knight,225
+16,3,36,Lich,310
+16,4,4,Skeleton,1662
+16,4,5,Zombie,2084
+16,4,6,Ghoul,615
+16,4,7,Wight,228
+16,4,27,Skeleton Archer,1244
+16,4,28,Skeletal Warrior,1118
+16,4,29,Skeletal Champion,1419
+16,4,30,Ghast,209
+16,4,31,Mummy,3
+16,4,33,Vampire,260
+16,4,34,Mummy Lord,224
+16,4,35,Death Knight,228
+16,4,36,Lich,302
+17,1,4,Skeleton,1127
+17,1,5,Zombie,1485
+17,1,6,Ghoul,1019
+17,1,7,Wight,371
+17,1,27,Skeleton Archer,1025
+17,1,28,Skeletal Warrior,1939
+17,1,30,Ghast,106
+17,1,31,Mummy,807
+17,1,32,Wraith,680
+17,1,33,Vampire,129
+17,1,35,Death Knight,285
+17,1,36,Lich,273
+17,1,37,Ancient Lich,346
+17,2,4,Skeleton,1241
+17,2,5,Zombie,1435
+17,2,6,Ghoul,1029
+17,2,7,Wight,346
+17,2,27,Skeleton Archer,1036
+17,2,28,Skeletal Warrior,1950
+17,2,30,Ghast,110
+17,2,31,Mummy,929
+17,2,32,Wraith,686
+17,2,33,Vampire,134
+17,2,35,Death Knight,298
+17,2,36,Lich,244
+17,2,37,Ancient Lich,352
+17,3,4,Skeleton,1179
+17,3,5,Zombie,1454
+17,3,6,Ghoul,1052
+17,3,7,Wight,356
+17,3,27,Skeleton Archer,973
+17,3,28,Skeletal Warrior,1970
+17,3,29,Skeletal Champion,2
+17,3,30,Ghast,112
+17,3,31,Mummy,855
+17,3,32,Wraith,655
+17,3,33,Vampire,134
+17,3,35,Death Knight,272
+17,3,36,Lich,259
+17,3,37,Ancient Lich,373
+17,4,4,Skeleton,1128
+17,4,5,Zombie,1411
+17,4,6,Ghoul,1057
+17,4,7,Wight,362
+17,4,27,Skeleton Archer,1002
+17,4,28,Skeletal Warrior,1977
+17,4,30,Ghast,112
+17,4,31,Mummy,770
+17,4,32,Wraith,636
+17,4,33,Vampire,127
+17,4,35,Death Knight,262
+17,4,36,Lich,264
+17,4,37,Ancient Lich,376
+18,1,4,Skeleton,1788
+18,1,5,Zombie,1328
+18,1,6,Ghoul,707
+18,1,7,Wight,1156
+18,1,27,Skeleton Archer,990
+18,1,28,Skeletal Warrior,1023
+18,1,29,Skeletal Champion,756
+18,1,32,Wraith,121
+18,1,33,Vampire,978
+18,1,35,Death Knight,330
+18,1,36,Lich,180
+18,1,37,Ancient Lich,365
+18,2,4,Skeleton,1819
+18,2,5,Zombie,1323
+18,2,6,Ghoul,698
+18,2,7,Wight,1128
+18,2,27,Skeleton Archer,980
+18,2,28,Skeletal Warrior,992
+18,2,29,Skeletal Champion,747
+18,2,32,Wraith,111
+18,2,33,Vampire,965
+18,2,35,Death Knight,329
+18,2,36,Lich,180
+18,2,37,Ancient Lich,360
+18,3,4,Skeleton,1828
+18,3,5,Zombie,1347
+18,3,6,Ghoul,721
+18,3,7,Wight,1160
+18,3,27,Skeleton Archer,980
+18,3,28,Skeletal Warrior,960
+18,3,29,Skeletal Champion,652
+18,3,31,Mummy,2
+18,3,32,Wraith,139
+18,3,33,Vampire,1030
+18,3,35,Death Knight,348
+18,3,36,Lich,184
+18,3,37,Ancient Lich,347
+18,4,4,Skeleton,1903
+18,4,5,Zombie,1339
+18,4,6,Ghoul,685
+18,4,7,Wight,1153
+18,4,27,Skeleton Archer,1000
+18,4,28,Skeletal Warrior,995
+18,4,29,Skeletal Champion,697
+18,4,32,Wraith,98
+18,4,33,Vampire,983
+18,4,35,Death Knight,332
+18,4,36,Lich,189
+18,4,37,Ancient Lich,338
+19,1,4,Skeleton,1022
+19,1,5,Zombie,1393
+19,1,6,Ghoul,885
+19,1,7,Wight,177
+19,1,27,Skeleton Archer,2236
+19,1,28,Skeletal Warrior,1038
+19,1,29,Skeletal Champion,422
+19,1,30,Ghast,1023
+19,1,31,Mummy,184
+19,1,35,Death Knight,322
+19,1,36,Lich,331
+19,1,37,Ancient Lich,347
+19,2,4,Skeleton,1080
+19,2,5,Zombie,1415
+19,2,6,Ghoul,910
+19,2,7,Wight,157
+19,2,27,Skeleton Archer,2464
+19,2,28,Skeletal Warrior,1052
+19,2,29,Skeletal Champion,400
+19,2,30,Ghast,1060
+19,2,31,Mummy,214
+19,2,35,Death Knight,269
+19,2,36,Lich,340
+19,2,37,Ancient Lich,391
+19,3,4,Skeleton,1153
+19,3,5,Zombie,1393
+19,3,6,Ghoul,937
+19,3,7,Wight,195
+19,3,27,Skeleton Archer,2438
+19,3,28,Skeletal Warrior,1028
+19,3,29,Skeletal Champion,431
+19,3,30,Ghast,1068
+19,3,31,Mummy,210
+19,3,32,Wraith,1
+19,3,35,Death Knight,307
+19,3,36,Lich,321
+19,3,37,Ancient Lich,372
+19,4,4,Skeleton,1114
+19,4,5,Zombie,1393
+19,4,6,Ghoul,926
+19,4,7,Wight,193
+19,4,27,Skeleton Archer,2352
+19,4,28,Skeletal Warrior,1063
+19,4,29,Skeletal Champion,394
+19,4,30,Ghast,1035
+19,4,31,Mummy,220
+19,4,35,Death Knight,327
+19,4,36,Lich,301
+19,4,37,Ancient Lich,372
+20,1,4,Skeleton,1572
+20,1,5,Zombie,1058
+20,1,6,Ghoul,683
+20,1,7,Wight,1415
+20,1,27,Skeleton Archer,1134
+20,1,28,Skeletal Warrior,1053
+20,1,29,Skeletal Champion,2
+20,1,30,Ghast,8
+20,1,31,Mummy,424
+20,1,32,Wraith,1004
+20,1,33,Vampire,193
+20,1,36,Lich,399
+20,1,37,Ancient Lich,601
+20,2,4,Skeleton,1557
+20,2,5,Zombie,1052
+20,2,6,Ghoul,707
+20,2,7,Wight,1384
+20,2,27,Skeleton Archer,1064
+20,2,28,Skeletal Warrior,1029
+20,2,30,Ghast,10
+20,2,31,Mummy,416
+20,2,32,Wraith,967
+20,2,33,Vampire,174
+20,2,36,Lich,385
+20,2,37,Ancient Lich,615
+20,3,4,Skeleton,1538
+20,3,5,Zombie,1057
+20,3,6,Ghoul,760
+20,3,7,Wight,1406
+20,3,27,Skeleton Archer,1203
+20,3,28,Skeletal Warrior,1031
+20,3,30,Ghast,8
+20,3,31,Mummy,386
+20,3,32,Wraith,1073
+20,3,33,Vampire,204
+20,3,36,Lich,407
+20,3,37,Ancient Lich,593
+20,4,4,Skeleton,1537
+20,4,5,Zombie,1042
+20,4,6,Ghoul,689
+20,4,7,Wight,1379
+20,4,27,Skeleton Archer,1191
+20,4,28,Skeletal Warrior,1003
+20,4,29,Skeletal Champion,2
+20,4,30,Ghast,15
+20,4,31,Mummy,383
+20,4,32,Wraith,1029
+20,4,33,Vampire,180
+20,4,36,Lich,380
+20,4,37,Ancient Lich,620

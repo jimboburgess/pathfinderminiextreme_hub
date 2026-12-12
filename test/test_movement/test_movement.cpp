@@ -8,6 +8,8 @@ void test_base_terrain_movement_costs()
     TEST_ASSERT_EQUAL_UINT8(1, getTerrainMovementCost(TILE_FLOOR));
     TEST_ASSERT_EQUAL_UINT8(2, getTerrainMovementCost(TILE_RUBBLE));
     TEST_ASSERT_TRUE(isDungeonFloorTerrain(TILE_RUBBLE));
+    TEST_ASSERT_EQUAL_UINT8(2, getTerrainMovementCost(TILE_BARREL_DEBRIS));
+    TEST_ASSERT_TRUE(isDungeonFloorTerrain(TILE_BARREL_DEBRIS));
 }
 
 void test_rubble_acrobatics_resolves_one_attempt_cost()

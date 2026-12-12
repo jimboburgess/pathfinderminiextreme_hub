@@ -22,7 +22,8 @@ enum AbilityResult : uint8_t
     ABILITY_RESULT_NOT_ENOUGH_MP,
     ABILITY_RESULT_NO_STANDARD_ACTION,
     ABILITY_RESULT_CONDITION_LIMIT,
-    ABILITY_RESULT_MAP_EFFECT_LIMIT
+    ABILITY_RESULT_MAP_EFFECT_LIMIT,
+    ABILITY_RESULT_ANTIMAGIC
 };
 
 enum SaveResult : uint8_t
@@ -171,6 +172,9 @@ AbilitySavingThrow resolveSavingThrow(
     const Character& target,
     SaveType saveType,
     int dc,
+    int circumstanceBonus = 0);
+AbilitySavingThrow resolveEntitySavingThrow(
+    const Entity& target, SaveType saveType, int dc,
     int circumstanceBonus = 0);
 
 bool canPayAbilityCost(

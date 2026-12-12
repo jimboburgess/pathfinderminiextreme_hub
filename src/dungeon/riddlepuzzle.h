@@ -10,6 +10,9 @@ struct DungeonRoom;
 
 constexpr uint8_t RIDDLEMAN_LOCK_DC_SURCHARGE = 4;
 constexpr uint8_t MAX_RIDDLE_ATTEMPTS = 4;
+constexpr uint8_t RIDDLEMAN_DOOR_FRAME_COUNT = 8;
+constexpr uint16_t RIDDLEMAN_DOOR_PRELUDE_MS = 600;
+constexpr uint16_t RIDDLEMAN_DOOR_OPENING_MS = 3000;
 
 enum RiddlemanDoorBypassResult : uint8_t
 {
@@ -64,6 +67,11 @@ bool isRiddlemanExitLocked(const DungeonRoom& room, Direction direction);
 bool handleCurrentBertramRiddleResult(bool correct);
 bool collectCurrentRiddleKey(Entity& keyEntity);
 bool tryUnlockCurrentRiddleExit(Direction direction);
+bool isCurrentRiddlemanDoorOpening();
+bool isCurrentPlayerFacingBertramChallenge();
+uint8_t getRiddlemanDoorAnimationFrame(
+    const DungeonRoom& room, uint32_t now);
+void updateCurrentRiddlemanDoorSequence(uint32_t now);
 
 // The ordinary lock baseline plus a level-scaled puzzle surcharge. The
 // caller supplies the current dungeon challenge level (currently the player

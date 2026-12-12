@@ -41,7 +41,7 @@ bool testPacketGoldenVectorAndRoundTrip()
         header, payload, sizeof(payload), encoded, sizeof(encoded), encodedSize));
 
     const uint8_t expected[] = {
-        0x4D, 0x50, 0x07, 0x60, 0x02, 0x01, 0xCD, 0xAB, 0x04,
+        0x4D, 0x50, 0x09, 0x60, 0x02, 0x01, 0xCD, 0xAB, 0x04,
         0x00, 0x78, 0x56, 0x34, 0x12, 0x04, 0x03, 0x02, 0x01};
     CHECK(encodedSize == sizeof(expected));
     CHECK(std::memcmp(encoded, expected, sizeof(expected)) == 0);
@@ -116,6 +116,14 @@ bool testSharedMessageAndCombatReferencesStayBounded()
     CHECK(decodeMultiplayerCombatActionRequest(bytes, size, decodedAction));
     CHECK(decodedAction.actor.playerID == 1);
     CHECK(decodedAction.target.entityID == 2);
+    action.target = MultiplayerCombatantRef{};
+    action.targetX = 7;
+    action.targetY = 6;
+    CHECK(encodeMultiplayerCombatActionRequest(
+        action, bytes, sizeof(bytes), size));
+    CHECK(decodeMultiplayerCombatActionRequest(bytes, size, decodedAction));
+    CHECK(decodedAction.target.kind == MultiplayerCombatantKind::NONE);
+    CHECK(decodedAction.targetX == 7 && decodedAction.targetY == 6);
 
     ExplorationActionEventPayload actionEvent{};
     actionEvent.activityID = 99;
@@ -330,7 +338,7 @@ bool testPuzzleEntryInstructionsAreCentralizedAndBounded()
     CHECK(std::strcmp(getPuzzleEntryInstruction(PUZZLE_BELLS),
         "Match the tones. Use the replay button, then ring the same order.") == 0);
     CHECK(std::strcmp(getPuzzleEntryInstruction(PUZZLE_NUMBER_TILES),
-        "Follow the rule. Cross using only the correct numbers.") == 0);
+        "Read the plaque. Cross the numbered stones.") == 0);
     CHECK(std::strcmp(getPuzzleEntryInstruction(PUZZLE_BRAZIERS),
         "Light all the braziers at the same time.") == 0);
     CHECK(getPuzzleEntryInstruction(PUZZLE_RIDDLEMAN) == nullptr);

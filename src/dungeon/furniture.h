@@ -19,7 +19,8 @@ enum DungeonFurnitureType : uint8_t
     FURNITURE_BRAZIER,
     FURNITURE_BELL_LOW,
     FURNITURE_BELL_MID,
-    FURNITURE_BELL_HIGH
+    FURNITURE_BELL_HIGH,
+    FURNITURE_BARREL_DEBRIS
 };
 
 struct DungeonFurnitureDefinition

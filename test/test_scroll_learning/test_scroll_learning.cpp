@@ -5,6 +5,8 @@
 #include "../../src/characters/items.h"
 #include "../../src/data/progression.h"
 
+bool isCharacterInBeholderAntimagic(const Character&) { return false; }
+
 // Match the small production dependencies used by progression.cpp, following
 // the existing progression test suite's compile-directly pattern.
 int getAbilityModifier(int score)

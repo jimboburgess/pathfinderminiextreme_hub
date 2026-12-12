@@ -307,6 +307,24 @@ void test_combat_action_and_result_round_trip_are_host_authoritative()
     TEST_ASSERT_EQUAL_UINT8(1, decodedAction.actor.playerID);
     TEST_ASSERT_EQUAL_UINT8(2, decodedAction.target.entityID);
 
+    action.target = MultiplayerCombatantRef{};
+    action.targetX = 7;
+    action.targetY = 6;
+    TEST_ASSERT_TRUE(encodeMultiplayerCombatActionRequest(
+        action, bytes, sizeof(bytes), size));
+    TEST_ASSERT_TRUE(decodeMultiplayerCombatActionRequest(
+        bytes, size, decodedAction));
+    TEST_ASSERT_EQUAL(MultiplayerCombatantKind::NONE,
+                      decodedAction.target.kind);
+    TEST_ASSERT_EQUAL_INT8(7, decodedAction.targetX);
+    TEST_ASSERT_EQUAL_INT8(6, decodedAction.targetY);
+
+    action.target.kind = MultiplayerCombatantKind::MONSTER;
+    action.target.roomID = 3;
+    action.target.entityID = 2;
+    action.targetX = -1;
+    action.targetY = -1;
+
     MultiplayerCombatEventPayload result{};
     result.activityID = 99;
     result.combatID = 12;

@@ -9,6 +9,7 @@
 #include "graphics/messagelog.h"
 
 const uint16_t bertram16x16[SPRITE_W * SPRITE_H] = {};
+bool hasCondition(const Character&, ConditionType) { return false; }
 
 namespace
 {

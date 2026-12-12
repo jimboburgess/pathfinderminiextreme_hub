@@ -14,7 +14,8 @@ enum TownLocationSprite : uint8_t
     TOWN_SPRITE_HOME,
     TOWN_SPRITE_BARN,
     TOWN_SPRITE_CASTLE,
-    TOWN_SPRITE_MYSTERIOUS_ALLEY
+    TOWN_SPRITE_MYSTERIOUS_ALLEY,
+    TOWN_SPRITE_FOUNTAIN
 };
 
 enum TownLocationAction : uint8_t
@@ -24,6 +25,7 @@ enum TownLocationAction : uint8_t
     TOWN_ACTION_SHOP,
     TOWN_ACTION_BULLETIN_BOARD,
     TOWN_ACTION_STAY_HOME,
+    TOWN_ACTION_SHADY,
     TOWN_ACTION_UNAVAILABLE
 };
 
