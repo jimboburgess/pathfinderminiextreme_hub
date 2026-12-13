@@ -206,6 +206,16 @@ def main():
             proofs[1]=new['data']['reconnect_token']
             assert retired.call('play')['ok'];replacement_view=View(retired)
             assert replacement_view.frame()!=retained
+        if count==2:
+            before=clients[explorer].call('browser_state',since='0')['data']['character']
+            assert clients[explorer].call('emergency_exit',hp=999)['error']['code']=='InvalidRequest'
+            recovered=clients[explorer].call('emergency_exit')
+            assert recovered['ok'] and recovered['data']=={'recovered':True,'location':'Town'},recovered
+            after=clients[explorer].call('browser_state',since='0')['data']['character']
+            assert after['room']=='Town' and all(after[key]==before[key] for key in ('hp','max_hp','mp','max_mp','level','equipment'))
+            assert clients[explorer].call('emergency_exit')['error']['code']=='RecoveryUnavailable'
+            remaining=clients[other].call('browser_state',since='0')['data']['character']
+            assert remaining['room'].startswith('Dungeon room'),remaining
         print(json.dumps(dict(party=count,authenticated_clients=count,shared_dungeon=True,
             separate_original_frames=count>1,room1_sha256=hashlib.sha256(separate).hexdigest(),
             input_owner_field_rejected=True,reconnect_retained_frame=True,fifth_rejected=count==4)))

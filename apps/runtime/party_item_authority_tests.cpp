@@ -207,8 +207,81 @@ int main()
         check(hasItem(actor0->character, ITEM_MANA_POTION),
               "different-room failure preserves ownership");
 
+        // Emergency recovery is a server control, independent of turn input.
+        actor1 = nativeActor(1);
+        check(actor1 != nullptr, "current peer actor after room travel");
+        selectController(0);
+        actor0->character.health.maxHP = 25;
+        actor0->character.health.currentHP = 7;
+        actor0->character.magic.currentMP = 2;
+        actor0->character.inventory.gold = 71;
+        const auto originalXP = actor0->character.xp;
+        const auto peerXP = actor1->character.xp;
+        combat = Combat{};
+        combat.active = true;
+        combat.phase = COMBAT_TURN;
+        combat.waitingForPlayer = true;
+        combat.combatantCount = 2;
+        combat.initiativeOrder[0] = actor0;
+        combat.initiativeOrder[1] = actor1;
+        combat.currentTurnIndex = 0;
+        combat.experienceGained = 500;
+        actor0->turn.turnActive = true;
+        check(emergencyExitController(0), "emergency exit from player turn");
+        check(gameState == GAME_TOWN && nativeActor(0) == nullptr &&
+              player.health.currentHP == 7 && player.health.maxHP == 25 &&
+              player.magic.currentMP == 2 && player.inventory.gold == 71 &&
+              player.xp == originalXP && hasItem(player, ITEM_MANA_POTION),
+              "recovery preserves character without healing or rewards");
+        check(!emergencyExitController(0), "repeated exit cannot duplicate state");
+        selectController(1);
+        check(gameState == GAME_DUNGEON && nativeActor(1) == actor1 &&
+              actor1->character.xp == peerXP && combat.active &&
+              getCurrentCombatant() == actor1,
+              "remaining player continues same encounter");
+        Entity stalled{};
+        stalled.active = true;
+        stalled.type = ENTITY_MONSTER;
+        stalled.monsterID = MONSTER_LESSER_GRAY_OOZE;
+        stalled.character.state = STATE_ALIVE;
+        stalled.character.team = TEAM_MONSTER;
+        stalled.character.health.currentHP = 1;
+        combat = Combat{};
+        combat.active = true;
+        combat.phase = COMBAT_TURN;
+        combat.combatantCount = 2;
+        combat.initiativeOrder[0] = actor1;
+        combat.initiativeOrder[1] = &stalled;
+        combat.currentTurnIndex = 1;
+        combat.nextMonsterStep = millis() + 100000;
+        check(emergencyExitController(1), "last player exits stalled encounter");
+        check(gameState == GAME_TOWN && !combat.active && !dungeon.runActive &&
+              nativeActor(1) == nullptr && player.xp == peerXP,
+              "last exit clears combat and abandoned dungeon without XP");
+
+        for (int scenario = 0; scenario < 2; ++scenario)
+        {
+            selectController(0);
+            townSelection = TOWN_DUNGEON;
+            tap(0, "a");
+            if (menuState.isOpen) tap(0, "a");
+            check(gameState == GAME_DUNGEON && nativeActor(0) && nativeActor(1),
+                  "fresh dungeon after recovery");
+            if (scenario == 1)
+                dungeon.rooms[dungeon.currentRoom].puzzleType =
+                    PUZZLE_NUMBER_TILES;
+            check(emergencyExitController(0), scenario == 0
+                ? "emergency exit during exploration" :
+                  "emergency exit from puzzle room");
+            check(gameState == GAME_TOWN && nativeActor(0) == nullptr,
+                  "recovered explorer returns to Town");
+            check(emergencyExitController(1), "peer completes abandoned run");
+            check(!combat.active && !dungeon.runActive,
+                  "empty dungeon is cleaned up");
+        }
+
         std::cout << "PASS authoritative same-room giving, full inventory, "
-                     "no duplication, immediate sync, and combat timing\n";
+                     "no duplication, combat timing, and emergency recovery\n";
         return 0;
     }
     catch (const std::exception& error)

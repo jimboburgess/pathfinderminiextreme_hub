@@ -61,6 +61,11 @@ bool PartyRuntime::leave(const PlayerHandle& handle,uint64_t serial) {
     if(!impl_->resolve(handle,serial,player,state) || !unbindController(player.id))return false;
     return impl_->slots[player.id/MAX_MULTIPLAYER_PLAYERS]->leave(handle,serial)==ControllerError::Ok;
 }
+bool PartyRuntime::emergencyExit(const PlayerHandle& handle,uint64_t serial) {
+    SessionPlayer player;ControllerState* state=nullptr;
+    return impl_->resolve(handle,serial,player,state) &&
+        emergencyExitController(player.id);
+}
 bool PartyRuntime::status(const PlayerHandle& handle,uint64_t serial,PartySnapshot& snapshot){
  SessionPlayer player;ControllerState* state=nullptr;
  if(!impl_->resolve(handle,serial,player,state)||!selectController(player.id))return false;

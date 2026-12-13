@@ -412,6 +412,24 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+ add_executable(pfme_potion_tests potion_tests.cpp)
+ target_include_directories(pfme_potion_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_potion_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_potion_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_potions COMMAND pfme_potion_tests)
+ set_tests_properties(pfme_potions PROPERTIES TIMEOUT 90)
+ add_executable(pfme_potion_multiplayer_tests potion_tests.cpp)
+ target_include_directories(pfme_potion_multiplayer_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_potion_multiplayer_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_potion_multiplayer_tests PRIVATE
+     ARDUINO=100 PFME_POTION_MULTIPLAYER_TEST)
+ add_test(NAME pfme_potion_multiplayer COMMAND pfme_potion_multiplayer_tests)
+ set_tests_properties(pfme_potion_multiplayer PROPERTIES TIMEOUT 90)
+endif()
+
+if(BUILD_TESTING)
  add_executable(pfme_spider_redesign_tests spider_redesign_tests.cpp)
  target_include_directories(pfme_spider_redesign_tests PRIVATE
      host ../browser/host ../browser/third_party/adafruit_gfx)

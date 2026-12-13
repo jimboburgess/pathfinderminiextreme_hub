@@ -564,15 +564,7 @@ int getPowerAttackDamageBonus(const Character& character,
 
 int getMovementSpeed(const Character& character)
 {
-    int movement = 30;
-
-    // TODO Future:
-    // Armor penalties
-    // Encumbrance
-    // Racial bonuses
-    // Magic effects
-
-    return movement;
+    return getEffectiveSpeed(character) * 5;
 }
 
 uint32_t getExperienceToNextLevel(const Character& character)
@@ -725,7 +717,10 @@ int getSkillBonus(const Character& character,
             hasCondition(character, CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0)
          + (skill == SKILL_STEALTH &&
             character.equipment.equipped[SLOT_MELEE_WEAPON].itemID == ITEM_WINTERS_WHISPER
-                ? 2 : 0);
+                ? 2 : 0)
+         + (skill == SKILL_STEALTH &&
+            hasCondition(character, CONDITION_POTION_INVISIBLE) &&
+            !isCharacterInBeholderAntimagic(character) ? 20 : 0);
 }
 
 //==================================================

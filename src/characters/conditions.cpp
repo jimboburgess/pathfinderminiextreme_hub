@@ -19,6 +19,9 @@ bool isSuppressibleMagicalBuff(ConditionType type) {
         case CONDITION_EAGLES_SPLENDOR: case CONDITION_OWLS_WISDOM:
         case CONDITION_DIVINE_FAVOR: case CONDITION_SHIELD_OF_FAITH:
         case CONDITION_HEROISM: case CONDITION_SHIELD:
+        case CONDITION_BEARS_ENDURANCE: case CONDITION_FOXS_CUNNING:
+        case CONDITION_PROTECTION_FROM_EVIL:
+        case CONDITION_POTION_INVISIBLE: case CONDITION_WATER_BREATHING:
             return true;
         default: return false;
     }
@@ -47,6 +50,8 @@ ConditionModifiers getLegacyModifiers(ConditionType type, int value)
             break;
         case CONDITION_BULLS_STRENGTH: modifiers.strBonus = value; break;
         case CONDITION_CATS_GRACE: modifiers.dexBonus = value; break;
+        case CONDITION_BEARS_ENDURANCE: modifiers.conBonus = value; break;
+        case CONDITION_FOXS_CUNNING: modifiers.intBonus = value; break;
         case CONDITION_EAGLES_SPLENDOR: modifiers.chaBonus = value; break;
         case CONDITION_OWLS_WISDOM: modifiers.wisBonus = value; break;
         case CONDITION_DIVINE_FAVOR:
@@ -241,6 +246,14 @@ bool addCondition(Character& character,
     condition.roundsRemaining = duration;
     condition.modifiers = modifiers;
 
+    if (type == CONDITION_BEARS_ENDURANCE && modifiers.conBonus > 0)
+    {
+        const int bonusHP = (modifiers.conBonus / 2) *
+            (character.level > 0 ? character.level : 1);
+        character.health.maxHP += bonusHP;
+        character.health.currentHP += bonusHP;
+    }
+
     if (type == CONDITION_POISONED)
         logPoisonApplied(rounds);
 
@@ -256,6 +269,17 @@ bool removeCondition(Character& character, ConditionType type)
     {
         if (character.conditions.conditions[i].type != type)
             continue;
+
+        if (type == CONDITION_BEARS_ENDURANCE)
+        {
+            const int bonusHP =
+                (character.conditions.conditions[i].modifiers.conBonus / 2) *
+                (character.level > 0 ? character.level : 1);
+            character.health.maxHP -= bonusHP;
+            character.health.currentHP -= bonusHP;
+            if (character.health.currentHP < 0)
+                character.health.currentHP = 0;
+        }
 
         for (uint8_t j = i; j + 1 < character.conditions.count; j++)
         {
@@ -705,7 +729,11 @@ int getConditionNaturalArmorBonus(const Character& character)
 
 int getConditionDeflectionBonus(const Character& character)
 {
-    return getTypedArmorClassBonus(character, CONDITION_SHIELD_OF_FAITH);
+    const int faith = getTypedArmorClassBonus(character,
+                                             CONDITION_SHIELD_OF_FAITH);
+    const int protection = getTypedArmorClassBonus(character,
+                                                   CONDITION_PROTECTION_FROM_EVIL);
+    return faith > protection ? faith : protection;
 }
 
 int getConditionDodgeArmorClassModifier(const Character& character)
@@ -714,7 +742,8 @@ int getConditionDodgeArmorClassModifier(const Character& character)
         getConditionArmorBonus(character) -
         getConditionShieldBonus(character) -
         getConditionNaturalArmorBonus(character) -
-        getConditionDeflectionBonus(character);
+        getTypedArmorClassBonus(character, CONDITION_SHIELD_OF_FAITH) -
+        getTypedArmorClassBonus(character, CONDITION_PROTECTION_FROM_EVIL);
 }
 
 int getConditionSaveModifier(const Character& character)

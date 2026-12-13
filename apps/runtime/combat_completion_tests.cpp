@@ -127,6 +127,17 @@ int main()
         watchdog.reset(UINT32_MAX - 1000);
         check(!watchdog.expired(998), "watchdog handles clock wrap");
         check(watchdog.expired(1999), "watchdog expires after clock wrap");
+        watchdog.reset(100);
+        watchdog.noteProgress(2400);
+        check(!watchdog.expired(5300), "completed action resets inactivity");
+        check(watchdog.expired(5400), "failed decisions do not reset inactivity");
+        watchdog.reset(0);
+        for (uint32_t second = 1; second < 20; ++second)
+            check(!watchdog.expired(second * 1000, 1,
+                                    static_cast<uint8_t>(second % 2 + 1)),
+                  "progressing presentation remains below hard cap");
+        check(watchdog.expired(20000, 1, 2),
+              "whole monster turn has a hard upper limit");
         initializeControllers(2);
         ControllerState state;
         check(bindController(0, state), "bind controller");
@@ -311,6 +322,41 @@ int main()
         wait(20);
         check(getCurrentCombatant() == actor && combat.active,
               "stalled Gray Ooze turn advances without ending encounter");
+
+        actor = prepareActor();
+        Entity* playtestChoker = addMonster(7, 6, MONSTER_CHOKER);
+        Entity* spectator = addMonster(8, 6, MONSTER_SPECTATOR);
+        Entity* lesserOoze = addMonster(9, 6, MONSTER_LESSER_GRAY_OOZE);
+        lesserOoze->awareOfPlayer = false;
+        Entity* playtestEnemies[] = {playtestChoker, spectator, lesserOoze};
+        prepareCombat(*actor, playtestEnemies, 3, 1);
+        applyCombatDamage(*playtestChoker, 1);
+        nextTurn();
+        check(getCurrentCombatant() == spectator,
+              "Spectator follows defeated Choker");
+        spectator->turn.monsterState = MONSTER_END;
+        nextTurn();
+        check(getCurrentCombatant() == lesserOoze,
+              "Lesser Gray Ooze follows Spectator");
+        combat.nextMonsterStep = millis() + 100000;
+        wait(3010);
+        check(getCurrentCombatant() == actor && combat.active,
+              "unaware Lesser Gray Ooze advances without AI entry");
+
+        actor = prepareActor();
+        Entity* firstStall = addMonster(8, 6, MONSTER_SPECTATOR);
+        Entity* secondStall = addMonster(9, 6, MONSTER_LESSER_GRAY_OOZE);
+        Entity* consecutive[] = {firstStall, secondStall};
+        prepareCombat(*actor, consecutive, 2, 1);
+        resetActions(firstStall);
+        combat.nextMonsterStep = millis() + 100000;
+        wait(3010);
+        check(getCurrentCombatant() == secondStall,
+              "first stalled monster advances");
+        combat.nextMonsterStep = millis() + 100000;
+        wait(3010);
+        check(getCurrentCombatant() == actor,
+              "consecutive stalled monster advances");
 
         actor = prepareActor();
         Entity* unaware = addMonster(12, 10, MONSTER_GRAY_OOZE);

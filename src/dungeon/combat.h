@@ -372,6 +372,8 @@ void presentDirectionalAbilityResolution(
 //==================================================
 
 void updateCombat();
+bool checkEnemyTurnWatchdog();
+void emergencyRemovePlayerCombatant(Entity& player);
 
 void endCombat();
 

@@ -1374,8 +1374,8 @@ bool consumeNativeCohesionRejection(){
     return rejected;
 }
 void adoptNativeForestActor(PlayerID id,Entity* entity){actors[id]=entity;actorRooms[id]=NATIVE_FOREST_ROOM;}
-bool leaveNativeRoom(Dungeon& world) {
-    auto id=selectedController();if(!isValidController(id)||!actors[id]||combat.active)return false;
+bool leaveNativeRoom(Dungeon& world, bool emergency) {
+    auto id=selectedController();if(!isValidController(id)||!actors[id]||(combat.active&&!emergency))return false;
     saveNativeRoomView(world);player=actors[id]->character;actors[id]->active=false;actors[id]=nullptr;
     closeInventoryMenu();clearInteractionEntityReferences();closeMenu();
     world.entities=nullptr;world.entityCount=0;world.loadedRoom=NO_ROOM;return true;

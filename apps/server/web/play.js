@@ -11,7 +11,8 @@
   for(let i=3;i<image.data.length;i+=4) image.data[i]=255;
   let leaving=false, interactiveFrames=false, browserStateAvailable=false, lastSent=0, textInput=false, pumping=false, wanted=false, retryTimer=null, retryAttempt=0, lostAt=0, generation=0;
   const rpcTimes=[];
-  let ws=null, secret="", proof="", id=0, pending=null, playing=false, since="0", offset=0, chunks=[], total=0;
+  let ws=null, secret="", proof="", id=0, pending=null, emergencyPending=null, playing=false, since="0", offset=0, chunks=[], total=0;
+  const supersededReplies=new Set();
   let requests=[], held=new Set(), heldSources=new Map(), repeat=new Map(), scheduled=null, connecting=false, disconnectReason="";
   let messageCursor="0",lastStatePoll=0,followMessages=true;
   let connectedOnce=false, disconnectedSince=null, lastServerReply=null, disconnectAlert=false;
@@ -72,6 +73,15 @@
       ws.send(JSON.stringify({v:1,id:requestId,type,...fields}));
     });
   }
+  function emergencyRpc(){
+    return new Promise((resolve,reject)=>{
+      if(!ws||ws.readyState!==WebSocket.OPEN||emergencyPending){reject(new Error("Server connection unavailable"));return;}
+      const requestId=String(++id),target=ws,epoch=generation;
+      const timeout=setTimeout(()=>{if(emergencyPending?.id===requestId&&target===ws&&epoch===generation){emergencyPending=null;reject(new Error("Recovery timed out"));}},8000);
+      emergencyPending={id:requestId,resolve,reject,timeout};
+      ws.send(JSON.stringify({v:1,id:requestId,type:"emergency_exit"}));
+    });
+  }
   function applyFrame(frame) {
     textInput=frame.text_input===true;
     if(frame.encoding!=="rgb565-patch-rle1" || frame.base!==since || frame.offset!==offset || !Number.isInteger(frame.total) || frame.total<0 || frame.total>230400 || typeof frame.more!=="boolean") throw new Error("Invalid frame sequence");
@@ -116,7 +126,7 @@
       if(interactiveFrames){const event=requests.shift();applyFrame(await rpc("interact",{since,offset,...(event||{})}));}
       else if(requests.length){const event=requests.shift();await rpc("input",event);}
       else applyFrame(await rpc("screen",{since,offset}));
-    }catch(error){if(epoch!==generation)return;disconnectReason=error.message;status(disconnectReason);playing=false;releaseAll();ws?.close();return;}finally{if(epoch===generation)pumping=false;}
+    }catch(error){if(epoch!==generation||error.message==="Superseded by recovery")return;disconnectReason=error.message;status(disconnectReason);playing=false;releaseAll();ws?.close();return;}finally{if(epoch===generation)pumping=false;}
     if(!leaving)wake(interactiveFrames?Math.max(0,lastSent+(requests.length||offset?60:75)-Date.now()):75);
   }
   function enqueue(action,down) {
@@ -189,6 +199,7 @@
         playing=false;pumping=false;audio?.pause();releaseAll();clearTimeout(scheduled);
         if(connectedOnce&&disconnectedSince===null)disconnectedSince=Date.now();
         if(pending){clearTimeout(pending.timeout);pending.reject(new Error("Connection closed"));pending=null;}
+        if(emergencyPending){clearTimeout(emergencyPending.timeout);emergencyPending.reject(new Error("Connection closed"));emergencyPending=null;}
         $("disconnect").disabled=true;if($("leave"))$("leave").disabled=true;$("resume").disabled=!proof;$("connect").querySelector("button").disabled=false;
         if(event?.code===4001){wanted=false;disconnectReason="Replaced by another signed-in connection.";}
         if(event?.code===4401){wanted=false;disconnectReason="Your login expired. Sign in again.";}
@@ -198,11 +209,13 @@
       await new Promise((resolve,reject)=>{rejectOpening=reject;socket.onopen=()=>{rejectOpening=null;resolve();};socket.onerror=()=>{rejectOpening=null;reject(new Error("Connection failed"));};});
       socket.onmessage=event=>{if(ws!==socket||attempt!==generation)return;try{
         const reply=JSON.parse(event.data);if(!reply.id)return;
-        if(!pending||reply.id!==pending.id)throw new Error("Unexpected response");
-        lastServerReply=Date.now();if(reply.audio)audio?.apply(reply.audio);const p=pending;pending=null;clearTimeout(p.timeout);
+        if(supersededReplies.delete(reply.id))return;
+        const urgent=emergencyPending&&reply.id===emergencyPending.id;
+        if(!urgent&&(!pending||reply.id!==pending.id))throw new Error("Unexpected response");
+        lastServerReply=Date.now();if(reply.audio)audio?.apply(reply.audio);const p=urgent?emergencyPending:pending;if(urgent)emergencyPending=null;else pending=null;clearTimeout(p.timeout);
         if(reply.ok)p.resolve(reply.data);else{const error=new Error(reply.error?.code||"Server rejected command");error.code=reply.error?.code;p.reject(error);}
       }catch(error){disconnectReason=error.message;socket.close();}};
-      id=0;await rpc("authenticate",privateMode?{}:{secret});
+      supersededReplies.clear();id=0;await rpc("authenticate",privateMode?{}:{secret});
       if(privateMode){
         try{await rpc("reconnect");}catch(error){if(error.code!=="NoCharacter"||resume)throw error;await rpc("join",{name});}
         proof="verified-identity";
@@ -224,6 +237,25 @@
     }
   }
   $("connect").onsubmit=event=>{event.preventDefault();audio?.unlock();connect(!!proof);};$("resume").onclick=()=>{audio?.unlock();connect(true);};
+  $("emergency-exit").onclick=async()=>{
+    if(!window.confirm("Abandon this dungeon and return to Town? Current dungeon progress will be lost. Your character, equipment, HP, MP, gold, and XP will be preserved."))return;
+    if(!playing||!ws||ws.readyState!==WebSocket.OPEN){status("Recovery not confirmed. Use Reconnect above to reach the server.");return;}
+    wanted=false;leaving=true;clearTimeout(scheduled);releaseAll();requests=[];
+    try{
+      const result=await emergencyRpc();
+      if(result.recovered!==true||result.location!=="Town")throw new Error("Recovery was not confirmed");
+      wanted=true;
+      if(pending){const stale=pending;pending=null;clearTimeout(stale.timeout);supersededReplies.add(stale.id);stale.reject(new Error("Superseded by recovery"));}
+      since="0";offset=0;chunks=[];total=0;lastStatePoll=0;
+      status("Emergency exit succeeded. Returned to Town.");
+    }catch(error){
+      disconnectReason="Recovery not confirmed: "+error.message+". Reconnect above.";
+      status(disconnectReason);
+      if(!ws||ws.readyState!==WebSocket.OPEN||error.message==="Recovery timed out"){
+        wanted=false;playing=false;showDisconnectAlert(true);ws?.close(4000,"recovery_unconfirmed");
+      }else wanted=true;
+    }finally{leaving=false;if(playing)wake();}
+  };
   if($("leave"))$("leave").onclick=async()=>{
     if(!playing||!window.confirm("Leave this character permanently for this server session?"))return;
     wanted=false;clearTimeout(retryTimer);leaving=true;releaseAll();clearTimeout(scheduled);

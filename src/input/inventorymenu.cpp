@@ -56,6 +56,9 @@ struct InventoryMenuState
     ItemInstance scrollItem = { ITEM_NONE, 0, WEAPON_PROPERTY_NONE };
     uint8_t scrollAction = 0;
     bool choosingItemAction = false;
+    bool choosingPotionEnergy = false;
+    ItemInstance potionEnergyItem = { ITEM_NONE, 0, WEAPON_PROPERTY_NONE };
+    uint8_t potionEnergyIndex = 0;
 };
 
 InventoryMenuState inventoryMenu;
@@ -182,13 +185,19 @@ void clampInventorySelection()
     }
 }
 
-void setInventoryStatus(const char* message)
+void setInventoryStatus(const char* message, bool shared = false)
 {
     strncpy(inventoryMenu.status, message,
             sizeof(inventoryMenu.status) - 1);
     inventoryMenu.status[sizeof(inventoryMenu.status) - 1] = '\0';
 
-    setGameMessage(message);
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (shared && pfme::runtime::nativeRoomsActive())
+        pfme::runtime::broadcastNativeItemUseMessage(message);
+    else
+#endif
+    if (shared) setSharedGameMessage(message);
+    else setGameMessage(message);
     needsRedraw = true;
 }
 
@@ -356,69 +365,8 @@ bool canUseCombatItem(const Character& character)
            canCharacterAct(character);
 }
 
-bool useCureLightWounds(Character& character)
-{
-    if (isCharacterInBeholderAntimagic(character)) {
-        setInventoryStatus("Antimagic suppresses potions.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-    if (!hasItem(character, ITEM_POTION_CURE_LIGHT_WOUNDS))
-    {
-        setInventoryStatus("Potion is no longer available.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    if (character.health.currentHP >= character.health.maxHP)
-    {
-        setInventoryStatus("Already at full HP.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    if (!canUseCombatItem(character))
-    {
-        setInventoryStatus("Cannot use an item now.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    int healed = 0;
-
-    if (!useCureLightWoundsPotion(character, healed))
-    {
-        setInventoryStatus("Potion is no longer available.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    char message[48];
-    snprintf(message, sizeof(message), "Potion healed %d HP.", healed);
-
-    if (combat.active)
-    {
-        Entity* combatant = getCurrentCombatant();
-
-        // canUseCombatItem() already validated this exact combatant.
-        combatant->turn.standardActionUsed = true;
-        checkEndPlayerTurn();
-
-        // If that spent the character's final action, give the healing
-        // result time to be read before the next monster begins moving.
-        if (combat.active && !isPlayerTurn())
-            combat.nextMonsterStep = millis() + COMBAT_MESSAGE_PAUSE_MS;
-    }
-
-    playSound(SoundEffect::POTION);
-    setInventoryStatus(message);
-
-    return true;
-}
-
-bool useSelectedManaPotion(
-    Character& character,
-    const ItemInstance& potionItem)
+bool useSelectedPotion(Character& character, const ItemInstance& potion,
+                       DamageType energyType = DAMAGE_FIRE)
 {
     if (!canUseCombatItem(character))
     {
@@ -427,120 +375,69 @@ bool useSelectedManaPotion(
         return false;
     }
 
-    int restored = 0;
-    ManaPotionUseResult result =
-        useManaPotion(character, potionItem, restored);
-
-    switch (result)
+    PotionUseOutcome outcome;
+    const PotionUseResult result = usePotion(character, potion, outcome,
+                                            energyType);
+    if (result != POTION_USE_SUCCESS)
     {
-        case MANA_POTION_USE_SUCCESS:
-            break;
-
-        case MANA_POTION_USE_NO_MANA_POOL:
-            setInventoryStatus("You have no mana to restore.");
-            playSound(SoundEffect::ERROR);
-            return false;
-
-        case MANA_POTION_USE_MANA_FULL:
-            setInventoryStatus("Mana already full.");
-            playSound(SoundEffect::ERROR);
-            return false;
-
-        case MANA_POTION_USE_INVALID_ITEM:
-        case MANA_POTION_USE_INVENTORY_ERROR:
-        default:
-            setInventoryStatus("Potion is no longer available.");
-            playSound(SoundEffect::ERROR);
-            return false;
-    }
-
-    char message[48];
-    snprintf(message, sizeof(message), "Restored %d MP.", restored);
-
-    if (combat.active)
-    {
-        Entity* combatant = getCurrentCombatant();
-
-        // canUseCombatItem() already validated this exact combatant.
-        combatant->turn.standardActionUsed = true;
-        checkEndPlayerTurn();
-
-        if (combat.active && !isPlayerTurn())
-            combat.nextMonsterStep = millis() + COMBAT_MESSAGE_PAUSE_MS;
-    }
-
-    playSound(SoundEffect::POTION);
-    setInventoryStatus(message);
-    return true;
-}
-
-bool useSelectedAntidote(
-    Character& character,
-    const ItemInstance& antidoteItem)
-{
-    if (!canUseCombatItem(character))
-    {
-        setInventoryStatus("Cannot use an item now.");
+        const char* message = result == POTION_USE_ANTIMAGIC
+            ? "Antimagic suppresses potions."
+            : result == POTION_USE_NO_EFFECT
+                ? potion.itemID == ITEM_ANTIDOTE
+                    ? "You are not poisoned."
+                    : potion.itemID == ITEM_POTION_REMOVE_FEAR
+                        ? "You are not frightened."
+                        : potion.itemID == ITEM_MANA_POTION
+                            ? "No mana to restore."
+                            : "Potion has no effect now."
+                : result == POTION_USE_CONDITION_LIMIT
+                    ? "Too many active effects."
+                    : "Potion is no longer available.";
+        setInventoryStatus(message);
         playSound(SoundEffect::ERROR);
         return false;
     }
 
-    const AntidoteUseResult result = useAntidote(character, antidoteItem);
-    if (result != ANTIDOTE_USE_SUCCESS)
-    {
-        if (result == ANTIDOTE_USE_NOT_POISONED)
-            setInventoryStatus("You are not poisoned.");
-        else
-            setInventoryStatus("Antidote is no longer available.");
-
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    if (combat.active)
-    {
-        Entity* combatant = getCurrentCombatant();
-        combatant->turn.standardActionUsed = true;
-        checkEndPlayerTurn();
-
-        if (combat.active && !isPlayerTurn())
-            combat.nextMonsterStep = millis() + COMBAT_MESSAGE_PAUSE_MS;
-    }
+    char message[60];
+    if (outcome.hpRestored > 0)
+        snprintf(message, sizeof(message), "Potion healed %d HP.",
+                 outcome.hpRestored);
+    else if (outcome.mpRestored > 0)
+        snprintf(message, sizeof(message), "Restored %d MP.",
+                 outcome.mpRestored);
+    else if (potion.itemID == ITEM_ANTIDOTE)
+        snprintf(message, sizeof(message), "Poison cured.");
+    else if (potion.itemID == ITEM_POTION_REMOVE_FEAR)
+        snprintf(message, sizeof(message), "Fear lifted.");
+    else if (potion.itemID == ITEM_POTION_RESIST_ENERGY)
+        snprintf(message, sizeof(message), "Resist %s 10 for %d rounds.",
+                 energyType == DAMAGE_COLD ? "cold" :
+                 energyType == DAMAGE_ACID ? "acid" :
+                 energyType == DAMAGE_ELECTRIC ? "electric" :
+                 energyType == DAMAGE_SONIC ? "sonic" : "fire",
+                 outcome.durationRounds);
+    else
+        snprintf(message, sizeof(message), "%s: %d rounds.",
+                 getItem(potion.itemID)->name, outcome.durationRounds);
 
     Entity* playerEntity = getActiveMapPlayer();
     if (playerEntity != nullptr)
+    {
         markEntityFootprintDirty(*playerEntity);
-
+        playAbilityImpactFlash(outcome.hpRestored > 0 ? IMPACT_HEAL :
+                               IMPACT_BUFF, DAMAGE_NONE,
+                               playerEntity->x, playerEntity->y);
+    }
     playSound(SoundEffect::POTION);
-    setInventoryStatus("Poison cured.");
-    return true;
-}
-
-bool useSelectedFlyPotion(Character& character)
-{
-    if (!canUseCombatItem(character))
-    {
-        setInventoryStatus("Cannot use an item now.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-    if (!useFlyPotion(character))
-    {
-        setInventoryStatus("Potion is no longer available.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
+    setInventoryStatus(message, true);
     if (combat.active)
     {
         Entity* combatant = getCurrentCombatant();
         combatant->turn.standardActionUsed = true;
         checkEndPlayerTurn();
+        if (combat.active && !isPlayerTurn())
+            combat.nextMonsterStep = millis() + COMBAT_MESSAGE_PAUSE_MS;
     }
-    Entity* player = getActiveMapPlayer();
-    if (player != nullptr)
-        markEntityFootprintDirty(*player);
-    playSound(SoundEffect::POTION);
-    setInventoryStatus("You rise into the air.");
     return true;
 }
 
@@ -681,43 +578,18 @@ void useSelectedPlayerItem()
 
     const Item* item = getItem(slot->item.itemID);
 
-    if (slot->item.itemID == ITEM_POTION_CURE_LIGHT_WOUNDS)
+    if (item != nullptr && item->type == ITEMTYPE_POTION)
     {
-        if (useCureLightWounds(*inventoryMenu.character))
-            closeInventoryMenu();
-
-        return;
-    }
-
-    if (slot->item.itemID == ITEM_MANA_POTION)
-    {
-        const ItemInstance selectedPotion = slot->item;
-
-        if (useSelectedManaPotion(
-                *inventoryMenu.character, selectedPotion))
+        const ItemInstance potion = slot->item;
+        if (potion.itemID == ITEM_POTION_RESIST_ENERGY)
         {
-            closeInventoryMenu();
+            inventoryMenu.choosingPotionEnergy = true;
+            inventoryMenu.potionEnergyItem = potion;
+            inventoryMenu.potionEnergyIndex = 0;
+            needsRedraw = true;
+            return;
         }
-
-        return;
-    }
-
-    if (slot->item.itemID == ITEM_ANTIDOTE)
-    {
-        const ItemInstance selectedAntidote = slot->item;
-
-        if (useSelectedAntidote(
-                *inventoryMenu.character, selectedAntidote))
-        {
-            closeInventoryMenu();
-        }
-
-        return;
-    }
-
-    if (slot->item.itemID == ITEM_POTION_FLY)
-    {
-        if (useSelectedFlyPotion(*inventoryMenu.character))
+        if (useSelectedPotion(*inventoryMenu.character, potion))
             closeInventoryMenu();
         return;
     }
@@ -736,10 +608,7 @@ void useSelectedPlayerItem()
         return;
     }
 
-    if (item != nullptr && item->consumable)
-        setInventoryStatus("That consumable is not ready yet.");
-    else
-        setInventoryStatus("That item cannot be used.");
+    setInventoryStatus("That item cannot be used.");
 
     playSound(SoundEffect::ERROR);
 }
@@ -1168,6 +1037,7 @@ bool isInventoryMenuOpen()
 void openPlayerInventoryMenu()
 {
     inventoryMenu.open = true;
+    inventoryMenu.choosingPotionEnergy = false;
     inventoryMenu.mode = INVENTORY_MENU_PLAYER;
     inventoryMenu.character = getActivePlayerCharacter();
     inventoryMenu.corpse = nullptr;
@@ -1185,6 +1055,7 @@ void openPlayerInventoryMenu()
 void openCorpseLootMenu(Entity& corpse)
 {
     inventoryMenu.open = true;
+    inventoryMenu.choosingPotionEnergy = false;
     inventoryMenu.mode = INVENTORY_MENU_LOOT;
     inventoryMenu.character = getActivePlayerCharacter();
     inventoryMenu.corpse = &corpse;
@@ -1208,6 +1079,7 @@ void closeInventoryMenu()
         inventoryMenu.character == &combatant->character;
 
     inventoryMenu.open = false;
+    inventoryMenu.choosingPotionEnergy = false;
     inventoryMenu.character = nullptr;
     inventoryMenu.corpse = nullptr;
     inventoryMenu.cursorIndex = 0;
@@ -1235,6 +1107,40 @@ void handleInventoryMenuButtons()
 {
     if (!inventoryMenu.open)
         return;
+
+    if (inventoryMenu.choosingPotionEnergy)
+    {
+        static const DamageType energyTypes[5] = {
+            DAMAGE_FIRE, DAMAGE_COLD, DAMAGE_ACID,
+            DAMAGE_ELECTRIC, DAMAGE_SONIC
+        };
+        const EncoderDirection direction = readEncoder();
+        if (direction != ENCODER_NONE)
+        {
+            inventoryMenu.potionEnergyIndex = static_cast<uint8_t>(
+                (inventoryMenu.potionEnergyIndex +
+                 (direction == ENCODER_CLOCKWISE ? 1 : 4)) % 5);
+            needsRedraw = true;
+            playSound(SoundEffect::MENU_MOVE);
+        }
+        if (buttonAPressed())
+        {
+            inventoryMenu.choosingPotionEnergy = false;
+            if (inventoryMenu.character != nullptr &&
+                useSelectedPotion(*inventoryMenu.character,
+                    inventoryMenu.potionEnergyItem,
+                    energyTypes[inventoryMenu.potionEnergyIndex]))
+                closeInventoryMenu();
+            needsRedraw = true;
+        }
+        if (buttonBPressed())
+        {
+            inventoryMenu.choosingPotionEnergy = false;
+            needsRedraw = true;
+            playSound(SoundEffect::MENU_BACK);
+        }
+        return;
+    }
 
     if (inventoryMenu.choosingItemAction)
     {
@@ -1339,6 +1245,7 @@ void handleInventoryMenuButtons()
         playSound(SoundEffect::MENU_BACK);
         closeInventoryMenu();
     }
+
 }
 
 void drawInventoryMenu()
@@ -1452,6 +1359,25 @@ void drawInventoryMenu()
             tft.setCursor(MENU_X + 52, MENU_Y + 50 + i * 18);
             tft.print(i == inventoryMenu.scrollAction ? "> " : "  ");
             tft.print(getItemActionName(getItemAction(i)));
+        }
+    }
+    if (inventoryMenu.choosingPotionEnergy)
+    {
+        static const char* names[5] = {
+            "Fire", "Cold", "Acid", "Electric", "Sonic"
+        };
+        tft.fillRect(MENU_X + 40, MENU_Y + 42,
+                     MENU_WIDTH - 80, 112, MENU_HEADER_BG);
+        tft.drawRect(MENU_X + 40, MENU_Y + 42,
+                     MENU_WIDTH - 80, 112, MENU_BORDER);
+        tft.setTextSize(1);
+        for (uint8_t i = 0; i < 5; ++i)
+        {
+            tft.setTextColor(i == inventoryMenu.potionEnergyIndex
+                ? MENU_CURSOR : MENU_TEXT);
+            tft.setCursor(MENU_X + 52, MENU_Y + 50 + i * 18);
+            tft.print(i == inventoryMenu.potionEnergyIndex ? "> " : "  ");
+            tft.print(names[i]);
         }
     }
 }

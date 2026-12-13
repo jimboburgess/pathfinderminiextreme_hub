@@ -82,6 +82,9 @@ int main(int argc,char** argv){fs::path root;try{
  player.inventory.gold=3;check(loadAccountCharacter(0,loaded)==nullptr&&loaded.inventory.gold==3,"same-slot load flushes latest state, cannot rewind inventory");player=loaded;
  check(game.join("Peer",peer)==SessionError::Ok&&runtime.start(peer,2,"acct-distinct-peer"),"second verified owner");const auto peerId=selectedController();
  check(!loadGameFromSlot(loaded,0),"another account cannot read owner's slot");create(runtime,peer,2,"Other");
+ check(saveEmergencyCharacter(peerId) && CharacterFiles::active(peerId)==0 &&
+       loadGameFromSlot(loaded,0) && std::string(loaded.name)=="Other",
+       "recovery reserves an empty account slot for a new character");
  check(saveAccountCharacter(0)==nullptr,"peer slot independent");
  selectController(id);openLoadGameMenu();selectController(peerId);openLoadGameMenu();
  check(runtime.pixels(owner,1)&&std::strstr(menuBodyScratch,"Fighter")&&!std::strstr(menuBodyScratch,"Other"),"owner save summaries never show peer names");
@@ -116,8 +119,10 @@ int main(int argc,char** argv){fs::path root;try{
  check(gameState==GAME_DUNGEON&&nativeActor(id)&&std::string(nativeActor(id)->character.name)=="Wizard","loaded nonleader joins current authoritative dungeon");
  check(nativeActor(peerId)==retained&&retained->x==retainedActor.x&&retained->y==retainedActor.y&&retained->character.inventory.gold==retainedActor.character.inventory.gold,"resume never moves or replaces another player");
  check(dungeon.runActive&&!dungeon.completed&&!std::memcmp(dungeon.rooms,beforeDungeon.rooms,sizeof(dungeon.rooms)),"resume preserves existing dungeon progress");
- tap(runtime,owner,1,"a");choose(runtime,owner,1,"Game");choose(runtime,owner,1,"Return to Town");
- check(gameState==GAME_TOWN&&!nativeActor(id),"loaded character independently returns home");
+ check(runtime.emergencyExit(owner,1),"authenticated recovery saves loaded character");
+ check(gameState==GAME_TOWN&&!nativeActor(id),"loaded character independently recovers to Town");
+ check(loadGameFromSlot(loaded,1)&&loaded.inventory.gold==47,
+       "emergency recovery persisted current character before disconnect");
  runtime.detach(owner,1);check(runtime.start(owner,3,"acct-stable-owner"),"verified reconnect");
  check(std::string(player.name)=="Wizard"&&player.inventory.gold==47,"reconnect retains correct character");check(runtime.pixels(owner,1)==nullptr,"stale serial denied");
  check(loadGameFromSlot(loaded,1)&&loaded.inventory.gold==47,"disconnect flushes current character");

@@ -33,6 +33,24 @@ bool flushAccountCharacter(uint8_t id){
     if(previous!=id&&isValidController(previous))selectController(previous);
     return good;
 }
+bool saveEmergencyCharacter(uint8_t id){
+    const std::string owner=CharacterFiles::owner(id);
+    if(owner.empty())return true; // Development sessions have no account storage.
+    if(CharacterFiles::active(id)>=0)return flushAccountCharacter(id);
+    const auto previous=selectedController();
+    if(!selectController(id))return false;
+    bool saved=false;
+    for(uint8_t slot=0;slot<SAVE_SLOT_COUNT;++slot){
+        const char* key=slot==0?"player0":slot==1?"player1":"player2";
+        if(CharacterFiles::length(owner,key)!=0)continue;
+        if(saveGameToSlot(player,slot)){
+            CharacterFiles::activate(id,slot);saved=true;
+        }
+        break;
+    }
+    if(previous!=id&&isValidController(previous))selectController(previous);
+    return saved;
+}
 const char* saveAccountCharacter(uint8_t slot){
     if(const auto* error=canSwitch(true))return error;
     const auto id=selectedController();

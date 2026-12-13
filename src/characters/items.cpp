@@ -119,28 +119,28 @@ const Item itemDatabase[] =
 	// ======================================================
 
 	{ "Potion of Cure Light Wounds",      ITEMTYPE_POTION, 0, 50,   1, ICON_POTION, true, true, RARITY_COMMON,   THEME_ANY,    "Restores 1d8+1 HP." },
-	{ "Potion of Cure Moderate Wounds",   ITEMTYPE_POTION, 1, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Restores a moderate amount of health." },
-	{ "Potion of Cure Serious Wounds",    ITEMTYPE_POTION, 2, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Restores a large amount of health." },
-	{ "Potion of Cure Critical Wounds",   ITEMTYPE_POTION, 3, 1400, 1, ICON_POTION, true, true, RARITY_EPIC,      THEME_ANY,    "Restores a massive amount of health." },
+	{ "Potion of Cure Moderate Wounds",   ITEMTYPE_POTION, 1, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Restores 2d8+3 HP." },
+	{ "Potion of Cure Serious Wounds",    ITEMTYPE_POTION, 2, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Restores 3d8+5 HP." },
+	{ "Potion of Cure Critical Wounds",   ITEMTYPE_POTION, 3, 1400, 1, ICON_POTION, true, true, RARITY_EPIC,      THEME_ANY,    "Restores 4d8+7 HP." },
 
-	{ "Potion of Bull's Strength",         ITEMTYPE_POTION, 4, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Strength." },
-	{ "Potion of Cat's Grace",             ITEMTYPE_POTION, 5, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Dexterity." },
-	{ "Potion of Bear's Endurance",        ITEMTYPE_POTION, 6, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Constitution." },
-	{ "Potion of Fox's Cunning",           ITEMTYPE_POTION, 7, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Intelligence." },
-	{ "Potion of Owl's Wisdom",            ITEMTYPE_POTION, 8, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Wisdom." },
-	{ "Potion of Eagle's Splendor",        ITEMTYPE_POTION, 9, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Temporarily increases Charisma." },
+	{ "Potion of Bull's Strength",         ITEMTYPE_POTION, 4, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Strength for 30 rounds." },
+	{ "Potion of Cat's Grace",             ITEMTYPE_POTION, 5, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Dexterity for 30 rounds." },
+	{ "Potion of Bear's Endurance",        ITEMTYPE_POTION, 6, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Constitution for 30 rounds." },
+	{ "Potion of Fox's Cunning",           ITEMTYPE_POTION, 7, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Intelligence for 30 rounds." },
+	{ "Potion of Owl's Wisdom",            ITEMTYPE_POTION, 8, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Wisdom for 30 rounds." },
+	{ "Potion of Eagle's Splendor",        ITEMTYPE_POTION, 9, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+4 Charisma for 30 rounds." },
 
-	{ "Potion of Barkskin",                ITEMTYPE_POTION,10, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,     "Temporarily hardens the skin." },
-	{ "Potion of Shield of Faith",         ITEMTYPE_POTION,11, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "Grants a divine protection bonus." },
-	{ "Potion of Resist Energy",           ITEMTYPE_POTION,12, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_DRAGON,     "Reduces elemental damage." },
-	{ "Potion of Protection from Evil",   ITEMTYPE_POTION,13, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_DARK_MAGIC, "Provides protection against evil creatures." },
+	{ "Potion of Barkskin",                ITEMTYPE_POTION,10, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,     "+2 natural AC for 300 rounds." },
+	{ "Potion of Shield of Faith",         ITEMTYPE_POTION,11, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_ANY,    "+2 deflection AC for 10 rounds." },
+	{ "Potion of Resist Energy",           ITEMTYPE_POTION,12, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_DRAGON,     "Choose an energy; resist 10 for 300 rounds." },
+	{ "Potion of Protection from Evil",   ITEMTYPE_POTION,13, 300,  1, ICON_POTION, true, true, RARITY_UNCOMMON, THEME_DARK_MAGIC, "+2 AC and saves for 10 rounds." },
 	{ "Potion of Remove Fear",             ITEMTYPE_POTION,14, 50,   1, ICON_POTION, true, true, RARITY_COMMON,   THEME_ANY,    "Removes fear effects." },
 
-	{ "Potion of Invisibility",            ITEMTYPE_POTION,15, 300,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Become invisible for a short time." },
-	{ "Potion of Haste",                   ITEMTYPE_POTION,16, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Move and act more quickly." },
-	{ "Potion of Heroism",                 ITEMTYPE_POTION,17,1000,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Grants courage and combat skill." },
-	{ "Potion of Fly",                     ITEMTYPE_POTION,18, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_DRAGON,     "Allows the drinker to fly." },
-	{ "Potion of Water Breathing",         ITEMTYPE_POTION,19, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Allows breathing underwater." },
+	{ "Potion of Invisibility",            ITEMTYPE_POTION,15, 300,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "+20 Stealth; attacks may miss for 30 rounds." },
+	{ "Potion of Haste",                   ITEMTYPE_POTION,16, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "+6 speed, +1 attack/AC, bonus attack; 5 rounds." },
+	{ "Potion of Heroism",                 ITEMTYPE_POTION,17,1000,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "+2 attack and saves for 500 rounds." },
+	{ "Potion of Fly",                     ITEMTYPE_POTION,18, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_DRAGON,     "Fly for 50 rounds." },
+	{ "Potion of Water Breathing",         ITEMTYPE_POTION,19, 750,  1, ICON_POTION, true, true, RARITY_RARE,      THEME_ANY,    "Breathe underwater for 6000 rounds." },
 
 
 	// ======================================================
@@ -863,6 +863,150 @@ bool useCureLightWoundsPotion(Character& character, int& amountRestored)
     }
 
     return true;
+}
+
+PotionUseResult usePotion(Character& character, const ItemInstance& potion,
+                          PotionUseOutcome& outcome, DamageType energyType)
+{
+    outcome = {};
+    const Item* definition = getItem(potion.itemID);
+    if (definition == nullptr || definition->type != ITEMTYPE_POTION ||
+        !definition->consumable || !hasItem(character, potion))
+        return POTION_USE_INVALID_ITEM;
+    if (potion.itemID != ITEM_ANTIDOTE &&
+        isCharacterInBeholderAntimagic(character))
+        return POTION_USE_ANTIMAGIC;
+
+    // Keep the established special consumables' transaction and cure logic.
+    if (potion.itemID == ITEM_POTION_CURE_LIGHT_WOUNDS)
+    {
+        int healed = 0;
+        if (!useCureLightWoundsPotion(character, healed))
+            return character.health.currentHP >= character.health.maxHP
+                ? POTION_USE_NO_EFFECT : POTION_USE_INVENTORY_ERROR;
+        outcome.hpRestored = healed;
+        return POTION_USE_SUCCESS;
+    }
+    if (potion.itemID == ITEM_POTION_FLY)
+    {
+        if (!useFlyPotion(character, 50))
+            return POTION_USE_CONDITION_LIMIT;
+        outcome.durationRounds = 50;
+        return POTION_USE_SUCCESS;
+    }
+    if (potion.itemID == ITEM_MANA_POTION)
+    {
+        int restored = 0;
+        const ManaPotionUseResult result = useManaPotion(character, potion, restored);
+        outcome.mpRestored = restored;
+        return result == MANA_POTION_USE_SUCCESS ? POTION_USE_SUCCESS :
+            result == MANA_POTION_USE_INVENTORY_ERROR ? POTION_USE_INVENTORY_ERROR :
+            result == MANA_POTION_USE_INVALID_ITEM ? POTION_USE_INVALID_ITEM :
+            POTION_USE_NO_EFFECT;
+    }
+    if (potion.itemID == ITEM_ANTIDOTE)
+    {
+        const AntidoteUseResult result = useAntidote(character, potion);
+        return result == ANTIDOTE_USE_SUCCESS ? POTION_USE_SUCCESS :
+            result == ANTIDOTE_USE_INVENTORY_ERROR ? POTION_USE_INVENTORY_ERROR :
+            result == ANTIDOTE_USE_INVALID_ITEM ? POTION_USE_INVALID_ITEM :
+            POTION_USE_NO_EFFECT;
+    }
+
+    const int oldHP = character.health.currentHP;
+    const int oldMaxHP = character.health.maxHP;
+    const ConditionData oldConditions = character.conditions;
+    ConditionType buffType = CONDITION_NONE;
+    ConditionModifiers buff{};
+    int rounds = 0;
+    int amount = 0;
+    switch (potion.itemID)
+    {
+        case ITEM_POTION_CURE_MODERATE_WOUNDS: amount = 3; break;
+        case ITEM_POTION_CURE_SERIOUS_WOUNDS: amount = 5; break;
+        case ITEM_POTION_CURE_CRITICAL_WOUNDS: amount = 7; break;
+        case ITEM_POTION_BULLS_STRENGTH:
+            buffType = CONDITION_BULLS_STRENGTH; buff.strBonus = 4; rounds = 30; break;
+        case ITEM_POTION_CATS_GRACE:
+            buffType = CONDITION_CATS_GRACE; buff.dexBonus = 4; rounds = 30; break;
+        case ITEM_POTION_BEARS_ENDURANCE:
+            buffType = CONDITION_BEARS_ENDURANCE; buff.conBonus = 4; rounds = 30; break;
+        case ITEM_POTION_FOXS_CUNNING:
+            buffType = CONDITION_FOXS_CUNNING; buff.intBonus = 4; rounds = 30; break;
+        case ITEM_POTION_OWLS_WISDOM:
+            buffType = CONDITION_OWLS_WISDOM; buff.wisBonus = 4; rounds = 30; break;
+        case ITEM_POTION_EAGLES_SPLENDOR:
+            buffType = CONDITION_EAGLES_SPLENDOR; buff.chaBonus = 4; rounds = 30; break;
+        case ITEM_POTION_BARKSKIN:
+            buffType = CONDITION_BARKSKIN; buff.acBonus = 2; rounds = 300; break;
+        case ITEM_POTION_SHIELD_OF_FAITH:
+            buffType = CONDITION_SHIELD_OF_FAITH; buff.acBonus = 2; rounds = 10; break;
+        case ITEM_POTION_RESIST_ENERGY:
+            if (energyType != DAMAGE_FIRE && energyType != DAMAGE_COLD &&
+                energyType != DAMAGE_ACID && energyType != DAMAGE_ELECTRIC &&
+                energyType != DAMAGE_SONIC)
+                return POTION_USE_INVALID_ITEM;
+            rounds = 300;
+            if (!addEnergyResistance(character,
+                                     static_cast<uint8_t>(energyType), 10, rounds))
+                return POTION_USE_CONDITION_LIMIT;
+            outcome.energyType = energyType;
+            outcome.bonus = 10;
+            break;
+        case ITEM_POTION_PROTECTION_FROM_EVIL:
+            buffType = CONDITION_PROTECTION_FROM_EVIL;
+            buff.acBonus = 2; buff.saveBonus = 2; rounds = 10; break;
+        case ITEM_POTION_REMOVE_FEAR:
+            if (!hasCondition(character, CONDITION_FRIGHTENED))
+                return POTION_USE_NO_EFFECT;
+            removeCondition(character, CONDITION_FRIGHTENED);
+            break;
+        case ITEM_POTION_INVISIBILITY:
+            buffType = CONDITION_POTION_INVISIBLE; rounds = 30; break;
+        case ITEM_POTION_HASTE:
+            buffType = CONDITION_HASTED;
+            buff.speedBonus = 6; buff.attackBonus = 1;
+            buff.acBonus = 1; buff.bonusAttacks = 1; rounds = 5; break;
+        case ITEM_POTION_HEROISM:
+            buffType = CONDITION_HEROISM;
+            buff.attackBonus = 2; buff.saveBonus = 2; rounds = 500; break;
+        case ITEM_POTION_WATER_BREATHING:
+            buffType = CONDITION_WATER_BREATHING; rounds = 6000; break;
+        default:
+            return POTION_USE_INVALID_ITEM;
+    }
+
+    if (amount > 0)
+    {
+        if (character.health.currentHP >= character.health.maxHP)
+            return POTION_USE_NO_EFFECT;
+        const int dice = (amount + 1) / 2;
+        outcome.hpRestored = healCharacter(character, rollDice(dice, 8) + amount);
+        if (outcome.hpRestored <= 0)
+            return POTION_USE_NO_EFFECT;
+    }
+    if (buffType != CONDITION_NONE &&
+        !addCondition(character, buffType, buff, rounds))
+        return POTION_USE_CONDITION_LIMIT;
+
+    if (!removeItem(character, potion, 1))
+    {
+        character.health.currentHP = oldHP;
+        character.health.maxHP = oldMaxHP;
+        character.conditions = oldConditions;
+        outcome = {};
+        return POTION_USE_INVENTORY_ERROR;
+    }
+    outcome.durationRounds = rounds;
+    if (buffType != CONDITION_NONE)
+        outcome.bonus = potion.itemID == ITEM_POTION_HASTE ? 1 :
+            potion.itemID == ITEM_POTION_HEROISM ||
+            potion.itemID == ITEM_POTION_BARKSKIN ||
+            potion.itemID == ITEM_POTION_SHIELD_OF_FAITH ||
+            potion.itemID == ITEM_POTION_PROTECTION_FROM_EVIL ? 2 :
+            potion.itemID >= ITEM_POTION_BULLS_STRENGTH &&
+            potion.itemID <= ITEM_POTION_EAGLES_SPLENDOR ? 4 : 0;
+    return POTION_USE_SUCCESS;
 }
 
 bool useFlyPotion(Character& character, int rounds)

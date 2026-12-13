@@ -7,10 +7,15 @@
 #define PFME_ENEMY_TURN_WATCHDOG_MS 3000UL
 #endif
 
+#ifndef PFME_ENEMY_TURN_HARD_LIMIT_MS
+#define PFME_ENEMY_TURN_HARD_LIMIT_MS 20000UL
+#endif
+
 // Count decision time, but allow each advancing presentation phase its own
 // bounded interval. Repeated decisions in the same phase cannot restart it.
 struct EnemyTurnWatchdog
 {
+    uint32_t turnSince = 0;
     uint32_t activeSince = 0;
     uint32_t pendingSince = 0;
     uint8_t pendingKind = 0;
@@ -19,6 +24,7 @@ struct EnemyTurnWatchdog
 
     void reset(uint32_t now)
     {
+        turnSince = now;
         activeSince = now;
         pendingSince = now;
         pendingKind = 0;
@@ -26,9 +32,21 @@ struct EnemyTurnWatchdog
         armed = true;
     }
 
+    void noteProgress(uint32_t now)
+    {
+        activeSince = now;
+        pendingSince = now;
+    }
+
+    bool hardLimitReached(uint32_t now) const
+    {
+        return armed && now - turnSince >= PFME_ENEMY_TURN_HARD_LIMIT_MS;
+    }
+
     bool expired(uint32_t now, uint8_t kind = 0, uint8_t phase = 0)
     {
         if (!armed) reset(now);
+        if (hardLimitReached(now)) return true;
         if (kind != pendingKind || (kind != 0 && phase != pendingPhase))
         {
             if (pendingKind != 0) activeSince += now - pendingSince;

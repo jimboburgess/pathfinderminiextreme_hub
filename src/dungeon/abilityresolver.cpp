@@ -1431,6 +1431,8 @@ AbilityResolution resolveAbility(
         : EnergyInteraction::NONE;
     const bool hostileToTarget =
         isAbilityEffectHostileToTarget(*ability, resolvedTarget->character);
+    if (hostileToTarget)
+        removeCondition(caster.character, CONDITION_POTION_INVISIBLE);
 
     const bool requiresRangedTouchAttack =
         ability->delivery == DELIVERY_RANGED_TOUCH;

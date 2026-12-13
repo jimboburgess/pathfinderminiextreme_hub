@@ -775,6 +775,31 @@ bool completeSpellLearning(Character& character, AbilityID& completedAbility);
 // explicitly configured monster that carries the same normal item.
 bool useCureLightWoundsPotion(Character& character, int& amountRestored);
 
+enum PotionUseResult : uint8_t
+{
+    POTION_USE_SUCCESS,
+    POTION_USE_INVALID_ITEM,
+    POTION_USE_NO_EFFECT,
+    POTION_USE_ANTIMAGIC,
+    POTION_USE_CONDITION_LIMIT,
+    POTION_USE_INVENTORY_ERROR
+};
+
+struct PotionUseOutcome
+{
+    int hpRestored = 0;
+    int mpRestored = 0;
+    int durationRounds = 0;
+    int bonus = 0;
+    DamageType energyType = DAMAGE_NONE;
+};
+
+// Applies the item's fixed caster-level effect and consumes exactly one item
+// only when its effect succeeds. A selected energy type is used for Resist Energy.
+PotionUseResult usePotion(Character& character, const ItemInstance& potion,
+                          PotionUseOutcome& outcome,
+                          DamageType energyType = DAMAGE_FIRE);
+
 // Applies the shared flying traversal condition and consumes one potion.
 // Reusing the condition lets spells and future items grant identical pit
 // protection without a separate movement path.

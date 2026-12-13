@@ -2,6 +2,7 @@
 * { box-sizing:border-box } body {margin:0} main {padding:16px;max-width:1500px;margin:auto} h1{font-size:1.3rem;margin:0} header p{margin:3px 0 12px;color:#bbb}
 h2 {font-size:1rem;margin:0 0 9px;color:#e9ce91} input,button,select{font:inherit;padding:5px 9px;margin:4px} #secret{width:16ch} #name{width:14ch}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:8px 0}.toolbar span{margin-left:auto;color:#bbb}.toolbar strong{color:#9ed6a7}
+#emergency-exit{border:1px solid #b97575;color:#ffd9d9;background:#452b30}
 #game-layout{display:grid;grid-template-columns:minmax(480px,1.8fr) minmax(260px,1fr);grid-template-rows:auto minmax(130px,220px);gap:12px;align-items:start}
 #game-panel,.panel{background:#22262b;border:1px solid #3e444c;border-radius:5px;padding:12px;min-width:0}
 #viewport{overflow:auto;overscroll-behavior:contain;touch-action:none;width:max-content;max-width:100%;margin:0 auto 8px;outline:2px solid #555;outline-offset:1px}

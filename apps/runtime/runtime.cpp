@@ -31,6 +31,7 @@
 #include "config.h"
 #include "data/game.h"
 #include "map/activemap.h"
+#include "map/interaction.h"
 #include "dungeon/combat.h"
 #include "graphics/messagelog.h"
 #include "graphics/charcreationscreen.h"
@@ -89,7 +90,25 @@ std::string conditionSummary(const Character& character) {
     std::string result;
     for(unsigned i=0;i<character.conditions.count;++i){const auto type=character.conditions.conditions[i].type;
         if(type<=CONDITION_NONE || type>=CONDITION_MAX)continue;
-        if(!result.empty())result+=", ";result+=names[type];}
+        const char* name=names[type];
+        if(!name) switch(type) {
+            case CONDITION_FLYING: name="Flying"; break;
+            case CONDITION_PIT_BOTTOM: name="Pit bottom"; break;
+            case CONDITION_SHIELD: name="Shield"; break;
+            case CONDITION_SICKENED: name="Sickened"; break;
+            case CONDITION_LIFE_DRAIN: name="Life drain"; break;
+            case CONDITION_ABERRATION_GRABBED: name="Grabbed"; break;
+            case CONDITION_MENTAL_IMPAIRMENT: name="Mental impairment"; break;
+            case CONDITION_BEHOLDER_ANTIMAGIC_FACING: name="Antimagic"; break;
+            case CONDITION_ABOLETH_DOMINATED: name="Dominated"; break;
+            case CONDITION_BEARS_ENDURANCE: name="Bear's Endurance"; break;
+            case CONDITION_FOXS_CUNNING: name="Fox's Cunning"; break;
+            case CONDITION_PROTECTION_FROM_EVIL: name="Protection from Evil"; break;
+            case CONDITION_POTION_INVISIBLE: name="Invisible"; break;
+            case CONDITION_WATER_BREATHING: name="Water Breathing"; break;
+            default: name="Effect"; break;
+        }
+        if(!result.empty())result+=", ";result+=name;}
     return result;
 }
 std::string roomLabel(uint8_t id) {
@@ -104,8 +123,12 @@ pfme::runtime::BrowserCharacterView characterView(uint8_t id) {
     view.hp=c.health.currentHP;view.maxHp=c.health.maxHP;view.mp=c.magic.currentMP;view.maxMp=c.magic.maxMP;
     view.armorClass=getArmorClass(c);view.speed=getEffectiveSpeed(c);view.inCombat=combat.active;
     view.movementRemaining=actor?actor->turn.movementRemaining:0;
-    view.strength=c.abilities.strength;view.dexterity=c.abilities.dexterity;view.constitution=c.abilities.constitution;
-    view.intelligence=c.abilities.intelligence;view.wisdom=c.abilities.wisdom;view.charisma=c.abilities.charisma;
+    view.strength=getEffectiveAbilityScore(c,ABILITY_STRENGTH);
+    view.dexterity=getEffectiveAbilityScore(c,ABILITY_DEXTERITY);
+    view.constitution=getEffectiveAbilityScore(c,ABILITY_CONSTITUTION);
+    view.intelligence=getEffectiveAbilityScore(c,ABILITY_INTELLIGENCE);
+    view.wisdom=getEffectiveAbilityScore(c,ABILITY_WISDOM);
+    view.charisma=getEffectiveAbilityScore(c,ABILITY_CHARISMA);
     view.meleeWeapon=getEquippedItemName(c,SLOT_MELEE_WEAPON);view.rangedWeapon=getEquippedItemName(c,SLOT_RANGED_WEAPON);
     view.armor=getEquippedItemName(c,SLOT_ARMOR);view.shield=getEquippedItemName(c,SLOT_SHIELD);
     view.conditions=conditionSummary(c);view.room=roomLabel(id);return view;
@@ -268,6 +291,44 @@ bool unbindController(uint8_t id) {
     resetNativePartyCharacter(id);Preferences::retireOwner(id);bound[id]=BoundController{};messageHistory[id]=MessageHistory{};selected=INVALID_PLAYER_ID;
     resetPresentation(id);retireNativeObserver(id);resetControllerAudio(id);resetAudioStream(id);selectAudioController(INVALID_PLAYER_ID);return true;
 }
+bool emergencyExitController(uint8_t id) {
+    if(!multiController || !selectController(id) || gameState!=GAME_DUNGEON)return false;
+    Entity* actor=nativeActor(id);
+    if(!actor)return false;
+    if(combat.active)emergencyRemovePlayerCombatant(*actor);
+    if(!selectController(id))return false;
+    if(!leaveNativeRoom(dungeon,true))return false;
+    gameState=GAME_TOWN;townSelection=TOWN_STAY_HOME;
+    closeMenu();closeTownHome();closeCharacterSheet();closeInventoryMenu();
+    clearInteractionEntityReferences();releaseInputs();resetButtonStates();
+    bound[id].targeting=TargetingView{};
+    bound[id].disconnectGraceUsed=false;bound[id].graceStart=0;
+    bool othersPresent=false;
+    for(PlayerID peer=0;peer<NATIVE_CONTROLLER_CAPACITY;++peer)
+        if(nativeControllerWorld(peer)==nativeWorldIndex() && nativeActor(peer))
+            othersPresent=true;
+    if(!othersPresent && !combat.active)resetNativeWorld();
+    nativePartyReturnedToTown();
+    backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;needsRedraw=true;
+    setGameMessage("Emergency exit: returned to Town.");
+    storeController();
+    return saveEmergencyCharacter(id);
+}
+bool emergencyExitSingle() {
+    if(multiController || gameState!=GAME_DUNGEON)return false;
+    Entity* actor=getActiveMapPlayer();
+    if(!actor)return false;
+    player=actor->character;
+    abortCombat();
+    if(dungeon.runActive && !suspendDungeonRun(dungeon))return false;
+    resetDungeonRun(dungeon);
+    gameState=GAME_TOWN;townSelection=TOWN_STAY_HOME;
+    closeMenu();closeTownHome();closeCharacterSheet();closeInventoryMenu();
+    clearInteractionEntityReferences();releaseInputs();resetButtonStates();
+    backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;needsRedraw=true;
+    setGameMessage("Emergency exit: returned to Town.");
+    return true;
+}
 bool controllerInput(uint8_t id,const std::string& action,bool down) {
     if(!isValidController(id) || !bound[id].connected || !selectController(id))return false;
     const bool result=input(action,down);storeController();return result;
@@ -316,6 +377,10 @@ bool broadcastNativeMessage(const char* text) {
         }
     selectController(owner);worldEvent=true;return true;
 }
+void broadcastNativeItemUseMessage(const char* text) {
+    WorldEventScope scope;
+    setGameMessage(text);
+}
 namespace {
 PlayerID combatController(Entity* entity) {
     if(!entity)return INVALID_PLAYER_ID;
@@ -334,11 +399,17 @@ PlayerID combatController(Entity* entity) {
 void updateNativeCombat() {
     if(!combat.active)return;
     auto* current=getCurrentCombatant();const auto id=combatController(current);
+    if(isValidController(id))selectController(id);
+    WorldEventScope scope;
+    if(checkEnemyTurnWatchdog()) {
+        synchronizeCombatViews();
+        if(isValidController(id))storeController();
+        return;
+    }
     if(!isValidController(id)) {
         if(current && current->type!=ENTITY_PLAYER && combat.phase==COMBAT_TURN)nextTurn();
         return;
     }
-    selectController(id);WorldEventScope scope;
     if(current->type==ENTITY_PLAYER && combat.phase==COMBAT_TURN && combat.waitingForPlayer && !bound[id].connected) {
         auto& owner=bound[id];
         if(!owner.graceStart)owner.graceStart=nowMs;

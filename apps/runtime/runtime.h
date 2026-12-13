@@ -37,6 +37,8 @@ uint32_t worldTime();
 uint8_t nativePartyPlayerID(uint8_t);
 bool controllerBound(uint8_t id);
 bool controllerConnected(uint8_t id);
+bool emergencyExitController(uint8_t id);
+bool emergencyExitSingle();
 bool browserPresentation(uint8_t id,uint64_t since,BrowserPresentation& out);
 void recordBrowserMessage(uint8_t id,const char* text);
 

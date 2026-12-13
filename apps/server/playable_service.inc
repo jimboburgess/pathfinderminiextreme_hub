@@ -1,10 +1,17 @@
 // Included inside Service::dispatch after authentication. No client state is authoritative.
-if(request.type=="play" || request.type=="input" || request.type=="screen" || request.type=="party_status" || request.type=="browser_state" || request.type=="interact") {
+if(request.type=="play" || request.type=="input" || request.type=="screen" || request.type=="party_status" || request.type=="browser_state" || request.type=="interact" || request.type=="emergency_exit") {
     if(!runtime::isValidController(connection.player)) return fail("NotBound");
     auto& participant=participants_[connection.player];
     if(!participant.occupied || participant.activeConnection!=connection.serial) return fail("OwnershipRequired");
     if(partyMode_) {
         const auto id=connection.player;
+        if(request.type=="emergency_exit"){
+            if(!fieldsAre(request,{}))return fail("InvalidRequest");
+            if(!partyStarted_[id] || !party_->emergencyExit(participant.handle,connection.serial))
+                return fail("RecoveryUnavailable");
+            partyScreen(id).reset();connection.audioReady=false;
+            return ok({{"recovered",true},{"location","Town"}});
+        }
         if(request.type=="party_status"){
             if(!fieldsAre(request,{}))return fail("InvalidRequest");
             PartySnapshot party;
@@ -94,6 +101,12 @@ if(request.type=="play" || request.type=="input" || request.type=="screen" || re
         return ok({{"mode","original-handheld-single-controller"},{"width",240},{"height",240},{"persistence","process-memory-only"}});
     }
     if(playRetired_ || playOwner_!=connection.player) return fail("OwnershipRequired");
+    if(request.type=="emergency_exit"){
+        if(!fieldsAre(request,{}))return fail("InvalidRequest");
+        if(!runtime::emergencyExitSingle())return fail("RecoveryUnavailable");
+        screen_.reset();connection.audioReady=false;
+        return ok({{"recovered",true},{"location","Town"}});
+    }
     if(request.type=="input") {
         std::string action;
         const auto* down=request.fields.if_contains("down");

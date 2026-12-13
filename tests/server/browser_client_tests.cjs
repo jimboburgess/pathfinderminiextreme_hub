@@ -5,9 +5,11 @@ const interactTest=process.argv.includes('--interact');
 const textTest=process.argv.includes('--text');
 const privateTest=process.argv.includes('--serve');
 const alertTest=process.argv.includes('--alert');
+const emergencyTest=process.argv.includes('--emergency');
 const fixture=process.argv[3]&&!process.argv[3].startsWith('--')&&!privateTest&&!interactTest&&!textTest?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):null;
 const expectedPixels=process.argv[4]&&!process.argv[4].startsWith('--')?fs.readFileSync(process.argv[4]):null;
 let now=0,nextTimer=1,lastPixels,socket,characterExists=false,socketCount=0,failOpens=0,browserStateRequests=0,stallPlay=false;
+let failEmergency=false;
 const retryTest=process.argv.includes("--retry");
 function element(id){return elements[id]??={value:'',style:{},disabled:false,tagName:'DIV',clientWidth:1200,
   children:[],scrollTop:0,scrollHeight:0,clientHeight:120,innerHTML:'',
@@ -36,12 +38,13 @@ patch.writeUInt16LE(32767,6);patch.writeUInt16LE(0x8000|24833,8);patch.writeUInt
 class Socket {
   static OPEN=1;
   constructor(url){++socketCount;this.url=url;socket=this;this.readyState=1;this.stall=false;queueMicrotask(()=>{if(failOpens>0){--failOpens;this.onerror?.();}else this.onopen?.();});}
-  send(text){const request=JSON.parse(text);sent.push({...request,at:now});if(this.stall||(stallPlay&&request.type==='play')){this.blocked=request;return;}this.respond(request);}
+  send(text){const request=JSON.parse(text);sent.push({...request,at:now});if((this.stall&&request.type!=='emergency_exit')||(failEmergency&&request.type==='emergency_exit')||(stallPlay&&request.type==='play')){this.blocked=request;return;}this.respond(request);}
   respond(request){let data={};
     if(privateTest&&request.type==='reconnect'&&!characterExists){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({v:1,id:request.id,ok:false,error:{code:'NoCharacter'}})}));return;}
     if(request.type==='join'){characterExists=true;data=privateTest?{}:{reconnect_token:'b'.repeat(64)};}
     if(request.type==='leave')characterExists=false;
     if(request.type==='play')data={interactive_frames:interactTest,browser_state:true};
+    if(request.type==='emergency_exit')data={recovered:true,location:'Town'};
     if(request.type==='browser_state'){
       const call=browserStateRequests++;
       data={character:{name:'Aric',class:'Fighter',level:4,hp:31,max_hp:38,mp:0,max_mp:0,ac:16,speed:6,movement_remaining:call?3:4,in_combat:true,abilities:[16,14,13,10,12,8],conditions:'Blessed',room:'Dungeon room 1',equipment:{melee:'+1 Longsword',ranged:'Shortbow',armor:'Chainmail',shield:'Heavy Wooden Shield'}},
@@ -233,6 +236,21 @@ async function main(){
   if(interactTest){
     for(let i=0;i<sent.length;i++)assert(sent.filter(r=>r.at>=sent[i].at&&r.at<sent[i].at+1000).length<=18,'rolling request cap');
     assert(sent.some(r=>r.type==='interact'&&r.action),'controls carry visual cursor');
+  }
+  if(emergencyTest){
+    assert.match(fs.readFileSync(path.join(path.dirname(process.argv[2]),'play.html'),'utf8'),/id="emergency-exit"/);
+    socket.stall=true;await advance(100);
+    const recovered=element('emergency-exit').onclick();await flush();
+    assert(sent.some(r=>r.type==='emergency_exit'),'recovery bypasses pending frame');
+    await recovered;
+    assert.match(element('status').textContent,/Emergency exit succeeded/);
+    const stale=socket.blocked;socket.stall=false;if(stale)socket.respond(stale);await flush();await advance(100);
+    assert.equal(socket.readyState,Socket.OPEN,'late pre-recovery frame cannot close recovered session');
+    socket.stall=true;await advance(100);
+    failEmergency=true;const failed=element('emergency-exit').onclick();await flush();await advance(8100);await failed;
+    assert.match(element('status').textContent,/Recovery not confirmed/);
+    assert.equal(element('resume').disabled,false,'unresponsive server leaves reconnect available');
+    console.log('Emergency Exit: independent control request, success confirmation, and unconfirmed recovery fallback passed.');
   }
   console.log('Playable client: exact RLE color decode, integer zoom, default mappings, form exclusion, held encoder click, focus release, bounded overflow/repeat and reconnect affordance passed.');
 }

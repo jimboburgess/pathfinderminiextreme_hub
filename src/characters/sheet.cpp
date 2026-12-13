@@ -483,7 +483,12 @@ void drawCharacterSheet()
         hasCondition(*currentCharacter, CONDITION_MENTAL_IMPAIRMENT) ? "Impaired" :
         hasCondition(*currentCharacter, CONDITION_FRIGHTENED) ? "Frightened" :
         hasCondition(*currentCharacter, CONDITION_SICKENED) ? "Sickened" :
-        hasCondition(*currentCharacter, CONDITION_LIFE_DRAIN) ? "Drained" : nullptr;
+        hasCondition(*currentCharacter, CONDITION_LIFE_DRAIN) ? "Drained" :
+        hasCondition(*currentCharacter, CONDITION_POTION_INVISIBLE) ? "Invisible" :
+        hasCondition(*currentCharacter, CONDITION_HASTED) ? "Hasted" :
+        hasCondition(*currentCharacter, CONDITION_FLYING) ? "Flying" :
+        hasCondition(*currentCharacter, CONDITION_WATER_BREATHING) ?
+            "Water Breath" : nullptr;
     if (status != nullptr) drawText(164, y, status);
 
     char identityText[32];
@@ -536,12 +541,12 @@ void drawCharacterSheet()
     drawText(LEFT_X, y, "Abilities");
     y += 14;
 
-    drawLabelValue(LEFT_X, VALUE_X, y, "Strength", currentCharacter->abilities.strength); y += 10;
-    drawLabelValue(LEFT_X, VALUE_X, y, "Dexterity", currentCharacter->abilities.dexterity); y += 10;
-    drawLabelValue(LEFT_X, VALUE_X, y, "Constitution", currentCharacter->abilities.constitution); y += 10;
-    drawLabelValue(LEFT_X, VALUE_X, y, "Intelligence", currentCharacter->abilities.intelligence); y += 10;
-    drawLabelValue(LEFT_X, VALUE_X, y, "Wisdom", currentCharacter->abilities.wisdom); y += 10;
-    drawLabelValue(LEFT_X, VALUE_X, y, "Charisma", currentCharacter->abilities.charisma);
+    drawLabelValue(LEFT_X, VALUE_X, y, "Strength", getEffectiveAbilityScore(*currentCharacter, ABILITY_STRENGTH)); y += 10;
+    drawLabelValue(LEFT_X, VALUE_X, y, "Dexterity", getEffectiveAbilityScore(*currentCharacter, ABILITY_DEXTERITY)); y += 10;
+    drawLabelValue(LEFT_X, VALUE_X, y, "Constitution", getEffectiveAbilityScore(*currentCharacter, ABILITY_CONSTITUTION)); y += 10;
+    drawLabelValue(LEFT_X, VALUE_X, y, "Intelligence", getEffectiveAbilityScore(*currentCharacter, ABILITY_INTELLIGENCE)); y += 10;
+    drawLabelValue(LEFT_X, VALUE_X, y, "Wisdom", getEffectiveAbilityScore(*currentCharacter, ABILITY_WISDOM)); y += 10;
+    drawLabelValue(LEFT_X, VALUE_X, y, "Charisma", getEffectiveAbilityScore(*currentCharacter, ABILITY_CHARISMA));
     y += 18;
 
     //--------------------------------------------------

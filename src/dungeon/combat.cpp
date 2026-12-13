@@ -754,6 +754,41 @@ static bool removeCombatantFromInitiative(Entity& combatant)
     return false;
 }
 
+void emergencyRemovePlayerCombatant(Entity& departing)
+{
+    if (!combat.active || departing.type != ENTITY_PLAYER) return;
+    Entity* current = getCurrentCombatant();
+    const bool interrupted = current == &departing ||
+        combat.monsterAttackTarget == &departing ||
+        combat.pendingAttackTarget == &departing ||
+        combat.abilityCaster == &departing;
+    if (!removeCombatantFromInitiative(departing)) return;
+    removeCondition(departing.character, CONDITION_ABERRATION_GRABBED);
+    if (interrupted)
+    {
+        combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
+        combat.attackingMonster = nullptr;
+        combat.monsterAttackTarget = nullptr;
+        combat.attackResolutionPending = false;
+        combat.pendingAttackTarget = nullptr;
+        combat.attackDamagePending = false;
+        combat.abilityResolutionPending = false;
+        combat.abilityCaster = nullptr;
+        combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
+        combat.turnStartEntity = nullptr;
+        combat.selectedTargetIndex = -1;
+    }
+    uint8_t remainingPlayers = 0;
+    for (uint8_t i = 0; i < combat.combatantCount; ++i)
+        if (combat.initiativeOrder[i] != nullptr &&
+            combat.initiativeOrder[i]->type == ENTITY_PLAYER)
+            ++remainingPlayers;
+    if (remainingPlayers == 0)
+        abortCombat();
+    else if (interrupted)
+        nextTurn();
+}
+
 static void recordDefeatedCombatant(Entity& defeated)
 {
     if (!removeCombatantFromInitiative(defeated))
@@ -1686,6 +1721,7 @@ static void updateMonsterAttack()
 
         case MONSTER_ATTACK_COMPLETE:
         {
+            combat.enemyTurnWatchdog.noteProgress(millis());
             const CombatAttackType completedAttackType =
                 combat.monsterAttackType;
             const bool continueFullAttack =
@@ -2494,8 +2530,13 @@ void runMonsterTurn(Entity* monster)
             break;
 
         case MONSTER_MOVE:
-
+        {
+            const int oldX = monster->x, oldY = monster->y;
+            const bool wasProne = hasCondition(monster->character, CONDITION_PRONE);
             performMovementPhase(monster);
+            if (monster->x != oldX || monster->y != oldY ||
+                (wasProne && !hasCondition(monster->character, CONDITION_PRONE)))
+                combat.enemyTurnWatchdog.noteProgress(millis());
 
             if (monster->turn.movementRemaining == 0 ||
                 isMonsterReadyForAction(monster))
@@ -2512,6 +2553,7 @@ void runMonsterTurn(Entity* monster)
             }
 
             break;
+        }
 
         case MONSTER_ACTION:
 
@@ -2700,10 +2742,56 @@ static bool skipTurnForCondition(Entity* entity)
     return true;
 }
 
+bool checkEnemyTurnWatchdog()
+{
+    if (!combat.active || combat.phase != COMBAT_TURN) return false;
+    Entity* watched = getCurrentCombatant();
+    if (watched == nullptr || watched->type != ENTITY_MONSTER) return false;
+    if (combat.enemyTurnWatchdogActor != watched)
+    {
+        combat.enemyTurnWatchdogActor = watched;
+        combat.enemyTurnWatchdog.reset(millis());
+    }
+    const uint8_t pendingKind = isMonsterAttackResolving() ? 1 :
+        combat.abilityResolutionPending ? 2 :
+        combat.turnStartConditionPhase != TURN_START_CONDITION_NONE ? 3 : 0;
+    const uint8_t pendingPhase = pendingKind == 1
+        ? static_cast<uint8_t>(combat.monsterAttackPhase)
+        : pendingKind == 3
+            ? static_cast<uint8_t>(combat.turnStartConditionPhase) : 0;
+    const uint32_t now = millis();
+    if (!combat.enemyTurnWatchdog.expired(now, pendingKind, pendingPhase))
+        return false;
+    std::fprintf(stderr,
+        "enemy_turn_timeout name=%s monster_id=%u ai_state=%u aware=%u "
+        "reason=%s pending=%u phase=%u round=%u\n",
+        getEntityName(watched), static_cast<unsigned>(watched->monsterID),
+        static_cast<unsigned>(watched->turn.monsterState),
+        watched->awareOfPlayer ? 1u : 0u,
+        combat.enemyTurnWatchdog.hardLimitReached(now) ? "hard_limit" :
+            pendingKind ? "animation_stall" : "inactivity",
+        static_cast<unsigned>(pendingKind), static_cast<unsigned>(pendingPhase),
+        static_cast<unsigned>(combat.combatRound));
+    combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
+    combat.attackingMonster = nullptr;
+    combat.monsterAttackTarget = nullptr;
+    combat.abilityResolutionPending = false;
+    combat.abilityCaster = nullptr;
+    combat.abilityEndedCombat = false;
+    combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
+    watched->turn.moveActionUsed = true;
+    watched->turn.standardActionUsed = true;
+    watched->turn.movementRemaining = 0;
+    watched->turn.turnActive = false;
+    nextTurn();
+    return true;
+}
+
 void updateCombat()
 {
     if (isMultiplayerCombatActive())
         return;
+    if (checkEnemyTurnWatchdog()) return;
     pruneAbolethIllusions();
 
     if (combat.phase != COMBAT_END &&
@@ -2740,49 +2828,6 @@ void updateCombat()
 
        case COMBAT_TURN:
        {
-           Entity* watched = getCurrentCombatant();
-           if (watched != nullptr && watched->type == ENTITY_MONSTER)
-           {
-               if (combat.enemyTurnWatchdogActor != watched)
-               {
-                   combat.enemyTurnWatchdogActor = watched;
-                   combat.enemyTurnWatchdog.reset(millis());
-               }
-               const uint8_t pendingKind = isMonsterAttackResolving() ? 1 :
-                   combat.abilityResolutionPending ? 2 :
-                   combat.turnStartConditionPhase != TURN_START_CONDITION_NONE ? 3 : 0;
-               const uint8_t pendingPhase = pendingKind == 1
-                   ? static_cast<uint8_t>(combat.monsterAttackPhase)
-                   : pendingKind == 3
-                       ? static_cast<uint8_t>(combat.turnStartConditionPhase) : 0;
-               if (combat.enemyTurnWatchdog.expired(
-                       millis(), pendingKind, pendingPhase))
-               {
-                   std::fprintf(stderr,
-                       "enemy_turn_timeout monster=%u x=%u y=%u ai_state=%u "
-                       "pending=%u phase=%u round=%u\n",
-                       static_cast<unsigned>(watched->monsterID),
-                       static_cast<unsigned>(watched->x),
-                       static_cast<unsigned>(watched->y),
-                       static_cast<unsigned>(watched->turn.monsterState),
-                       static_cast<unsigned>(pendingKind),
-                       static_cast<unsigned>(pendingPhase),
-                       static_cast<unsigned>(combat.combatRound));
-                   combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
-                   combat.attackingMonster = nullptr;
-                   combat.monsterAttackTarget = nullptr;
-                   combat.abilityResolutionPending = false;
-                   combat.abilityCaster = nullptr;
-                   combat.abilityEndedCombat = false;
-                   combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
-                   watched->turn.moveActionUsed = true;
-                   watched->turn.standardActionUsed = true;
-                   watched->turn.movementRemaining = 0;
-                   watched->turn.turnActive = false;
-                   nextTurn();
-                   break;
-               }
-           }
            if (combat.endPlayerTurnAfterMessage)
            {
                if (isGameMessageComplete())
@@ -3634,6 +3679,9 @@ void confirmPlayerAttack()
             false,
             confirmationRoll);
     }
+
+    // A normal invisibility potion ends when its drinker attacks.
+    removeCondition(player->character, CONDITION_POTION_INVISIBLE);
 
     const bool hit = attackResult.hit;
     const bool criticalConfirmed = attackResult.criticalConfirmed &&
@@ -5346,6 +5394,15 @@ void beginMonsterAttack(
                 monster->character, *weapon, &weaponItem),
             false,
             confirmationRoll);
+    }
+    if (attackResult.hit &&
+        hasCondition(target->character, CONDITION_POTION_INVISIBLE) &&
+        !isCharacterInBeholderAntimagic(target->character) &&
+        monster->monster != nullptr && !monster->monster->sightless &&
+        rollDie(100) <= 50)
+    {
+        attackResult.hit = false;
+        attackResult.criticalConfirmed = false;
     }
     combat.monsterAttackHit = attackResult.hit;
     combat.monsterBiteAttack = attackType == COMBAT_ATTACK_MELEE &&

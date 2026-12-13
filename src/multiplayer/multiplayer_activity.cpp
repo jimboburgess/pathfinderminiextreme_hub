@@ -4103,6 +4103,14 @@ void resetMultiplayerTurnState(MultiplayerCombatSlot& slot)
     slot.fullDefense = false;
     slot.supernaturalProcessed = false;
     const MultiplayerCombatantRef& reference = slot.initiative.combatant;
+    if (multiplayerSession.isHost() &&
+        reference.kind == MultiplayerCombatantKind::MONSTER)
+    {
+        multiplayerCombat->watchdogTurnIndex =
+            multiplayerCombat->currentTurnIndex;
+        multiplayerCombat->watchdogRound = multiplayerCombat->round;
+        multiplayerCombat->enemyTurnWatchdog.reset(millis());
+    }
     if (reference.kind == MultiplayerCombatantKind::PLAYER &&
         reference.playerID == multiplayerCombat->openingAbilityPlayerID)
     {
@@ -6564,6 +6572,22 @@ bool isMultiplayerCombatParticipant(const Entity& entity)
 void updateMultiplayerCombat(uint32_t now)
 {
     if (multiplayerCombat == nullptr || !multiplayerCombat->active) return;
+    if (multiplayerSession.isHost())
+    {
+        const MultiplayerCombatantRef* activeActor = currentCombatRef();
+        if (activeActor != nullptr &&
+            activeActor->kind == MultiplayerCombatantKind::MONSTER &&
+            (!multiplayerCombat->enemyTurnWatchdog.armed ||
+             multiplayerCombat->watchdogTurnIndex !=
+                 multiplayerCombat->currentTurnIndex ||
+             multiplayerCombat->watchdogRound != multiplayerCombat->round))
+        {
+            multiplayerCombat->watchdogTurnIndex =
+                multiplayerCombat->currentTurnIndex;
+            multiplayerCombat->watchdogRound = multiplayerCombat->round;
+            multiplayerCombat->enemyTurnWatchdog.reset(now);
+        }
+    }
     if (multiplayerSession.isClient() &&
         multiplayerCombat->pendingPacketType ==
             NetworkPacketType::COMBAT_ACTION_REQUEST &&
@@ -6732,12 +6756,16 @@ void updateMultiplayerCombat(uint32_t now)
     {
         Entity* timedOut = resolveVisibleCombatant(*current);
         std::fprintf(stderr,
-            "enemy_turn_timeout multiplayer monster=%u entity=%u room=%u "
-            "ai_state=%u round=%u\n",
+            "enemy_turn_timeout multiplayer name=%s monster=%u entity=%u "
+            "room=%u ai_state=%u aware=%u reason=%s round=%u\n",
+            combatantDisplayName(*current, timedOut),
             timedOut ? static_cast<unsigned>(timedOut->monsterID) : 0U,
             static_cast<unsigned>(current->entityID),
             static_cast<unsigned>(current->roomID),
             timedOut ? static_cast<unsigned>(timedOut->turn.monsterState) : 0U,
+            timedOut && timedOut->awareOfPlayer ? 1U : 0U,
+            multiplayerCombat->enemyTurnWatchdog.hardLimitReached(now)
+                ? "hard_limit" : "inactivity",
             static_cast<unsigned>(multiplayerCombat->round));
         const MultiplayerCombatantRef actor = *current;
         currentSlot.moveActionUsed = true;
