@@ -5,6 +5,7 @@
 
 #include "dungeon.h"
 #include "uniqueweaponeffects.h"
+#include "monsterpresentation.h"
 
 struct Entity;
 struct AbilityResolution;
@@ -138,6 +139,8 @@ struct Combat
 
     unsigned long phaseStartTime = 0;
     unsigned long nextMonsterStep = 0;
+    EnemyTurnWatchdog enemyTurnWatchdog{};
+    Entity* enemyTurnWatchdogActor = nullptr;
     bool initiativeMessageShown = false;
 
     //--------------------------------------------------

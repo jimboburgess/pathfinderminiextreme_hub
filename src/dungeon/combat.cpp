@@ -4,6 +4,7 @@
 #include "combat.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdlib.h>
 
@@ -2223,6 +2224,11 @@ void resetActions(Entity* entity)
 {
     if (entity == nullptr)
         return;
+    combat.enemyTurnWatchdogActor = entity->type == ENTITY_MONSTER
+        ? entity : nullptr;
+    combat.enemyTurnWatchdog = EnemyTurnWatchdog{};
+    if (combat.enemyTurnWatchdogActor != nullptr)
+        combat.enemyTurnWatchdog.reset(millis());
     if ((entity->monsterID == MONSTER_ABOLETH ||
          entity->monsterID == MONSTER_ANCIENT_ABOLETH) &&
         !isAbolethImage(*entity))
@@ -2734,6 +2740,49 @@ void updateCombat()
 
        case COMBAT_TURN:
        {
+           Entity* watched = getCurrentCombatant();
+           if (watched != nullptr && watched->type == ENTITY_MONSTER)
+           {
+               if (combat.enemyTurnWatchdogActor != watched)
+               {
+                   combat.enemyTurnWatchdogActor = watched;
+                   combat.enemyTurnWatchdog.reset(millis());
+               }
+               const uint8_t pendingKind = isMonsterAttackResolving() ? 1 :
+                   combat.abilityResolutionPending ? 2 :
+                   combat.turnStartConditionPhase != TURN_START_CONDITION_NONE ? 3 : 0;
+               const uint8_t pendingPhase = pendingKind == 1
+                   ? static_cast<uint8_t>(combat.monsterAttackPhase)
+                   : pendingKind == 3
+                       ? static_cast<uint8_t>(combat.turnStartConditionPhase) : 0;
+               if (combat.enemyTurnWatchdog.expired(
+                       millis(), pendingKind, pendingPhase))
+               {
+                   std::fprintf(stderr,
+                       "enemy_turn_timeout monster=%u x=%u y=%u ai_state=%u "
+                       "pending=%u phase=%u round=%u\n",
+                       static_cast<unsigned>(watched->monsterID),
+                       static_cast<unsigned>(watched->x),
+                       static_cast<unsigned>(watched->y),
+                       static_cast<unsigned>(watched->turn.monsterState),
+                       static_cast<unsigned>(pendingKind),
+                       static_cast<unsigned>(pendingPhase),
+                       static_cast<unsigned>(combat.combatRound));
+                   combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
+                   combat.attackingMonster = nullptr;
+                   combat.monsterAttackTarget = nullptr;
+                   combat.abilityResolutionPending = false;
+                   combat.abilityCaster = nullptr;
+                   combat.abilityEndedCombat = false;
+                   combat.turnStartConditionPhase = TURN_START_CONDITION_NONE;
+                   watched->turn.moveActionUsed = true;
+                   watched->turn.standardActionUsed = true;
+                   watched->turn.movementRemaining = 0;
+                   watched->turn.turnActive = false;
+                   nextTurn();
+                   break;
+               }
+           }
            if (combat.endPlayerTurnAfterMessage)
            {
                if (isGameMessageComplete())

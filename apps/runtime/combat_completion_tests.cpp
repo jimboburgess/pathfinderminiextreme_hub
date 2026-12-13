@@ -68,10 +68,11 @@ Entity* prepareActor()
     return actor;
 }
 
-Entity* addMonster(int x, int y)
+Entity* addMonster(int x, int y,
+                   MonsterID monsterID = MONSTER_GOBLIN_SCIMITAR)
 {
     Entity* monster = spawnMonster(
-        dungeon.entities, dungeon.entityCount, MONSTER_GOBLIN_SCIMITAR,
+        dungeon.entities, dungeon.entityCount, monsterID,
         static_cast<uint8_t>(x), static_cast<uint8_t>(y));
     check(monster != nullptr, "monster");
     monster->active = true;
@@ -111,6 +112,21 @@ int main()
 {
     try
     {
+        EnemyTurnWatchdog watchdog;
+        watchdog.reset(100);
+        check(!watchdog.expired(3099), "enemy turn remains valid before 3s");
+        check(watchdog.expired(3100), "unresolved enemy turn expires at 3s");
+        watchdog.reset(100);
+        check(!watchdog.expired(2900, 1, 1), "attack phase begins grace");
+        check(!watchdog.expired(5500, 1, 2), "advancing attack phase has grace");
+        check(!watchdog.expired(5600), "presentation wait is excluded");
+        check(watchdog.expired(5800), "active decision time remains bounded");
+        watchdog.reset(100);
+        check(!watchdog.expired(2900, 1, 1), "pending phase starts");
+        check(watchdog.expired(5900, 1, 1), "stalled presentation expires");
+        watchdog.reset(UINT32_MAX - 1000);
+        check(!watchdog.expired(998), "watchdog handles clock wrap");
+        check(watchdog.expired(1999), "watchdog expires after clock wrap");
         initializeControllers(2);
         ControllerState state;
         check(bindController(0, state), "bind controller");
@@ -277,6 +293,57 @@ int main()
         applyCombatDamage(*actor, 1);
         check(!combat.active && actor->character.state == STATE_UNCONSCIOUS,
               "player defeat still aborts combat");
+
+        actor = prepareActor();
+        Entity* choker = addMonster(7, 6, MONSTER_CHOKER);
+        Entity* ooze = addMonster(8, 6, MONSTER_GRAY_OOZE);
+        Entity* chokerOoze[] = {choker, ooze};
+        prepareCombat(*actor, chokerOoze, 2, 1);
+        applyCombatDamage(*choker, 1);
+        nextTurn();
+        check(getCurrentCombatant() == ooze,
+              "Choker defeat transfers initiative to Gray Ooze");
+        ooze->turn.monsterState = MONSTER_THINKING;
+        combat.nextMonsterStep = millis() + 100000;
+        wait(2990);
+        check(getCurrentCombatant() == ooze,
+              "watchdog does not interrupt early");
+        wait(20);
+        check(getCurrentCombatant() == actor && combat.active,
+              "stalled Gray Ooze turn advances without ending encounter");
+
+        actor = prepareActor();
+        Entity* unaware = addMonster(12, 10, MONSTER_GRAY_OOZE);
+        unaware->awareOfPlayer = false;
+        Entity* unawareOnly[] = {unaware};
+        prepareCombat(*actor, unawareOnly, 1, 1);
+        combat.nextMonsterStep = millis() + 100000;
+        wait(3010);
+        check(getCurrentCombatant() == actor,
+              "stalled unaware enemy does not hold initiative");
+
+        actor = prepareActor();
+        Entity* blocked = addMonster(12, 10, MONSTER_GRAY_OOZE);
+        Entity* blockedOnly[] = {blocked};
+        prepareCombat(*actor, blockedOnly, 1, 1);
+        blocked->turn.monsterState = MONSTER_MOVE;
+        combat.nextMonsterStep = millis() + 100000;
+        wait(3010);
+        check(getCurrentCombatant() == actor,
+              "unreachable or stalled movement forfeits turn");
+        wait(3010);
+        check(getCurrentCombatant() == actor,
+              "player turns have no watchdog deadline");
+
+        actor = prepareActor();
+        Entity* normal = addMonster(7, 6, MONSTER_GRAY_OOZE);
+        Entity* normalOnly[] = {normal};
+        prepareCombat(*actor, normalOnly, 1, 1);
+        normal->turn.monsterState = MONSTER_END;
+        combat.nextMonsterStep = millis();
+        wait(20);
+        check(getCurrentCombatant() == actor,
+              "ordinary monster turn uses normal completion");
 
         std::cout << "Combat completion regression tests passed\n";
         return 0;

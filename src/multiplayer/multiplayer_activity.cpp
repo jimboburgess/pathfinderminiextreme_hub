@@ -1,6 +1,7 @@
 #include "multiplayer_activity.h"
 
 #include <Arduino.h>
+#include <cstdio>
 #include <string.h>
 
 #include "data/entities.h"
@@ -21,6 +22,7 @@
 #include "dungeon/dungeon.h"
 #include "dungeon/furniture.h"
 #include "dungeon/monsterscripts.h"
+#include "dungeon/monsterpresentation.h"
 #include "dungeon/numbertilepuzzle.h"
 #include "dungeon/partycohesion.h"
 #include "dungeon/puzzleroom.h"
@@ -208,6 +210,9 @@ struct MultiplayerCombatRuntime
     bool hasEventSequence = false;
     uint8_t combatantCount = 0;
     uint8_t currentTurnIndex = 0;
+    EnemyTurnWatchdog enemyTurnWatchdog{};
+    uint8_t watchdogTurnIndex = 255;
+    uint16_t watchdogRound = 0;
     uint16_t removedCombatantsPending = 0;
     uint16_t round = 1;
     uint16_t localActionSequence = 0;
@@ -4131,6 +4136,7 @@ void advanceMultiplayerTurn()
 {
     if (multiplayerCombat == nullptr || multiplayerCombat->combatantCount == 0)
         return;
+    multiplayerCombat->enemyTurnWatchdog.armed = false;
     Entity* previousVisible = getVisibleMultiplayerCurrentCombatant();
     if (previousVisible != nullptr) markEntityFootprintDirty(*previousVisible);
     for (uint8_t attempts = 0; attempts < multiplayerCombat->combatantCount;
@@ -6712,6 +6718,37 @@ void updateMultiplayerCombat(uint32_t now)
         return;
     MultiplayerCombatSlot& currentSlot = multiplayerCombat->slots[
         multiplayerCombat->currentTurnIndex];
+    if (!multiplayerCombat->enemyTurnWatchdog.armed ||
+        multiplayerCombat->watchdogTurnIndex !=
+            multiplayerCombat->currentTurnIndex ||
+        multiplayerCombat->watchdogRound != multiplayerCombat->round)
+    {
+        multiplayerCombat->watchdogTurnIndex =
+            multiplayerCombat->currentTurnIndex;
+        multiplayerCombat->watchdogRound = multiplayerCombat->round;
+        multiplayerCombat->enemyTurnWatchdog.reset(now);
+    }
+    if (multiplayerCombat->enemyTurnWatchdog.expired(now))
+    {
+        Entity* timedOut = resolveVisibleCombatant(*current);
+        std::fprintf(stderr,
+            "enemy_turn_timeout multiplayer monster=%u entity=%u room=%u "
+            "ai_state=%u round=%u\n",
+            timedOut ? static_cast<unsigned>(timedOut->monsterID) : 0U,
+            static_cast<unsigned>(current->entityID),
+            static_cast<unsigned>(current->roomID),
+            timedOut ? static_cast<unsigned>(timedOut->turn.monsterState) : 0U,
+            static_cast<unsigned>(multiplayerCombat->round));
+        const MultiplayerCombatantRef actor = *current;
+        currentSlot.moveActionUsed = true;
+        currentSlot.standardActionUsed = true;
+        currentSlot.movementRemaining = 0;
+        advanceMultiplayerTurn();
+        emitCombatEvent(NetworkPacketType::COMBAT_TURN,
+            MultiplayerCombatEventType::TURN_ADVANCE,
+            actor, MultiplayerCombatantRef{}, "Monster turn timed out.");
+        return;
+    }
     const bool moveOnlyTurn = currentSlot.standardActionUsed;
     if (!prepareCombatantRoom(*current)) return;
     Entity* monster = resolveVisibleCombatant(*current);

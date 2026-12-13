@@ -1,6 +1,6 @@
-Pathfinder Mini EXTREME 0.1.43
+Pathfinder Mini EXTREME 0.1.44
 
-Monster expansion release notes: [docs/RELEASE_0.1.43.md](docs/RELEASE_0.1.43.md).
+Hotfix notes: [docs/RELEASE_0.1.44.md](docs/RELEASE_0.1.44.md).
 
 HERE ARE FILES FOR CREATING A SIMPLE PATHFINDER BASED GAME.
 

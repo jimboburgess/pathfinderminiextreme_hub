@@ -3,6 +3,45 @@
 
 #include <stdint.h>
 
+#ifndef PFME_ENEMY_TURN_WATCHDOG_MS
+#define PFME_ENEMY_TURN_WATCHDOG_MS 3000UL
+#endif
+
+// Count decision time, but allow each advancing presentation phase its own
+// bounded interval. Repeated decisions in the same phase cannot restart it.
+struct EnemyTurnWatchdog
+{
+    uint32_t activeSince = 0;
+    uint32_t pendingSince = 0;
+    uint8_t pendingKind = 0;
+    uint8_t pendingPhase = 0;
+    bool armed = false;
+
+    void reset(uint32_t now)
+    {
+        activeSince = now;
+        pendingSince = now;
+        pendingKind = 0;
+        pendingPhase = 0;
+        armed = true;
+    }
+
+    bool expired(uint32_t now, uint8_t kind = 0, uint8_t phase = 0)
+    {
+        if (!armed) reset(now);
+        if (kind != pendingKind || (kind != 0 && phase != pendingPhase))
+        {
+            if (pendingKind != 0) activeSince += now - pendingSince;
+            pendingSince = now;
+            pendingKind = kind;
+            pendingPhase = phase;
+        }
+        return kind != 0
+            ? now - pendingSince >= PFME_ENEMY_TURN_WATCHDOG_MS
+            : now - activeSince >= PFME_ENEMY_TURN_WATCHDOG_MS;
+    }
+};
+
 constexpr unsigned long MONSTER_STEP_PRESENTATION_MS = 200;
 constexpr unsigned long MONSTER_TURN_MESSAGE_MS = 350;
 constexpr unsigned long MONSTER_THINKING_MIN_MS = 300;
