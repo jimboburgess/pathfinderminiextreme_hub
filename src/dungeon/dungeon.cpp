@@ -1093,12 +1093,15 @@ bool loadRoom(Dungeon& dungeon, RoomEntry entry)
 
     resetActiveRoomTurnState(dungeon);
     runtime.bellEnteredCount = 0;
-    runtime.puzzle.number.crossingActive = false;
-    runtime.puzzle.number.currentStep = 0;
-    runtime.puzzle.number.previousDigit = room.numberPuzzle.seedA;
-    runtime.puzzle.number.currentDigit = room.numberPuzzle.rule ==
-        NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10
-            ? room.numberPuzzle.seedB : room.numberPuzzle.seedA;
+    if (room.puzzleType == PUZZLE_NUMBER_TILES)
+    {
+        runtime.puzzle.number.crossingActive = false;
+        runtime.puzzle.number.currentStep = 0;
+        runtime.puzzle.number.previousDigit = room.numberPuzzle.seedA;
+        runtime.puzzle.number.currentDigit = room.numberPuzzle.rule ==
+            NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10
+                ? room.numberPuzzle.seedB : room.numberPuzzle.seedA;
+    }
 
     uint8_t entryX = ROOM_WIDTH / 2;
     uint8_t entryY = ROOM_HEIGHT / 2;
@@ -1420,9 +1423,11 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
         for(unsigned i=0;i<target.count;++i)target.entities[i]=world.activeDungeonEntities[i];
         target.ready=true;
         auto& runtime=world.roomRuntime[destination];
-        const auto& puzzle=world.rooms[destination].numberPuzzle;
-        runtime.puzzle.number.previousDigit=puzzle.seedA;
-        runtime.puzzle.number.currentDigit=puzzle.rule==NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10?puzzle.seedB:puzzle.seedA;
+        if(world.rooms[destination].puzzleType==PUZZLE_NUMBER_TILES) {
+            const auto& puzzle=world.rooms[destination].numberPuzzle;
+            runtime.puzzle.number.previousDigit=puzzle.seedA;
+            runtime.puzzle.number.currentDigit=puzzle.rule==NUMBER_RULE_PREVIOUS_PLUS_CURRENT_MOD_10?puzzle.seedB:puzzle.seedA;
+        }
     }
     bindRoom(world,destination);
     uint8_t x=ROOM_WIDTH/2,y=ROOM_HEIGHT/2;

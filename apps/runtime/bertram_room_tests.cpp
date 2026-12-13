@@ -1,15 +1,21 @@
 #include "audio/audio.h"
+#include "controller_slots.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
 #include "dungeon/riddlepuzzle.h"
 #include "dungeon/roomdraw.h"
 #include "dungeon/roomgen.h"
 #include "graphics/display.h"
+#include "graphics/charcreationscreen.h"
 #include "graphics/sprites.h"
 #include "input/riddlemenu.h"
+#include "input/menu.h"
 #include "map/interaction.h"
 #include "map/playermovement.h"
+#include "native_rooms.h"
+#include "runtime.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -395,14 +401,31 @@ void verifyOrientation(Direction direction)
     check(!tryUnlockCurrentRiddleExit(direction),
           "opening leaves remain impassable");
     const uint32_t startedAt = millis();
+    const RiddleDoorRuntime startedRuntime =
+        dungeon.roomRuntime[0].puzzle.riddleDoor;
+    check(loadRoom(dungeon, ENTRY_START),
+          "reloading the opening room succeeds");
+    check(dungeon.roomRuntime[0].puzzle.riddleDoor.openingStartedAt ==
+              startedRuntime.openingStartedAt &&
+          dungeon.roomRuntime[0].puzzle.riddleDoor.state ==
+              startedRuntime.state,
+          "room reload preserves the door timer and event flags");
     initAudio();
     updateCurrentRiddlemanDoorSequence(
         startedAt + RIDDLEMAN_DOOR_PRELUDE_MS);
     check(isSoundPlaying(), "ominous door sound begins once");
     stopSound();
+    check(loadRoom(dungeon, ENTRY_START),
+          "reloading during the sound phase succeeds");
     updateCurrentRiddlemanDoorSequence(
         startedAt + RIDDLEMAN_DOOR_PRELUDE_MS + 1);
     check(!isSoundPlaying(), "door sound does not restart");
+    for (int repeat = 0; repeat < 20; ++repeat)
+        updateCurrentRiddlemanDoorSequence(
+            startedAt + RIDDLEMAN_DOOR_PRELUDE_MS + 1);
+    check(dungeon.roomRuntime[0].puzzle.riddleDoor.openingStartedAt ==
+              startedRuntime.openingStartedAt,
+          "repeated updates do not restart the opening timer");
     updateCurrentRiddlemanDoorSequence(
         startedAt + RIDDLEMAN_DOOR_PRELUDE_MS +
         RIDDLEMAN_DOOR_OPENING_MS / 2);
@@ -420,6 +443,9 @@ void verifyOrientation(Direction direction)
           "one completed sequence unlocks both leaves");
     const DungeonRoom persistedOpen = dungeon.rooms[0];
     installStudy(persistedOpen, ENCOUNTER_UNDEAD);
+    check(loadRoom(dungeon, ENTRY_START) &&
+          dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE,
+          "reloading a completed study keeps the door permanently open");
     initAudio();
     updateCurrentRiddlemanDoorSequence(millis());
     check(!isSoundPlaying() &&
@@ -451,6 +477,147 @@ void verifyOrientation(Direction direction)
           dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING &&
           isRiddlemanExitLocked(dungeon.rooms[0], direction),
           "lock bypass uses the same opening sequence");
+}
+
+void waitNative(unsigned milliseconds)
+{
+    while (milliseconds != 0)
+    {
+        const unsigned step = std::min(milliseconds, 100u);
+        pfme::runtime::advance(step);
+        milliseconds -= step;
+    }
+}
+
+void tapNative(uint8_t id, const char* action)
+{
+    check(pfme::runtime::controllerInput(id, action, true), "button down");
+    waitNative(30);
+    check(pfme::runtime::controllerInput(id, action, false), "button up");
+    waitNative(310);
+}
+
+size_t messageCount(uint8_t id, const char* needle)
+{
+    pfme::runtime::BrowserPresentation presentation;
+    check(pfme::runtime::browserPresentation(id, 0, presentation),
+          "browser presentation");
+    return static_cast<size_t>(std::count_if(
+        presentation.messages.begin(), presentation.messages.end(),
+        [needle](const pfme::runtime::BrowserMessage& message)
+        { return message.text.find(needle) != std::string::npos; }));
+}
+
+void verifyNativeDoorRuntime()
+{
+    using namespace pfme::runtime;
+    initializeControllers(2);
+    ControllerState first;
+    ControllerState second;
+    ControllerState* states[2] = {&first, &second};
+    for (uint8_t id = 0; id < 2; ++id)
+    {
+        check(bindController(id, *states[id]), "bind room observer");
+        tapNative(id, "a");
+        tapNative(id, "a");
+        if (getCharacterCreationState() == CCS_WEAPON_STYLE_SELECT)
+            tapNative(id, "a");
+        tapNative(id, "a");
+        tapNative(id, "a");
+        tapNative(id, "encoder");
+        check(gameState == GAME_TOWN, "character reached town");
+    }
+    for (uint8_t id = 0; id < 2; ++id)
+    {
+        check(selectController(id), "select room observer");
+        tapNative(id, "cw");
+        tapNative(id, "cw");
+        tapNative(id, "a");
+        if (menuState.isOpen) tapNative(id, "a");
+        check(gameState == GAME_DUNGEON && nativeActorRoom(id) == 0,
+              "both players entered the shared dungeon");
+    }
+
+    check(selectController(0), "select riddle host");
+    dungeon.rooms[0] = makeStudy(DIR_NORTH);
+    dungeon.riddleRoom = 0;
+    dungeon.roomRuntime[0].puzzle.riddleDoor = RiddleDoorRuntime{};
+    Entity* host = nativeActor(0);
+    Entity* guest = nativeActor(1);
+    check(host != nullptr && guest != nullptr, "shared room actors");
+    bool placed = false;
+    for (int y = 2; y < ROOM_HEIGHT - 2 && !placed; ++y)
+        for (int x = 2; x < ROOM_WIDTH - 2 && !placed; ++x)
+        {
+            if (dungeon.rooms[0].map.tiles[y][x] != TILE_FLOOR ||
+                dungeon.rooms[0].map.tiles[y + 1][x] != TILE_FLOOR ||
+                dungeon.rooms[0].map.tiles[y][x + 1] != TILE_FLOOR)
+                continue;
+            Entity* first = getEntityAt(dungeon.entities,
+                dungeon.entityCount, x, y);
+            Entity* second = getEntityAt(dungeon.entities,
+                dungeon.entityCount, x, y + 1);
+            Entity* east = getEntityAt(dungeon.entities,
+                dungeon.entityCount, x + 1, y);
+            if ((first != nullptr && first != host && first != guest) ||
+                (second != nullptr && second != host && second != guest) ||
+                (east != nullptr && east != host && east != guest))
+                continue;
+            host->x = static_cast<uint8_t>(x);
+            host->y = static_cast<uint8_t>(y);
+            guest->x = static_cast<uint8_t>(x);
+            guest->y = static_cast<uint8_t>(y + 1);
+            placed = true;
+        }
+    check(placed, "test players stand on clear study tiles");
+    check(handleCurrentBertramRiddleResult(true),
+          "correct answer starts a server-owned opening");
+    const uint16_t openingStartedAt =
+        dungeon.roomRuntime[0].puzzle.riddleDoor.openingStartedAt;
+    check(isCurrentRiddlemanDoorOpening(), "door is opening");
+    waitNative(500);
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING &&
+          dungeon.roomRuntime[0].puzzle.riddleDoor.openingStartedAt ==
+              openingStartedAt,
+          "native updates preserve the opening timer");
+
+    const uint8_t guestX = guest->x;
+    const uint8_t guestY = guest->y;
+    tapNative(1, "encoder");
+    check(guest->x == guestX && guest->y == guestY &&
+          messageCount(1, "The chamber trembles") == 0,
+          "opening blocks input without repeating the movement message");
+    setControllerConnected(1, false);
+    waitNative(600);
+    setControllerConnected(1, true);
+    waitNative(RIDDLEMAN_DOOR_PRELUDE_MS + RIDDLEMAN_DOOR_OPENING_MS);
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE &&
+          dungeon.rooms[0].completed &&
+          !isRiddlemanExitLocked(dungeon.rooms[0], DIR_NORTH),
+          "native clock finishes the permanent door opening");
+    check(messageCount(0, "The passage stands open.") == 1 &&
+          messageCount(1, "The passage stands open.") == 1,
+          "both room observers receive one completion message");
+
+    check(selectController(0), "select restored player");
+    for (int rotation = 0; moveDirection != DIR_EAST && rotation < 8;
+         ++rotation)
+        tapNative(0, "cw");
+    check(moveDirection == DIR_EAST, "player controls resume after opening");
+    const uint8_t oldX = host->x;
+    tapNative(0, "encoder");
+    check(host->x == oldX + 1, "player can move after door completion");
+    const uint8_t attempts = dungeon.rooms[0].npcSpawn.riddleAttemptsMade;
+    check(!handleCurrentBertramRiddleResult(true) &&
+          dungeon.rooms[0].npcSpawn.riddleAttemptsMade == attempts,
+          "repeated answer cannot restart a completed opening");
+    check(selectController(1) && selectController(0),
+          "both players can revisit the shared room view");
+    waitNative(5000);
+    check(dungeon.rooms[0].npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE &&
+          messageCount(0, "The passage stands open.") == 1 &&
+          messageCount(1, "The passage stands open.") == 1,
+          "room revisit and repeated ticks do not replay the event");
 }
 }
 
@@ -507,6 +674,8 @@ int main(int argc, char** argv)
 
         if (argc > 1)
             writeCaptures(room, argv[1]);
+
+        verifyNativeDoorRuntime();
 
         std::cout << "PASS Bertram study double door, navigation, themes, "
                      "lighting, lock states, and cosmetic rendering ("

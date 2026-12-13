@@ -272,7 +272,8 @@ void presentRiddlemanMessage(const char* message)
 
 bool beginCurrentRiddlemanDoorOpening(DungeonRoom& room, bool bypassed)
 {
-    if (!isRiddlemanPuzzleRoom(room) ||
+    if (!canAuthoritativelyChangeMultiplayerRoom() ||
+        !isRiddlemanPuzzleRoom(room) ||
         room.npcSpawn.puzzleState == RIDDLE_ROOM_COMPLETE ||
         room.npcSpawn.puzzleState == RIDDLE_ROOM_DOOR_OPENING)
         return false;
@@ -447,6 +448,7 @@ bool isRiddlemanExitLocked(const DungeonRoom& room, Direction direction)
 
 bool handleCurrentBertramRiddleResult(bool correct)
 {
+    if (!canAuthoritativelyChangeMultiplayerRoom()) return false;
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     if (!isRiddlemanPuzzleRoom(room) ||
@@ -556,8 +558,10 @@ void updateCurrentRiddlemanDoorSequence(uint32_t now)
 {
     if (isMultiplayerActivityLoading()) return;
     if (!isCurrentRiddlemanDoorOpening()) return;
+    const bool authoritative = canAuthoritativelyChangeMultiplayerRoom();
     DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
-    if (room.npcSpawn.puzzleState == RIDDLE_ROOM_LEGACY_KEY_COLLECTED)
+    if (authoritative &&
+        room.npcSpawn.puzzleState == RIDDLE_ROOM_LEGACY_KEY_COLLECTED)
         room.npcSpawn.puzzleState = RIDDLE_ROOM_DOOR_OPENING;
     RiddleDoorRuntime& runtime =
         dungeon.roomRuntime[dungeon.currentRoom].puzzle.riddleDoor;
@@ -578,9 +582,10 @@ void updateCurrentRiddlemanDoorSequence(uint32_t now)
         (runtime.state & RIDDLE_DOOR_MESSAGE_SHOWN) == 0)
     {
         runtime.state |= RIDDLE_DOOR_MESSAGE_SHOWN;
-        presentRiddlemanMessage(room.puzzleBypassed
-            ? "Ancient mechanisms grind in the dark."
-            : "Very well. What lies beyond is your burden now.");
+        if (authoritative)
+            presentRiddlemanMessage(room.puzzleBypassed
+                ? "Ancient mechanisms grind in the dark."
+                : "Very well. What lies beyond is your burden now.");
     }
 
     const uint8_t frame = getRiddlemanDoorAnimationFrame(room, now);
@@ -590,7 +595,8 @@ void updateCurrentRiddlemanDoorSequence(uint32_t now)
             (runtime.state & ~RIDDLE_DOOR_FRAME_MASK) | frame);
         markRiddlemanDoorDirty(room);
     }
-    if (elapsed < RIDDLEMAN_DOOR_PRELUDE_MS + RIDDLEMAN_DOOR_OPENING_MS)
+    if (!authoritative ||
+        elapsed < RIDDLEMAN_DOOR_PRELUDE_MS + RIDDLEMAN_DOOR_OPENING_MS)
         return;
 
     room.npcSpawn.puzzleState = RIDDLE_ROOM_COMPLETE;

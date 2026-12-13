@@ -1,6 +1,7 @@
 #include "performance.h"
 #include "native_audio.h"
 #include "dungeon/bellpuzzle.h"
+#include "dungeon/riddlepuzzle.h"
 #include "character_saves.h"
 #include "native_party.h"
 #include "controller_slots.h"
@@ -162,7 +163,8 @@ void inputStep() {
     if(!multiController) {loop();return;}
     const auto owner=selected;
     WorldEventScope scope((gameState==GAME_DUNGEON || gameState==GAME_FOREST) && !menuState.isOpen && !isCharacterSheetVisible() && !isInventoryMenuOpen() && !combat.inspecting);
-    handleButtons();synchronizeCombatViews();
+    if(!isCurrentRiddlemanDoorOpening())handleButtons();
+    synchronizeCombatViews();
     if(selected!=owner)selectController(owner);
     renderController();
 }
@@ -414,10 +416,16 @@ void advance(uint32_t elapsed) {
             const auto original=selected;
             // One clock increment per world tick, independent of client count.
             bool visited[NATIVE_WORLD_CAPACITY][MAX_ROOMS+1]{};
+            bool doorUpdated[NATIVE_WORLD_CAPACITY][MAX_ROOMS]{};
             for(uint8_t id=0;id<NATIVE_CONTROLLER_CAPACITY;++id)if(bound[id].state) {
                 selectController(id);
-                if(bound[id].connected){WorldEventScope inputScope((gameState==GAME_DUNGEON || gameState==GAME_FOREST) && !menuState.isOpen && !isCharacterSheetVisible() && !isInventoryMenuOpen() && !combat.inspecting);handleButtons();}
                 const auto room=nativeActorRoom(id);
+                if(gameState==GAME_DUNGEON && room<MAX_ROOMS && !doorUpdated[nativeWorldIndex()][room]) {
+                    doorUpdated[nativeWorldIndex()][room]=true;
+                    WorldEventScope scope;
+                    updateCurrentRiddlemanDoorSequence(nowMs);
+                }
+                if(bound[id].connected && !isCurrentRiddlemanDoorOpening()){WorldEventScope inputScope((gameState==GAME_DUNGEON || gameState==GAME_FOREST) && !menuState.isOpen && !isCharacterSheetVisible() && !isInventoryMenuOpen() && !combat.inspecting);handleButtons();}
                 if((gameState==GAME_DUNGEON || gameState==GAME_FOREST) && nativeActor(id) && nativeActor(id)->character.state==STATE_ALIVE && room<=MAX_ROOMS && !visited[nativeWorldIndex()][room]) {
                     visited[nativeWorldIndex()][room]=true;
                     WorldEventScope scope;
