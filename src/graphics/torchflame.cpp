@@ -5,17 +5,30 @@
 
 #include "data/game.h"
 #include "dungeon/roomdraw.h"
+#include "dungeon/dungeonthemes.h"
 #include "graphics/display.h"
 #include "graphics/townscene.h"
 
 namespace
 {
-constexpr uint16_t FLAME_OUTER = 0xA200;
-constexpr uint16_t FLAME_MIDDLE = 0xFBE0;
-constexpr uint16_t FLAME_INNER = 0xFE60;
-constexpr uint16_t FLAME_HOT = 0xFFDF;
+constexpr TorchFlamePalette flameDefault = {0xA200, 0xFBE0, 0xFE60, 0xFFDF};
+constexpr TorchFlamePalette flameGoblin = {0xA200, 0xFBE0, 0xFE60, 0xFFDF};
+constexpr TorchFlamePalette flameUndead = {0x03CB, 0x07B3, 0x5FFF, 0xDFFF};
+constexpr TorchFlamePalette flameAberration = {0x580F, 0xA1BC, 0xF33F, 0xFCDF};
+constexpr TorchFlamePalette flameCaverns = {0x7800, 0xC900, 0xFB20, 0xFE40};
 
 TorchAnimationClock torchClock;
+}
+
+const TorchFlamePalette& entranceTorchPalette(EncounterTheme theme)
+{
+    switch (theme) {
+        case ENCOUNTER_GOBLIN: return flameGoblin;
+        case ENCOUNTER_UNDEAD: return flameUndead;
+        case ENCOUNTER_ABERRATION: return flameAberration;
+        case ENCOUNTER_SPIDER: return flameCaverns;
+        default: return flameDefault;
+    }
 }
 
 bool advanceTorchAnimationClock(TorchAnimationClock& clock, uint32_t now)
@@ -65,6 +78,16 @@ void drawTorchFlameBackdrop(
 
 void drawTorchFlame(int16_t x, int16_t y, uint8_t frame)
 {
+    drawTorchFlame(x, y, frame, flameDefault);
+}
+
+void drawTorchFlame(int16_t x, int16_t y, uint8_t frame,
+                    const TorchFlamePalette& palette)
+{
+    const uint16_t FLAME_OUTER = palette.outer;
+    const uint16_t FLAME_MIDDLE = palette.middle;
+    const uint16_t FLAME_INNER = palette.inner;
+    const uint16_t FLAME_HOT = palette.hot;
     switch (frame % TORCH_FLAME_FRAME_COUNT)
     {
         case 0:

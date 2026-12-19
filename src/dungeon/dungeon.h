@@ -265,6 +265,7 @@ const char* roomTypeName(RoomType type);
 EncounterTheme encounterThemeForRoom(
     RoomType roomType,
     EncounterTheme dungeonTheme);
+const char* dungeonEntranceMessage(EncounterTheme theme);
 DungeonRubblePlan createDungeonRubblePlan(
     uint8_t themeRoll,
     uint8_t guaranteedMiddleRoomRoll,

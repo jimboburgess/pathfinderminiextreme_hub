@@ -2321,7 +2321,22 @@ static bool generateEntrance(DungeonRoom &room) {
   }
 
   addDoors(room);
-  return validateRoomConnectivity(room);
+  if (!validateRoomConnectivity(room)) return false;
+
+  // The authoritative room map stores only solid-wall decoration markers.
+  // Walkable floor, fountain, spawn and exit tiles keep their existing values.
+  if (room.encounterTheme != ENCOUNTER_NONE) {
+    static constexpr uint8_t candidates[][2] = {
+        {3, 4}, {5, 4}, {7, 4}, {4, 9}, {6, 9},
+        {7, 2}, {12, 2}, {7, 10}, {12, 10}, {7, 11}, {12, 11}};
+    for (uint8_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
+      const uint8_t x = candidates[i][0], y = candidates[i][1];
+      if (room.map.tiles[y][x] == TILE_WALL &&
+          (i < 3 || random(100) < 62))
+        room.map.tiles[y][x] = TILE_ENTRANCE_DECOR_WALL;
+    }
+  }
+  return true;
 }
 
 bool placeGiantSpiderEncounter(DungeonRoom &room) {

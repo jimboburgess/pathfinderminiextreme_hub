@@ -48,7 +48,8 @@ enum TileType : uint8_t {
     TILE_MEDIUM_SPIDER_START,
 
     // Traversable remains of a destroyed barrel.
-    TILE_BARREL_DEBRIS
+    TILE_BARREL_DEBRIS,
+    TILE_ENTRANCE_DECOR_WALL
   };
 
 inline bool isDungeonFloorTerrain(TileType tile)
@@ -62,7 +63,7 @@ inline bool isDungeonFloorTerrain(TileType tile)
 
 inline bool isWallLikeDungeonTile(TileType tile)
 {
-    return tile == TILE_WALL || tile == TILE_PILLAR ||
+    return tile == TILE_WALL || tile == TILE_ENTRANCE_DECOR_WALL || tile == TILE_PILLAR ||
            tile == TILE_STATUE;
 }
 

@@ -380,6 +380,6 @@ bool startNativePartyAdventure(bool forest){
   else enterDungeon();
   refreshNativePartyMenu();
  }
- travelling=false;selectController(owner);nativePartyMessage(forest?"Party entered the forest.":"Party entered the dungeon.");return true;
+ travelling=false;selectController(owner);nativePartyMessage(forest?"Party entered the forest.":dungeonEntranceMessage(dungeon.encounterTheme));return true;
 }
 }}

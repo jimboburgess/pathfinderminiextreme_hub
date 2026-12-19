@@ -2,6 +2,16 @@
 #define PATHFINDERMINIEXTREME_025_TORCHFLAME_H
 
 #include <stdint.h>
+enum EncounterTheme : uint8_t;
+
+struct TorchFlamePalette {
+    uint16_t outer;
+    uint16_t middle;
+    uint16_t inner;
+    uint16_t hot;
+};
+
+const TorchFlamePalette& entranceTorchPalette(EncounterTheme theme);
 
 constexpr uint8_t TORCH_FLAME_WIDTH = 7;
 constexpr uint8_t TORCH_FLAME_HEIGHT = 8;
@@ -22,6 +32,8 @@ uint8_t getTorchAnimationFrame(
 uint8_t getCurrentTorchAnimationFrame(uint8_t phaseOffset);
 
 void drawTorchFlame(int16_t x, int16_t y, uint8_t frame);
+void drawTorchFlame(int16_t x, int16_t y, uint8_t frame,
+                    const TorchFlamePalette& palette);
 void drawTorchFlameBackdrop(
     int16_t x,
     int16_t y,

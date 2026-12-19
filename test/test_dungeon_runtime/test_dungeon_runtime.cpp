@@ -911,7 +911,7 @@ void test_encounter_theme_selection_and_room_inheritance_are_centralized()
         TEST_ASSERT_EQUAL(theme, encounterThemeForRoom(ROOM_AMBUSH, theme));
         TEST_ASSERT_EQUAL(theme, encounterThemeForRoom(ROOM_BOSS, theme));
         TEST_ASSERT_EQUAL(
-            ENCOUNTER_NONE, encounterThemeForRoom(ROOM_ENTRANCE, theme));
+            theme, encounterThemeForRoom(ROOM_ENTRANCE, theme));
         TEST_ASSERT_EQUAL(
             ENCOUNTER_NONE, encounterThemeForRoom(ROOM_PUZZLE, theme));
         TEST_ASSERT_EQUAL(

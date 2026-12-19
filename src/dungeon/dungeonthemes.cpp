@@ -146,7 +146,7 @@ constexpr DungeonThemeDefinition themes[] = {
      pool(goblinCommon), pool(goblinElite), pool(goblinBoss),
      pool(goblinSupport), 2, 1, 0, 1, 1,
      DUNGEON_ENCOUNTER_STANDARD, true},
-    {ENCOUNTER_SPIDER, "Spider-Infested Caverns",
+    {ENCOUNTER_SPIDER, "Monster-Infested Caverns",
      pool(spiderCommon), pool(spiderElite), pool(spiderBoss),
      pool(spiderSupport), 1, 1, 0, 1, 2,
      DUNGEON_ENCOUNTER_MIXED_SPIDERS, false},

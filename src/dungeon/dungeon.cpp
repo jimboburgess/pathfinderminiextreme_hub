@@ -36,10 +36,21 @@ EncounterTheme encounterThemeForRoom(
     RoomType roomType,
     EncounterTheme dungeonTheme)
 {
-    return roomType == ROOM_COMBAT || roomType == ROOM_AMBUSH ||
+    return roomType == ROOM_ENTRANCE || roomType == ROOM_COMBAT || roomType == ROOM_AMBUSH ||
            roomType == ROOM_BOSS
         ? dungeonTheme
         : ENCOUNTER_NONE;
+}
+
+const char* dungeonEntranceMessage(EncounterTheme theme)
+{
+    switch (theme) {
+        case ENCOUNTER_GOBLIN: return "Crude banners mark the goblinoid warrens.";
+        case ENCOUNTER_UNDEAD: return "Cold torchlight fills the undead crypts.";
+        case ENCOUNTER_ABERRATION: return "The aberration depths pulse around you.";
+        case ENCOUNTER_SPIDER: return "Webs veil the monster-infested caverns.";
+        default: return "Entered dungeon.";
+    }
 }
 
 namespace
@@ -748,7 +759,7 @@ void enterDungeon()
         auto* actor=pfme::runtime::nativeActor(pfme::runtime::selectedController());
         previousPlayerPosition={actor->x,actor->y};
         backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;needsRedraw=true;
-        setGameMessage("Entered dungeon");return;
+        setGameMessage(dungeonEntranceMessage(dungeon.encounterTheme));return;
     }
 #endif
     // Entering a map must never inherit a stale encounter. Return to Town is
@@ -777,7 +788,8 @@ void enterDungeon()
     }
 
     gameState = GAME_DUNGEON;
-    setGameMessage(resumingRun ? "Resumed dungeon" : "Entered dungeon");
+    setGameMessage(resumingRun ? "Resumed dungeon" :
+                   dungeonEntranceMessage(dungeon.encounterTheme));
 
     Entity* player = getPlayerEntity(
         dungeon.entities,

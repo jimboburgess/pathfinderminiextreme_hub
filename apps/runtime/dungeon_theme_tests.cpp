@@ -1,5 +1,8 @@
 #include "dungeon/dungeon.h"
+#include "dungeon/roomgen.h"
+#include "dungeon/fountain.h"
 #include "dungeon/dungeonthemes.h"
+#include "graphics/torchflame.h"
 #include "data/game.h"
 #include "data/entities.h"
 #include "data/entityspawn.h"
@@ -20,6 +23,66 @@ namespace {
 void check(bool value, const char* message)
 {
     if (!value) throw std::runtime_error(message);
+}
+
+void testThemedEntrances()
+{
+    DungeonRoom baseline{};
+    baseline.type = ROOM_ENTRANCE;
+    baseline.east = 1;
+    populateRoomConnections(baseline);
+    generateRoom(baseline);
+    const EncounterTheme themes[] = {
+        ENCOUNTER_GOBLIN, ENCOUNTER_UNDEAD,
+        ENCOUNTER_ABERRATION, ENCOUNTER_SPIDER};
+    for (EncounterTheme theme : themes) {
+        check(encounterThemeForRoom(ROOM_ENTRANCE, theme) == theme &&
+              dungeonEntranceMessage(theme)[0] != '\0' &&
+              entranceTorchPalette(theme).outer != 0,
+              "entrance theme, message and torch palette");
+        bool varied = false;
+        uint8_t firstMap[ROOM_WIDTH * ROOM_HEIGHT]{};
+        for (uint8_t run = 0; run < 8; ++run) {
+            DungeonRoom room = baseline;
+            room.encounterTheme = theme;
+            randomSeed(901u + run * 61u + static_cast<uint8_t>(theme));
+            generateRoom(room);
+            unsigned markers = 0;
+            for (uint8_t y = 0; y < ROOM_HEIGHT; ++y)
+                for (uint8_t x = 0; x < ROOM_WIDTH; ++x) {
+                    const TileType original = baseline.map.tiles[y][x];
+                    const TileType decorated = room.map.tiles[y][x];
+                    check(decorated == original ||
+                          (original == TILE_WALL &&
+                           decorated == TILE_ENTRANCE_DECOR_WALL),
+                          "entrance decoration replaces only solid wall");
+                    markers += decorated == TILE_ENTRANCE_DECOR_WALL;
+                    const unsigned index = y * ROOM_WIDTH + x;
+                    if (run == 0) firstMap[index] = decorated;
+                    else varied |= firstMap[index] != decorated;
+                }
+            check(markers >= 3 && validateRoomConnectivity(room),
+                  "themed entrance keeps connected hallway and doors");
+            uint8_t spawnX = 0, spawnY = 0, eastX = 0, eastY = 0;
+            check(getRoomEntryPosition(room, ENTRY_START, spawnX, spawnY) &&
+                  spawnX == ENTRANCE_PLAYER_START_X &&
+                  spawnY == ENTRANCE_PLAYER_START_Y &&
+                  getRoomEntryPosition(room, ENTRY_EAST, eastX, eastY) &&
+                  room.map.tiles[eastY][eastX] == TILE_FLOOR &&
+                  placeHealingFountain(room) && room.fountain.active &&
+                  room.map.tiles[ENTRANCE_FOUNTAIN_Y]
+                                [ENTRANCE_FOUNTAIN_X] == TILE_FOUNTAIN &&
+                  room.map.tiles[2][8] == TILE_FLOOR &&
+                  room.map.tiles[2][11] == TILE_FLOOR,
+                  "spawn, east door and healing fountain stay accessible");
+            DungeonRoom replicated = room;
+            check(std::memcmp(&replicated.map, &room.map,
+                              sizeof(room.map)) == 0 &&
+                  replicated.encounterTheme == theme,
+                  "room state carries one authoritative decorative layout");
+        }
+        check(varied, "decorative layout varies between generated runs");
+    }
 }
 
 void testMartialDefinitions()
@@ -452,13 +515,14 @@ int main()
 {
     try
     {
+        testThemedEntrances();
         testMartialDefinitions();
         testHighLevelGoblinoids();
         const auto* goblins = getDungeonThemeDefinition(ENCOUNTER_GOBLIN);
         const auto* spiders = getDungeonThemeDefinition(ENCOUNTER_SPIDER);
         check(goblins && spiders, "active themes registered");
         check(std::strcmp(goblins->displayName, "Goblinoid Warrens") == 0 &&
-              std::strcmp(spiders->displayName, "Spider-Infested Caverns") == 0,
+              std::strcmp(spiders->displayName, "Monster-Infested Caverns") == 0,
               "theme display names");
         check(goblins->common.count && goblins->elite.count && goblins->boss.count &&
               spiders->common.count && spiders->elite.count && spiders->boss.count,

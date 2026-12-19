@@ -1585,7 +1585,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         for (uint8_t x = 0; x < width; ++x)
         {
             uint8_t tile = 0;
-            if (!reader.u8(tile) || tile > TILE_BARREL_DEBRIS) return false;
+            if (!reader.u8(tile) || tile > TILE_ENTRANCE_DECOR_WALL) return false;
             if (runtime.type == MultiplayerActivityType::FOREST)
                 setForestTileAuthoritative(x, y, static_cast<TileType>(tile));
             else
@@ -2280,7 +2280,7 @@ void startHostActivity(uint32_t now)
         runtime.participants[playerID].startAcked = false;
     broadcastActivityStart(now);
     setGameMessage(runtime.type == MultiplayerActivityType::DUNGEON
-        ? "Party entered dungeon." : "Party entered forest.");
+        ? dungeonEntranceMessage(dungeon.encounterTheme) : "Party entered forest.");
     MP_DEBUG("Activity started");
 }
 
@@ -3177,7 +3177,7 @@ void processActivityStart(
         }
     }
     setGameMessage(runtime.type == MultiplayerActivityType::DUNGEON
-        ? "Party entered dungeon." : "Party entered forest.");
+        ? dungeonEntranceMessage(dungeon.encounterTheme) : "Party entered forest.");
     sendActivityAckToHost(ack);
     MP_DEBUG("ACTIVITY_START received");
 }

@@ -755,6 +755,7 @@ bool tryMovePlayerAuthoritative(
         //--------------------------------------------------
 
         case TILE_WALL:
+        case TILE_ENTRANCE_DECOR_WALL:
         case TILE_PILLAR:
         case TILE_STATUE:
         case TILE_BELL_LOW:
