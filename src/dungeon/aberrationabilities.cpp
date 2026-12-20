@@ -118,10 +118,13 @@ AberrationEffect resolveAberrationContact(Entity& attacker, Entity& target,
     } else if ((attacker.monsterID == MONSTER_OTYUGH ||
                 attacker.monsterID == MONSTER_CHOKER ||
                 attacker.monsterID == MONSTER_CHUUL ||
+                attacker.monsterID == MONSTER_OWLBEAR ||
+                attacker.monsterID == MONSTER_MIMIC ||
                 attacker.monsterID == MONSTER_CLOAKER ||
                 attacker.monsterID == MONSTER_ANCIENT_ABOLETH ||
                 attacker.monsterID == MONSTER_ELDRITCH_HORROR) &&
-               !biteAttack) {
+               !biteAttack ||
+               (attacker.monsterID == MONSTER_TARRASQUE && biteAttack)) {
         const Entity* existing = getValidGrabber(target);
         if (existing && existing != &attacker) return ABERRATION_NONE;
         if (!existing && (hasCondition(target.character,
@@ -239,6 +242,8 @@ int applyAberrationConstriction(Entity& grabber) {
     if (grabber.monsterID != MONSTER_CHOKER &&
         grabber.monsterID != MONSTER_OTYUGH &&
         grabber.monsterID != MONSTER_CHUUL &&
+        grabber.monsterID != MONSTER_OWLBEAR &&
+        grabber.monsterID != MONSTER_MIMIC &&
         grabber.monsterID != MONSTER_CLOAKER &&
         grabber.monsterID != MONSTER_ANCIENT_ABOLETH &&
         grabber.monsterID != MONSTER_ELDRITCH_HORROR) return 0;

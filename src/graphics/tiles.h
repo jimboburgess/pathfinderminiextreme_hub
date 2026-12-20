@@ -49,6 +49,10 @@ enum TileType : uint8_t {
 
     // Traversable remains of a destroyed barrel.
     TILE_BARREL_DEBRIS,
+    TILE_WOODEN_CHAIR,
+    TILE_WOODEN_DRAWERS,
+    TILE_MIMIC_CHEST_SPAWN,
+    // A wall remains solid; the marker only selects synchronized entrance art.
     TILE_ENTRANCE_DECOR_WALL
   };
 
@@ -76,8 +80,8 @@ TileType getForestTile(int x, int y);
 
 extern const uint16_t grassTile[16 * 16];
 extern const uint16_t treeTile[16 * 16];
-extern const uint16_t dungeonWallTiles[3][16 * 16];
-extern const uint16_t dungeonFloorTiles[3][16 * 16];
+extern const uint16_t dungeonWallTiles[4][3][16 * 16];
+extern const uint16_t dungeonFloorTiles[4][6][16 * 16];
 extern const uint16_t dungeonRubble16x16[16 * 16];
 extern const uint16_t dungeonSpikes16x16[16 * 16];
 extern const uint16_t dungeonPillar16x16[16 * 16];
@@ -86,6 +90,8 @@ extern const uint16_t dungeonBrazier16x16[16 * 16];
 extern const uint16_t dungeonBrazierUnlit16x16[16 * 16];
 extern const uint16_t dungeonCrate16x16[16 * 16];
 extern const uint16_t dungeonBarrel16x16[16 * 16];
+extern const uint16_t dungeonChair16x16[16 * 16];
+extern const uint16_t dungeonDrawers16x16[16 * 16];
 extern const uint16_t bellLow16x16[16 * 16];
 extern const uint16_t bellMid16x16[16 * 16];
 extern const uint16_t bellHigh16x16[16 * 16];

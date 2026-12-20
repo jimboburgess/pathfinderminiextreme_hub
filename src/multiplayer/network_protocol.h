@@ -193,7 +193,9 @@ enum class MultiplayerCombatActionType : uint8_t
     END_TURN,
     DOUBLE_MOVE,
     ESCAPE_GRAB,
-    DISMISS_ILLUSIONS
+    DISMISS_ILLUSIONS,
+    SEVER_HYDRA_HEAD,
+    CAUTERIZE_HYDRA_STUMP
 };
 
 constexpr uint8_t MULTIPLAYER_COMBAT_MOVE_ACTION_USED = 0x01;

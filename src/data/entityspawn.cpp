@@ -16,6 +16,8 @@ Entity* findFreeEntity(
     for (uint8_t i = 0; i < entityCount; i++)
     {
         if (!entities[i].active) {
+            if (entities[i].type == ENTITY_CHEST &&
+                entities[i].mimicGuarded) continue;
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
             if(pfme::runtime::nativeRoomsActive() && isCombatParticipant(entities[i]))continue;
 #endif
@@ -110,6 +112,17 @@ Entity* spawnMonster(
     const uint16_t maxHP = getMonsterMaxHP(effective);
     entity->character.health.maxHP = maxHP;
     entity->character.health.currentHP = entity->character.health.maxHP;
+    if (monsterID == MONSTER_HYDRA) {
+        const uint16_t headHP = maxHP / 10 > 0 ? maxHP / 10 : 1;
+        for (uint8_t i = 0; i < 5; ++i) {
+            entity->hydra.heads[i].hp = headHP;
+            entity->hydra.heads[i].state = 0;
+        }
+    }
+    if (monsterID == MONSTER_TARRASQUE) {
+        entity->character.health.maxHP = 525;
+        entity->character.health.currentHP = 525;
+    }
 
     return entity;
 }
@@ -123,7 +136,8 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
         (variant != MONSTER_STANDARD &&
          (!(isGoblinoidMonster(monsterID) ||
             isUndeadVariantMonster(monsterID) ||
-            isAberrationVariantMonster(monsterID)) ||
+            isAberrationVariantMonster(monsterID) ||
+            isClassicVariantMonster(monsterID)) ||
           (monster->isBoss && !isAberrationVariantMonster(monsterID)))))
         return false;
 
@@ -140,10 +154,24 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
         monsterID == MONSTER_ELDER_BEHOLDER ||
         monsterID == MONSTER_ANCIENT_ABOLETH ||
         monsterID == MONSTER_ELDRITCH_HORROR ||
-        monsterID == MONSTER_ABOLETH)
+        monsterID == MONSTER_ABOLETH ||
+        monsterID == MONSTER_OWLBEAR ||
+        monsterID == MONSTER_ANKHEG ||
+        monsterID == MONSTER_BASILISK ||
+        monsterID == MONSTER_PHASE_SPIDER ||
+        monsterID == MONSTER_BULETTE ||
+        monsterID == MONSTER_DRIDER ||
+        monsterID == MONSTER_MANTICORE ||
+        monsterID == MONSTER_CHIMERA ||
+        monsterID == MONSTER_GORGON ||
+        monsterID == MONSTER_HYDRA)
     {
         entity.spriteWidth = LRGSPRITE_W;
         entity.spriteHeight = LRGSPRITE_H;
+    }
+    if (monsterID == MONSTER_TARRASQUE) {
+        entity.spriteWidth = START_W;
+        entity.spriteHeight = START_H;
     }
 
     entity.character.team = TEAM_MONSTER;
@@ -194,6 +222,11 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
             ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON;
     entity.character.equipment.equipped[weaponSlot] =
         makeItemInstance(monster->weapon);
+    if (monster->rangedWeapon != ITEM_NONE)
+        entity.character.equipment.equipped[SLOT_RANGED_WEAPON] =
+            makeItemInstance(monster->rangedWeapon);
+    if (monsterID == MONSTER_MANTICORE)
+        addCondition(entity.character, CONDITION_MANTICORE_SPIKES, 24, 0);
     entity.character.equipment.equipped[SLOT_ARMOR] =
         makeItemInstance(monster->armor);
     entity.character.equipment.equipped[SLOT_SHIELD] =
@@ -202,6 +235,9 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
     {
         entity.character.equipment.equipped[weaponSlot].enhancementBonus =
             progression.weaponEnhancement;
+        if (monster->rangedWeapon != ITEM_NONE)
+            entity.character.equipment.equipped[SLOT_RANGED_WEAPON]
+                .enhancementBonus = progression.weaponEnhancement;
         if (monster->armor != ITEM_NONE)
             entity.character.equipment.equipped[SLOT_ARMOR].enhancementBonus =
                 progression.armorEnhancement;

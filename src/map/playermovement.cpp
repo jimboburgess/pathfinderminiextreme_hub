@@ -15,6 +15,7 @@
 
 #include "dungeon/combat.h"
 #include "dungeon/furniture.h"
+#include "dungeon/mimic.h"
 #include "dungeon/npcs.h"
 #include "dungeon/riddlepuzzle.h"
 #include "dungeon/bellpuzzle.h"
@@ -510,8 +511,14 @@ bool tryMovePlayerAuthoritative(
         targetX,
         targetY);
 
+    if (revealDungeonMimicAt(dungeon, *player, targetX, targetY))
+        return false;
+
     if (isMultiplayerExplorationActive())
     {
+        if (targetEntity != nullptr &&
+            collectMimicRewardChest(*targetEntity, *player))
+            return false;
         if (targetEntity != nullptr && targetEntity != player &&
             targetEntity->type != ENTITY_MONSTER)
         {
@@ -728,6 +735,8 @@ bool tryMovePlayerAuthoritative(
             finishPlayerMovement(
                 *player, targetX, targetY, resolvedMovementCost);
 
+            revealNearbyDungeonMimic(dungeon, *player);
+
             //--------------------------------------------------
             // Redraw affected tiles.
             //--------------------------------------------------
@@ -758,6 +767,8 @@ bool tryMovePlayerAuthoritative(
         case TILE_ENTRANCE_DECOR_WALL:
         case TILE_PILLAR:
         case TILE_STATUE:
+        case TILE_WOODEN_CHAIR:
+        case TILE_WOODEN_DRAWERS:
         case TILE_BELL_LOW:
         case TILE_BELL_MID:
         case TILE_BELL_HIGH:

@@ -128,31 +128,11 @@ struct CompactDungeonRoomEntityStorage
     BellVisualRuntime bellVisual;
 };
 
-union DungeonRoomEntityStorage
+struct DungeonRoomEntityStorage
 {
-    // Inactive Stage 2 compatibility member. Normal runtime code never makes
-    // this member active; it preserves the old layout/fallback type until the
-    // compact path has been verified and Stage 3 removes it.
-    Entity legacyEntities[MAX_ENTITIES];
-    CompactDungeonRoomEntityStorage compact;
-
-    DungeonRoomEntityStorage() : compact{} {}
-    DungeonRoomEntityStorage(const DungeonRoomEntityStorage& other)
-        : compact(other.compact) {}
-    DungeonRoomEntityStorage(DungeonRoomEntityStorage&& other)
-        : compact(other.compact) {}
-    DungeonRoomEntityStorage& operator=(
-        const DungeonRoomEntityStorage& other)
-    {
-        compact = other.compact;
-        return *this;
-    }
-    DungeonRoomEntityStorage& operator=(DungeonRoomEntityStorage&& other)
-    {
-        compact = other.compact;
-        return *this;
-    }
-    ~DungeonRoomEntityStorage() { compact.~CompactDungeonRoomEntityStorage(); }
+    // Runtime persistence uses compact storage exclusively. Removing the
+    // inactive legacy member saves 832 bytes per room on ESP32.
+    CompactDungeonRoomEntityStorage compact{};
 };
 
 static_assert(sizeof(CompactDungeonRoomEntityStorage) <=
@@ -214,6 +194,7 @@ struct Dungeon {
     uint8_t entityCount = 0;
     uint8_t loadedRoom = NO_ROOM;
     bool runActive = false;
+    bool mimicGenerated = false;
     // Rolled once per new run and copied to every combat, ambush, and boss
     // room. This is separate from the loot system's DungeonTheme.
     EncounterTheme encounterTheme = ENCOUNTER_NONE;
@@ -275,7 +256,7 @@ void enterDungeon();
 void generateDungeon(
     Dungeon& dungeon,
     DungeonPuzzleGenerationStatistics* puzzleStatistics = nullptr);
-void generateRoom(DungeonRoom& room);
+void generateRoom(DungeonRoom& room, uint8_t encounterLevel);
 bool loadRoom(Dungeon& dungeon, RoomEntry entry);
 bool persistActiveDungeonRoom(Dungeon& dungeon);
 bool suspendDungeonRun(Dungeon& dungeon);

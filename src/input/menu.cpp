@@ -23,6 +23,7 @@
 #include "dungeon/aberrationabilities.h"
 #include "dungeon/actioneconomy.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/hydra.h"
 #include "forest/forest.h"
 #include "graphics/messagelog.h"
 #include "input/inventorymenu.h"
@@ -268,6 +269,27 @@ const MenuItem attackMenuItems[] =
         MENU_RANGED_ATTACK,
         nullptr,
         MENU_CLASS_ALL
+    },
+    {
+        "Sever Head",
+        "Target a Hydra head with a slashing weapon.",
+        MENU_SEVER_HYDRA_HEAD,
+        nullptr,
+        MENU_CLASS_ALL
+    },
+    {
+        "Cauterize Stump",
+        "Burn a severed Hydra neck with a flaming weapon.",
+        MENU_CAUTERIZE_HYDRA_STUMP,
+        nullptr,
+        MENU_CLASS_ALL
+    },
+    {
+        "Cauterize (Spell)",
+        "Cast fire or acid magic at a Hydra stump.",
+        MENU_CAUTERIZE_HYDRA_SPELL,
+        nullptr,
+        MENU_CLASS_ALL
     }
 };
 
@@ -292,6 +314,24 @@ Menu spellMenu =
     spellMenuItems,
     0
 };
+
+Menu hydraCauterySpellMenu = {
+    "Cauterize Stump", spellMenuItems, 0
+};
+
+static bool isHydraCauterySpell(AbilityID id)
+{
+    const Ability* ability = getAbility(id);
+    if (ability == nullptr || ability->target == TARGET_SELF ||
+        !isSpellMenuAbility(*ability) ||
+        !isAbilitySupported(id)) return false;
+    for (uint8_t i = 0; i < ability->effectCount; ++i)
+        if (ability->effects[i].effect == EFFECT_DAMAGE &&
+            (ability->effects[i].damageType == DAMAGE_FIRE ||
+             ability->effects[i].damageType == DAMAGE_ACID))
+            return true;
+    return false;
+}
 
 const MenuItem resistEnergyMenuItems[] =
 {
@@ -360,6 +400,16 @@ static void rebuildSpellMenu(const Character& character)
             abilityID
         };
     }
+}
+
+static void rebuildHydraCauterySpellMenu(const Character& character)
+{
+    rebuildSpellMenu(character);
+    uint8_t kept = 0;
+    for (uint8_t i = 0; i < spellMenu.itemCount; ++i)
+        if (isHydraCauterySpell(spellMenuItems[i].abilityID))
+            spellMenuItems[kept++] = spellMenuItems[i];
+    hydraCauterySpellMenu.itemCount = kept;
 }
 
 //
@@ -1337,6 +1387,29 @@ void menuActivate()
             else
                 beginOutOfCombatAttack(COMBAT_ATTACK_RANGED);
             break;
+
+        case MENU_SEVER_HYDRA_HEAD:
+            closeMenu();
+            beginPlayerSeverHydraHead();
+            break;
+
+        case MENU_CAUTERIZE_HYDRA_STUMP:
+            closeMenu();
+            beginPlayerCauterizeHydraStump();
+            break;
+
+        case MENU_CAUTERIZE_HYDRA_SPELL:
+        {
+            Character* character = getMenuCharacter();
+            if (character == nullptr) break;
+            rebuildHydraCauterySpellMenu(*character);
+            if (hydraCauterySpellMenu.itemCount == 0) {
+                setGameMessage("No fire or acid spell available.");
+                break;
+            }
+            pushMenu(&hydraCauterySpellMenu);
+            break;
+        }
 
         case MENU_CAST_ABILITY:
 
@@ -2332,6 +2405,79 @@ bool isMenuItemVisible(MenuAction action)
                     canUseStandardAction(getCurrentCombatant()->turn)) &&
                    getEquippedRangedWeapon(*character) != nullptr;
 
+        case MENU_SEVER_HYDRA_HEAD:
+        {
+            if (!isPlayerCombatTurn() || !canCharacterAct(*character) ||
+                !canUseStandardAction(getCurrentCombatant()->turn)) return false;
+            const Weapon* weapon = getEquippedMeleeWeapon(*character);
+            if (weapon == nullptr || weapon->damageType != DAMAGE_SLASHING)
+                return false;
+            uint8_t entityCount = 0;
+            Entity* entities = getActiveMapEntities(entityCount);
+            Entity* player = getCurrentCombatant();
+            for (uint8_t i = 0; entities != nullptr && i < entityCount; ++i)
+                if (entities[i].monsterID == MONSTER_HYDRA &&
+                    entities[i].active && entities[i].revealedToPlayer &&
+                    entities[i].character.state == STATE_ALIVE &&
+                    firstLivingHydraHead(entities[i]) >= 0 &&
+                    getEntityGridDistance(*player, entities[i]) <= 1)
+                    return true;
+            return false;
+        }
+
+        case MENU_CAUTERIZE_HYDRA_STUMP:
+        {
+            if (!isPlayerCombatTurn() || !canCharacterAct(*character) ||
+                !canUseStandardAction(getCurrentCombatant()->turn)) return false;
+            const ItemInstance& item = character->equipment.equipped[
+                SLOT_MELEE_WEAPON];
+            if (!hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) &&
+                !hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST))
+                return false;
+            uint8_t entityCount = 0;
+            Entity* entities = getActiveMapEntities(entityCount);
+            Entity* player = getCurrentCombatant();
+            for (uint8_t i = 0; entities != nullptr && i < entityCount; ++i)
+                if (entities[i].monsterID == MONSTER_HYDRA &&
+                    entities[i].active && entities[i].revealedToPlayer &&
+                    entities[i].character.state == STATE_ALIVE &&
+                    firstHydraStump(entities[i]) >= 0 &&
+                    getEntityGridDistance(*player, entities[i]) <= 1)
+                    return true;
+            return false;
+        }
+
+        case MENU_CAUTERIZE_HYDRA_SPELL:
+        {
+            if (!isPlayerCombatTurn() || !canCharacterAct(*character) ||
+                !canUseStandardAction(getCurrentCombatant()->turn)) return false;
+            uint8_t count = 0;
+            Entity* entities = getActiveMapEntities(count);
+            bool stump = false;
+            for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                stump |= entities[i].active && entities[i].revealedToPlayer &&
+                    entities[i].monsterID == MONSTER_HYDRA &&
+                    firstHydraStump(entities[i]) >= 0;
+            if (!stump) return false;
+            if (character->characterClass == CLASS_CLERIC) {
+                for (uint16_t id = ABILITY_NONE + 1; id < ABILITY_MAX; ++id)
+                    if (isHydraCauterySpell(static_cast<AbilityID>(id)) &&
+                        getAbility(static_cast<AbilityID>(id))->type ==
+                            ABILITY_DIVINE &&
+                        getAbility(static_cast<AbilityID>(id))->level <=
+                            getClericSpellAccessLevel(*character))
+                        return true;
+            } else {
+                for (uint8_t i = 0;
+                     i < character->magic.knownAbilityCount &&
+                     i < MAX_KNOWN_ABILITIES;
+                     ++i)
+                    if (isHydraCauterySpell(
+                            character->magic.knownAbilities[i])) return true;
+            }
+            return false;
+        }
+
         case MENU_CAST_SPELL:
             return (isPlayerCombatTurn() ||
                     (!combat.active &&
@@ -2498,5 +2644,6 @@ bool isMenuItemEnabled(MenuAction action)
 // MenuState is owned directly by ControllerState and borrowed by the adapter.
 PFME_CONTEXT_FIELD(spellMenuItems);
 PFME_CONTEXT_FIELD(spellMenu);
+PFME_CONTEXT_FIELD(hydraCauterySpellMenu);
 PFME_CONTEXT_FIELD(menuBodyScratch);
 #endif

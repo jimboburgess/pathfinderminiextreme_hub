@@ -8,7 +8,7 @@ from pfme_accounts.invitations import issue
 from pfme_accounts.models import Invitation
 
 class Command(BaseCommand):
-    help='Create/list/revoke single-use 48-hour invitations. Share links privately.'
+    help='Create/list/revoke single-use 30-day invitations. Share links privately.'
     def add_arguments(self,p):
         p.add_argument('operation',choices=['create','list','revoke'])
         p.add_argument('value',nargs='?')
@@ -17,7 +17,7 @@ class Command(BaseCommand):
         if op=='create':
             try:invite,token=issue(value or '')
             except ValidationError as e:raise CommandError('; '.join(e.messages))
-            self.stdout.write('Invitation '+str(invite.pk)+' (48 hours). Synchronize native admission before sharing.')
+            self.stdout.write('Invitation '+str(invite.pk)+' (30 days). Synchronize native admission before sharing.')
             self.stdout.write(settings.ORIGIN+'/accounts/register/#'+token)
             return
         if op=='revoke':

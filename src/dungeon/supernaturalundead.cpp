@@ -260,16 +260,24 @@ bool hasUndeadSourceSave(const Character& target, ConditionType type,
 
 bool advanceSupernaturalConditionsAtTurnStart(Character& character)
 {
-    const bool actionPrevented = !canCharacterAct(character) ||
+    const PetrificationTurnResult petrification =
+        resolvePetrificationTurn(character,
+            hasCondition(character, CONDITION_PARTIAL_PETRIFICATION) ||
+            hasCondition(character, CONDITION_FULL_PETRIFICATION)
+                ? rollDie(20) : 0);
+    const bool actionPrevented = petrification.actionPrevented ||
+        !canCharacterAct(character) ||
         (hasCondition(character, CONDITION_CONFUSED) && rollDie(3) == 1);
     const ConditionType effects[] = {CONDITION_PARALYZED,
         CONDITION_FRIGHTENED, CONDITION_SICKENED, CONDITION_LIFE_DRAIN,
-        CONDITION_CONFUSED};
+        CONDITION_CONFUSED, CONDITION_PETRIFICATION_IMMUNE};
     for (ConditionType type : effects) {
         Condition* condition = getCondition(character, type);
         if (condition == nullptr || condition->roundsRemaining <= 0) continue;
         if (--condition->roundsRemaining == 0)
             removeCondition(character, type);
     }
+    if (petrification.wasFull && petrification.recovered)
+        addCondition(character, CONDITION_PETRIFICATION_IMMUNE, 0, 3);
     return actionPrevented;
 }

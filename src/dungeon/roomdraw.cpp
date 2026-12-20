@@ -7,6 +7,10 @@
 #include "config.h"
 #include "graphics/display.h"
 #include "graphics/tiles.h"
+#include "graphics/dungeonstone.h"
+#include "graphics/dungeonart.h"
+#include "roomdecor.h"
+#include "dungeonlighting.h"
 #include "graphics/elementalvisual.h"
 #include "graphics/torchflame.h"
 #include "characters/sheet.h"
@@ -29,6 +33,71 @@ constexpr uint16_t COLOR_VOID = ST77XX_BLACK;
 
 namespace
 {
+DungeonLightTile lightFor(const DungeonRoom& room, int tileX, int tileY)
+{
+  const EncounterTheme theme = dungeon.encounterTheme == ENCOUNTER_NONE
+      ? room.encounterTheme : dungeon.encounterTheme;
+  return dungeonLightForTile(room, theme,
+      static_cast<uint8_t>(tileX), static_cast<uint8_t>(tileY),
+      getCurrentTorchAnimationFrame(0),
+      static_cast<uint8_t>((millis() / 450u) & 7u));
+}
+
+void drawLitBitmap(const DungeonRoom& room, int tileX, int tileY,
+                   const uint16_t* bitmap)
+{
+  const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+  if (gameState != GAME_DUNGEON) {
+    tft.drawRGBBitmap(x, y, bitmap, TILE_SIZE, TILE_SIZE);
+    return;
+  }
+  const DungeonLightTile light = lightFor(room, tileX, tileY);
+  uint16_t pixels[TILE_SIZE * TILE_SIZE];
+  for (int py = 0; py < TILE_SIZE; ++py)
+    for (int px = 0; px < TILE_SIZE; ++px) {
+      const int index = py * TILE_SIZE + px;
+      pixels[index] = shadeDungeonLightPixel(light,
+          pgm_read_word(&bitmap[index]), x + px, y + py);
+    }
+  tft.drawRGBBitmap(x, y, pixels, TILE_SIZE, TILE_SIZE);
+}
+
+void drawLitSprite(const DungeonRoom& room, int tileX, int tileY,
+                   const uint16_t* sprite)
+{
+  const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+  if (gameState != GAME_DUNGEON) {
+    drawSpriteTransparent(x, y, sprite);
+    return;
+  }
+  const DungeonLightTile light = lightFor(room, tileX, tileY);
+  tft.startWrite();
+  for (int py = 0; py < TILE_SIZE; ++py)
+    for (int px = 0; px < TILE_SIZE; ++px) {
+      const uint16_t color = pgm_read_word(&sprite[py * TILE_SIZE + px]);
+      if (color != 0xF81F)
+        tft.writePixel(x + px, y + py,
+            shadeDungeonLightPixel(light, color, x + px, y + py));
+    }
+  tft.endWrite();
+}
+
+const uint16_t* floorStone(const DungeonRoom& room, int tileX, int tileY)
+{
+  return dungeonFloorTiles[dungeonStoneThemeIndex(
+      dungeon.encounterTheme, room.encounterTheme)][dungeonFloorStoneVariant(
+      dungeonStoneSeed(dungeon), dungeonStoneRoomKey(room),
+      static_cast<uint8_t>(tileX), static_cast<uint8_t>(tileY))];
+}
+
+const uint16_t* wallStone(const DungeonRoom& room, int tileX, int tileY)
+{
+  return dungeonWallTiles[dungeonStoneThemeIndex(
+      dungeon.encounterTheme, room.encounterTheme)][dungeonWallStoneVariant(
+      dungeonStoneSeed(dungeon), dungeonStoneRoomKey(room),
+      static_cast<uint8_t>(tileX), static_cast<uint8_t>(tileY))];
+}
+
 constexpr uint8_t NUMBER_DIGIT_ROWS[10][5] = {
   {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7},
   {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7},
@@ -85,12 +154,11 @@ void drawNumberTile(const DungeonRoom& room, int tileX, int tileY)
   drawCarvedDigit(x + 5, y + 3, digit, ST77XX_WHITE);
 }
 
-void drawNumberCluePlaque(int tileX, int tileY)
+void drawNumberCluePlaque(const DungeonRoom& room, int tileX, int tileY)
 {
   const int x = tileX * TILE_SIZE;
   const int y = tileY * TILE_SIZE;
-  tft.drawRGBBitmap(x, y, dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                    TILE_SIZE, TILE_SIZE);
+  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
   tft.fillRect(x + 2, y + 13, 12, 3, 0x3186);
   tft.fillRect(x + 4, y + 11, 8, 3, 0x632C);
   tft.fillRoundRect(x + 2, y + 1, 12, 11, 2, 0xA514);
@@ -796,6 +864,12 @@ void drawBertramDesk(
   tft.fillRect(x, y + 4, 16, 9, palette.woodDark);
   tft.fillRect(x, y + 2, 16, 8, palette.wood);
   tft.drawFastHLine(x, y + 2, 16, palette.woodLight);
+  // Thin worn plank seams and scratches follow the same upper-left light.
+  tft.drawFastHLine(x + 1, y + 5, 14, palette.woodDark);
+  tft.drawFastHLine(x + 3, y + 6, 5, palette.woodLight);
+  tft.drawFastHLine(x + 10, y + 4, 4, palette.woodLight);
+  tft.drawPixel(x + 4, y + 8, palette.woodDark);
+  tft.drawPixel(x + 12, y + 7, palette.woodDark);
   tft.drawFastHLine(x + 2, y + 9, 12, palette.woodDark);
   tft.drawFastVLine(x + (leftHalf ? 2 : 13), y + 10, 6, palette.woodDark);
   tft.drawPixel(x + 5 + ((tangent * 3) % 6), y + 7, palette.woodLight);
@@ -1144,9 +1218,7 @@ void drawHealingFountainTile(const DungeonRoom& room, int tileX, int tileY)
   const uint16_t water = fountain->used ? COLOR_FOUNTAIN_SPENT : COLOR_FOUNTAIN_WATER;
   const uint16_t highlight = fountain->used ? COLOR_FOUNTAIN_STONE_DARK : COLOR_FOUNTAIN_WATER_LIGHT;
 
-  tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                    dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                    TILE_SIZE, TILE_SIZE);
+  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
 
   const auto rect = [&](int x, int y, int w, int h, uint16_t color) {
     drawFountainCanvasRect(tileX, tileY, localX, localY, TILE_SIZE,
@@ -1429,6 +1501,76 @@ static bool isEntranceDecorFloorTile(const DungeonRoom& room, int x, int y)
       room.map.tiles[y][x + 1] == TILE_ENTRANCE_DECOR_WALL;
 }
 
+static bool isEnvironmentalAnimationTile(const DungeonRoom& room, int x, int y)
+{
+  if (isHealingFountainTile(room, x, y)) return true;
+  if (room.type == ROOM_ENTRANCE)
+    return room.map.tiles[y][x] == TILE_ENTRANCE_DECOR_WALL ||
+        isEntranceDecorFloorTile(room, x, y);
+  return ordinaryRoomDecoration(dungeon, room,
+      static_cast<uint8_t>(x), static_cast<uint8_t>(y)) != nullptr;
+}
+
+static void drawEnvironmentalAccent(const DungeonRoom& room, int tileX, int tileY)
+{
+  if (gameState != GAME_DUNGEON) return;
+  const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+  const uint8_t phase = static_cast<uint8_t>(
+      (millis() / 450u + tileX * 3 + tileY * 5) % 3u);
+  if (isHealingFountainTile(room, tileX, tileY)) {
+    const int ripple = 3 + ((tileX + tileY + phase * 2) % 8);
+    tft.drawFastHLine(x + ripple, y + 9 + phase, 3, 0x4DFF);
+    tft.drawPixel(x + 12 - phase, y + 5 + phase * 2, 0xBFFF);
+    if (phase == 1) tft.drawPixel(x + 5, y + 3, 0xD7FF);
+    return;
+  }
+
+  if (isDungeonTorchTile(room, tileX, tileY)) {
+    const TorchFlamePalette& palette = entranceTorchPalette(
+        dungeon.encounterTheme == ENCOUNTER_NONE
+            ? room.encounterTheme : dungeon.encounterTheme);
+    tft.drawPixel(x + 7 - phase, y + 4 - phase, palette.inner);
+    if (phase == 2) tft.drawPixel(x + 9, y + 1, palette.middle);
+  }
+  if (!isEnvironmentalAnimationTile(room, tileX, tileY)) return;
+
+  const EncounterTheme theme = dungeon.encounterTheme == ENCOUNTER_NONE
+      ? room.encounterTheme : dungeon.encounterTheme;
+  const bool wall = room.map.tiles[tileY][tileX] == TILE_WALL ||
+      room.map.tiles[tileY][tileX] == TILE_ENTRANCE_DECOR_WALL;
+  switch (theme) {
+    case ENCOUNTER_UNDEAD:
+      tft.drawPixel(x + 4 + phase * 2, y + 10 - phase, 0x4475);
+      if (!wall) tft.drawFastHLine(x + 2 + phase, y + 13, 5, 0x4A2D);
+      break;
+    case ENCOUNTER_ABERRATION:
+      if (wall) {
+        tft.drawPixel(x + 5 + phase, y + 8, phase == 1 ? 0xA414 : 0x72B0);
+        const bool eye = room.type == ROOM_ENTRANCE
+            ? (tileX * 5 + tileY * 3) % 3 == 0
+            : ordinaryRoomDecoration(dungeon, room,
+                  static_cast<uint8_t>(tileX),
+                  static_cast<uint8_t>(tileY)) == dungeonGrowthEye16x16;
+        if (eye && (millis() / 1200u + tileX + tileY * 2) % 7u == 0u)
+          tft.drawFastHLine(x + 6, y + 7, 4, 0x3909);
+      } else {
+        tft.drawPixel(x + 5 + phase * 2, y + 10 - (phase & 1), 0x7C66);
+        if (phase == 2) tft.drawPixel(x + 9, y + 9, 0xB60A);
+      }
+      break;
+    case ENCOUNTER_SPIDER:
+      if (wall) {
+        tft.drawPixel(x + 4 + phase, y + 5 + (phase & 1), 0x9CB1);
+      } else {
+        tft.drawPixel(x + 6 + phase, y + 8, phase == 1 ? 0xD6B6 : 0x9CF2);
+        if ((tileX + tileY) % 3 == 0)
+          tft.drawPixel(x + 11 - phase, y + 3 + phase, 0xAD53);
+      }
+      break;
+    default: break;
+  }
+}
+
 void requestDungeonTorchAnimationRedraw()
 {
   if (gameState != GAME_DUNGEON || menuState.isOpen ||
@@ -1443,9 +1585,27 @@ void requestDungeonTorchAnimationRedraw()
     for (int tileX = 0; tileX < ROOM_WIDTH; ++tileX)
       if (isDungeonTorchTile(room, tileX, tileY) ||
           isBertramStudyAnimatedTile(room, tileX, tileY) ||
-          (room.encounterTheme == ENCOUNTER_ABERRATION &&
-           isEntranceDecorFloorTile(room, tileX, tileY)))
+          isHealingFountainTile(room, tileX, tileY))
         markTileDirty(tileX, tileY);
+
+  // The existing queue holds 32 tiles. Rotate through lit tiles over flame
+  // frames instead of requesting a full-room redraw or starving later tiles.
+  const int tileCount = ROOM_WIDTH * ROOM_HEIGHT;
+  const int first = static_cast<int>(
+      ((millis() / TORCH_FLAME_FRAME_DURATION_MS) * 29u) % tileCount);
+  const EncounterTheme theme = dungeon.encounterTheme == ENCOUNTER_NONE
+      ? room.encounterTheme : dungeon.encounterTheme;
+  for (int offset = 0; offset < tileCount &&
+       dirtyTileCount < MAX_DIRTY_TILES; ++offset) {
+    const int index = (first + offset) % tileCount;
+    const int x = index % ROOM_WIDTH, y = index / ROOM_WIDTH;
+    if (isEnvironmentalAnimationTile(room, x, y) ||
+        dungeonLightForTile(room, theme,
+            static_cast<uint8_t>(x), static_cast<uint8_t>(y),
+            getCurrentTorchAnimationFrame(0),
+            static_cast<uint8_t>((millis() / 450u) & 7u)).count != 0)
+      markTileDirty(x, y);
+  }
 }
 
 static void drawDungeonWallTorch(
@@ -1492,71 +1652,49 @@ static void drawDungeonWallTorch(
   tft.drawFastHLine(x + 5, y + 13, 3, 0x39E7);
   const uint8_t frame = getCurrentTorchAnimationFrame(
       static_cast<uint8_t>((tileX + tileY * 2) & 3));
-  if (room.type == ROOM_ENTRANCE)
-    drawTorchFlame(x + 4, y + 1, frame,
-                   entranceTorchPalette(room.encounterTheme));
-  else
-    drawTorchFlame(x + 4, y + 1, frame);
+  const EncounterTheme theme = dungeon.encounterTheme == ENCOUNTER_NONE
+      ? room.encounterTheme : dungeon.encounterTheme;
+  drawTorchFlame(x + 4, y + 1, frame, entranceTorchPalette(theme));
 }
 
-void drawTile(int tileX, int tileY, TileType tile) {
+void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
   uint16_t color = COLOR_VOID;
 
   switch (tile) {
     case TILE_WALL:
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonWallTiles[(tileX * 7 + tileY * 11) % 3],
-                        TILE_SIZE, TILE_SIZE);
+      drawLitBitmap(room, tileX, tileY, wallStone(room, tileX, tileY));
       return;
 
     case TILE_FLOOR:
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
       return;
 
     case TILE_RUBBLE:
       // The supplied rubble art is transparent, so retain the regular floor
       // beneath its broken-stone overlay rather than drawing magenta pixels.
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
-      drawSpriteTransparent(
-          tileX * TILE_SIZE, tileY * TILE_SIZE, dungeonRubble16x16);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitSprite(room, tileX, tileY, dungeonRubble16x16);
       return;
 
     case TILE_BARREL_DEBRIS:
     {
-      const int x = tileX * TILE_SIZE;
-      const int y = tileY * TILE_SIZE;
-      tft.drawRGBBitmap(x, y,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
-      constexpr uint16_t woodDark = 0x59C3;
-      constexpr uint16_t wood = 0x9B66;
-      constexpr uint16_t woodLight = 0xCC89;
-      tft.fillRect(x + 2, y + 10, 7, 2, wood);
-      tft.drawFastHLine(x + 4, y + 9, 7, woodLight);
-      tft.fillRect(x + 9, y + 12, 5, 2, woodDark);
-      tft.drawLine(x + 3, y + 13, x + 8, y + 7, woodDark);
-      tft.drawLine(x + 11, y + 10, x + 13, y + 7, wood);
-      tft.drawPixel(x + 6, y + 13, woodLight);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitSprite(room, tileX, tileY, dungeonBarrelDebris16x16);
       return;
     }
 
     case TILE_PILLAR:
       // Pillars are transparent blocking dressing over the normal floor.
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
-      drawSpriteTransparent(
-          tileX * TILE_SIZE, tileY * TILE_SIZE, dungeonPillar16x16);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitSprite(room, tileX, tileY, dungeonPillar16x16);
       return;
 
     case TILE_STATUE:
     case TILE_BRAZIER:
     case TILE_CRATE:
     case TILE_BARREL:
+    case TILE_WOODEN_CHAIR:
+    case TILE_WOODEN_DRAWERS:
     case TILE_BELL_LOW:
     case TILE_BELL_MID:
     case TILE_BELL_HIGH:
@@ -1568,6 +1706,10 @@ void drawTile(int tileX, int tileY, TileType tile) {
         furnishing = dungeonCrate16x16;
       else if (tile == TILE_BARREL)
         furnishing = dungeonBarrel16x16;
+      else if (tile == TILE_WOODEN_CHAIR)
+        furnishing = dungeonChair16x16;
+      else if (tile == TILE_WOODEN_DRAWERS)
+        furnishing = dungeonDrawers16x16;
       else if (tile == TILE_BELL_LOW)
         furnishing = bellLow16x16;
       else if (tile == TILE_BELL_MID)
@@ -1575,33 +1717,24 @@ void drawTile(int tileX, int tileY, TileType tile) {
       else if (tile == TILE_BELL_HIGH)
         furnishing = bellHigh16x16;
 
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
-      drawSpriteTransparent(
-          tileX * TILE_SIZE, tileY * TILE_SIZE, furnishing);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitSprite(room, tileX, tileY, furnishing);
       return;
     }
 
     case TILE_BELL_LISTEN_RUNE:
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
-      drawSpriteTransparent(
-          tileX * TILE_SIZE, tileY * TILE_SIZE, bellListenRune16x16);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitSprite(room, tileX, tileY, bellListenRune16x16);
         tft.drawRoundRect(tileX*TILE_SIZE+1,tileY*TILE_SIZE+1,14,14,2,ST77XX_WHITE);
       return;
 
     case TILE_DOOR:
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonDoor16x16, TILE_SIZE, TILE_SIZE);
+      drawLitBitmap(room, tileX, tileY, dungeonDoor16x16);
       return;
 
     case TILE_TRAP:
       // A trap marker is a hidden feature, not visible terrain.
-      tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                        dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                        TILE_SIZE, TILE_SIZE);
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
       return;
 
     case TILE_FOUNTAIN:
@@ -1631,15 +1764,6 @@ struct EntrancePixelSprite {
 static constexpr EntrancePixelSprite entranceBanner = {{
   0x1FF8,0x1FF8,0x0FF0,0x0FF0,0x0FF0,0x0FF0,0x0FF0,0x0FF0,
   0x0FF0,0x0FF0,0x0FF0,0x0FF0,0x0DB0,0x0DB0,0x0920,0x0000}, 0xA003};
-static constexpr EntrancePixelSprite entranceSkull = {{
-  0x0000,0x03C0,0x0FF0,0x1FF8,0x1FF8,0x1FF8,0x1FF8,0x1FF8,
-  0x1FF8,0x0FF0,0x07E0,0x07E0,0x0660,0x0660,0x0000,0x0000}, 0xD6BA};
-static constexpr EntrancePixelSprite entranceGrowth = {{
-  0x0000,0x0010,0x0098,0x0198,0x0358,0x07D8,0x0FB0,0x0FF0,
-  0x1FF8,0x3FFC,0x7FFE,0x3FFC,0x1FF8,0x0FF0,0x07E0,0x0000}, 0x797B};
-static constexpr EntrancePixelSprite entranceWeb = {{
-  0xFFFF,0x8001,0x4102,0x2244,0x1488,0x0A50,0x05A0,0x03C0,
-  0x03C0,0x05A0,0x0A50,0x1488,0x2244,0x4102,0x8001,0xFFFF}, 0xBDF7};
 
 static void drawEntrancePixelSprite(int x, int y,
                                     const EntrancePixelSprite& sprite)
@@ -1659,54 +1783,20 @@ static void drawEntranceWallDecor(const DungeonRoom& room, int tileX, int tileY)
       if (kind == 0) {
         drawEntrancePixelSprite(x, y, entranceBanner);
         tft.drawFastVLine(x + 7, y + 3, 7, 0xFBA0);
-      } else if (kind == 1) {
-        // A crude rack with two crossed weapons.
-        tft.fillRect(x + 2, y + 10, 12, 2, 0x79E3);
-        tft.drawLine(x + 4, y + 3, x + 11, y + 13, 0xC5F6);
-        tft.drawLine(x + 12, y + 3, x + 5, y + 13, 0xC5F6);
-        tft.drawFastHLine(x + 3, y + 9, 4, 0xA9A4);
-      } else {
-        tft.fillCircle(x + 8, y + 8, 5, 0x62A8);
-        tft.drawCircle(x + 8, y + 8, 5, 0xBDF7);
-        tft.drawFastVLine(x + 8, y + 4, 8, 0xCDA8);
-      }
+      } else drawLitSprite(room, tileX, tileY, kind == 1
+          ? dungeonRack16x16 : dungeonShield16x16);
       break;
     case ENCOUNTER_UNDEAD:
-      if (kind == 0) {
-        drawEntrancePixelSprite(x, y, entranceSkull);
-        tft.fillRect(x + 5, y + 6, 2, 2, 0x18E3);
-        tft.fillRect(x + 10, y + 6, 2, 2, 0x18E3);
-      } else if (kind == 1) {
-        drawEntrancePixelSprite(x, y, entranceWeb);
-      } else {
-        tft.drawLine(x + 3, y + 1, x + 8, y + 7, 0x4208);
-        tft.drawLine(x + 8, y + 7, x + 5, y + 14, 0x4208);
-        tft.drawLine(x + 8, y + 7, x + 13, y + 11, 0x632C);
-      }
+      drawLitSprite(room, tileX, tileY, kind == 0 ? dungeonSkull16x16
+          : kind == 1 ? dungeonWeb16x16 : dungeonBones16x16);
       break;
     case ENCOUNTER_ABERRATION:
-      if (kind == 0) {
-        tft.fillRoundRect(x + 2, y + 4, 12, 8, 4, 0x915C);
-        tft.fillCircle(x + 8, y + 8, 3, 0xDF3F);
-        tft.fillCircle(x + 8, y + 8, 1, 0x18C3);
-      } else {
-        drawEntrancePixelSprite(x, y, entranceGrowth);
-        tft.drawLine(x + 4, y + 11, x + 10, y + 5, 0x03E8);
-        tft.drawPixel(x + 11, y + 8, 0xA7F2);
-      }
+      drawLitSprite(room, tileX, tileY, kind == 0
+          ? dungeonGrowthEye16x16 : dungeonGrowth16x16);
       break;
     case ENCOUNTER_SPIDER:
-      if (kind == 0) {
-        drawEntrancePixelSprite(x, y, entranceWeb);
-      } else if (kind == 1) {
-        tft.drawLine(x + 3, y + 2, x + 8, y + 13, 0x78E4);
-        tft.drawLine(x + 7, y + 1, x + 12, y + 12, 0xA969);
-        tft.drawLine(x + 11, y + 2, x + 14, y + 10, 0x78E4);
-      } else {
-        tft.drawLine(x + 2, y + 12, x + 11, y + 4, 0xD6BA);
-        tft.drawLine(x + 5, y + 5, x + 12, y + 13, 0xD6BA);
-        tft.drawCircle(x + 12, y + 4, 2, 0xD6BA);
-      }
+      drawLitSprite(room, tileX, tileY, kind == 0 ? dungeonWeb16x16
+          : kind == 1 ? dungeonWebAlt16x16 : dungeonClaws16x16);
       break;
     default: break;
   }
@@ -1720,50 +1810,36 @@ static void drawEntranceFloorDecor(const DungeonRoom& room, int tileX, int tileY
   const uint8_t kind = static_cast<uint8_t>((tileX + tileY * 7) % 3);
   switch (room.encounterTheme) {
     case ENCOUNTER_GOBLIN:
-      if (alcove) drawSpriteTransparent(x, y, kind == 0
+      if (alcove) drawLitSprite(room, tileX, tileY, kind == 0
           ? dungeonBarrel16x16 : dungeonCrate16x16);
-      else {
-        tft.drawLine(x + 3, y + 11, x + 11, y + 5, 0xBDF7);
-        tft.drawFastHLine(x + 2, y + 12, 6, 0x9A45);
-        tft.drawPixel(x + 12, y + 11, 0xD6BA);
-      }
+      else drawLitSprite(room, tileX, tileY, kind == 0
+          ? dungeonJunkAlt16x16 : dungeonJunk16x16);
       break;
     case ENCOUNTER_UNDEAD:
-      if (alcove) {
-        // Stone sarcophagus and wooden coffin alternate in the lower alcove.
-        const uint16_t body = kind == 0 ? 0x7BEF : 0x69C3;
-        tft.fillRoundRect(x + 2, y + 2, 12, 13, 2, body);
-        tft.drawRoundRect(x + 2, y + 2, 12, 13, 2, 0xBDF7);
-        tft.drawFastVLine(x + 8, y + 5, 6, 0x4208);
-      } else {
-        tft.drawLine(x + 3, y + 10, x + 12, y + 12, 0xD6BA);
-        tft.fillCircle(x + 5, y + 8, 2, 0xD6BA);
-        tft.fillCircle(x + 12, y + 8, 2, 0xD6BA);
-      }
+      drawLitSprite(room, tileX, tileY, alcove
+          ? (kind == 0 ? dungeonSarcophagus16x16
+              : kind == 1 ? dungeonCoffin16x16 : dungeonUrn16x16)
+          : (kind == 0 ? dungeonSkull16x16
+              : kind == 1 ? dungeonBones16x16 : dungeonBonesAlt16x16));
       break;
     case ENCOUNTER_ABERRATION:
     {
       const bool bright = (getCurrentTorchAnimationFrame(
           static_cast<uint8_t>(tileX + tileY)) & 1) != 0;
-      tft.fillCircle(x + 5, y + 11, 3, bright ? 0x05A0 : 0x03E0);
-      tft.fillCircle(x + 9, y + 12, 3, 0x03C0);
-      tft.fillCircle(x + 12, y + 10, 2, 0x6F8B);
+      drawLitSprite(room, tileX, tileY, kind == 0
+          ? dungeonSlimeAlt16x16 : dungeonSlime16x16);
+      if (bright) tft.drawPixel(x + 7, y + 11, 0x8C86);
       if (alcove) {
         tft.fillTriangle(x + 7, y + 3, x + 3, y + 12,
-                         x + 11, y + 12, bright ? 0xC2FF : 0x819F);
-        tft.drawPixel(x + 7, y + 4, 0xE7FF);
+                         x + 11, y + 12, bright ? 0xA4B4 : 0x7BF1);
+        tft.drawPixel(x + 7, y + 4, 0xC5D8);
       }
       break;
     }
     case ENCOUNTER_SPIDER:
-      if (alcove) {
-        tft.fillCircle(x + 7, y + 9, 4, 0xC618);
-        tft.drawCircle(x + 7, y + 9, 5, 0x6B4D);
-        tft.drawPixel(x + 5, y + 7, 0xEF7D);
-      } else {
-        tft.drawLine(x + 2, y + 11, x + 10, y + 6, 0xC5D6);
-        tft.drawLine(x + 8, y + 12, x + 13, y + 8, 0xA534);
-      }
+      drawLitSprite(room, tileX, tileY, alcove
+          ? (kind == 0 ? dungeonEggSacAlt16x16 : dungeonEggSac16x16)
+          : (kind == 0 ? dungeonClawsAlt16x16 : dungeonClaws16x16));
       break;
     default: break;
   }
@@ -1780,26 +1856,28 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
   if (room.map.tiles[tileY][tileX] == TILE_NUMBER_PUZZLE)
     drawNumberTile(room, tileX, tileY);
   else if (room.map.tiles[tileY][tileX] == TILE_NUMBER_CLUE_PLAQUE)
-    drawNumberCluePlaque(tileX, tileY);
+    drawNumberCluePlaque(room, tileX, tileY);
   else if (isHealingFountainTile(room, tileX, tileY))
     drawHealingFountainTile(room, tileX, tileY);
   else if (room.map.tiles[tileY][tileX] == TILE_BRAZIER &&
            getBrazierPuzzleIndexAt(room, tileX, tileY) >= 0)
   {
-    tft.drawRGBBitmap(tileX * TILE_SIZE, tileY * TILE_SIZE,
-                      dungeonFloorTiles[(tileX * 13 + tileY * 5) % 3],
-                      TILE_SIZE, TILE_SIZE);
-    drawSpriteTransparent(
-        tileX * TILE_SIZE, tileY * TILE_SIZE,
-        getBrazierSpriteForRoomTile(room, tileX, tileY));
+    drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+    drawLitSprite(room, tileX, tileY,
+                  getBrazierSpriteForRoomTile(room, tileX, tileY));
   }
   else if (room.type == ROOM_ENTRANCE &&
            room.map.tiles[tileY][tileX] == TILE_ENTRANCE_DECOR_WALL) {
-    drawTile(tileX, tileY, TILE_WALL);
+    drawTile(room, tileX, tileY, TILE_WALL);
     drawEntranceWallDecor(room, tileX, tileY);
   }
   else
-    drawTile(tileX, tileY, room.map.tiles[tileY][tileX]);
+    drawTile(room, tileX, tileY, room.map.tiles[tileY][tileX]);
+
+  if (const uint16_t* dressing = ordinaryRoomDecoration(
+          dungeon, room, static_cast<uint8_t>(tileX),
+          static_cast<uint8_t>(tileY)))
+    drawLitSprite(room, tileX, tileY, dressing);
 
   if (room.type == ROOM_ENTRANCE)
     drawEntranceFloorDecor(room, tileX, tileY);
@@ -1825,5 +1903,6 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
     drawTrapStateArt(tileX, tileY, trap->id, getTrapVisualState(*trap));
   if (isDungeonTorchTile(room, tileX, tileY))
     drawDungeonWallTorch(room, tileX, tileY);
+  drawEnvironmentalAccent(room, tileX, tileY);
   drawElementalVisualOverlay(tileX, tileY);
 }

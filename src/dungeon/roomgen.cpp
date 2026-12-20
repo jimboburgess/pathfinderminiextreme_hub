@@ -91,9 +91,9 @@ static bool placeContentMarkerNear(
     uint8_t width = 1,
     uint8_t height = 1);
 static bool generateEntrance(DungeonRoom &room);
-static void generateCombat(DungeonRoom &room);
+static void generateCombat(DungeonRoom &room, uint8_t encounterLevel);
 static void generatePuzzle(DungeonRoom &room);
-static void generateAmbush(DungeonRoom &room);
+static void generateAmbush(DungeonRoom &room, uint8_t encounterLevel);
 static bool generateBoss(DungeonRoom &room);
 static void generateTreasure(DungeonRoom &room);
 
@@ -521,6 +521,7 @@ static bool isRoomGeometryWalkable(TileType tile) {
     case TILE_NUMBER_CLUE_PLAQUE:
     case TILE_DOOR:
     case TILE_CHEST_SPAWN:
+    case TILE_MIMIC_CHEST_SPAWN:
     case TILE_LOOT_SPAWN:
     case TILE_NPC_SPAWN:
     case TILE_PLAYER_START:
@@ -2012,6 +2013,7 @@ uint8_t populatePillarTerrain(
 bool isRoomEligibleForFurniture(const DungeonRoom& room)
 {
   if (room.type == ROOM_ENTRANCE || room.type == ROOM_TREASURE ||
+      room.type == ROOM_PUZZLE ||
       room.shape == SHAPE_ENTRANCE || room.shape == SHAPE_WINDING_CORRIDOR ||
       room.shape == SHAPE_SMALL_RECTANGLE)
   {
@@ -2038,7 +2040,17 @@ static bool placeFurnitureAt(
   if (!addDungeonFurniture(room, type, x, y))
     return false;
 
-  if (validateRoomConnectivity(room))
+  bool allAccessible = true;
+  for (const DungeonFurnitureInstance& furniture : room.furniture) {
+    if (furniture.type == FURNITURE_NONE) continue;
+    const int fx = furniture.x, fy = furniture.y;
+    const bool approach = room.map.tiles[fy - 1][fx] == TILE_FLOOR ||
+        room.map.tiles[fy + 1][fx] == TILE_FLOOR ||
+        room.map.tiles[fy][fx - 1] == TILE_FLOOR ||
+        room.map.tiles[fy][fx + 1] == TILE_FLOOR;
+    if (!approach) { allAccessible = false; break; }
+  }
+  if (allAccessible && validateRoomConnectivity(room))
     return true;
 
   DungeonFurnitureInstance* furniture = getDungeonFurnitureAt(room, x, y);
@@ -2048,26 +2060,75 @@ static bool placeFurnitureAt(
   return false;
 }
 
+static bool nearProtectedRoomContent(const DungeonRoom& room, int x, int y)
+{
+  for (int dy = -1; dy <= 1; ++dy)
+    for (int dx = -1; dx <= 1; ++dx) {
+      const TileType tile = room.map.tiles[y + dy][x + dx];
+      if (tile == TILE_PLAYER_START || tile == TILE_ENEMY_START ||
+          tile == TILE_SKELETON_MAGE_START || tile == TILE_SKELETON_START ||
+          tile == TILE_GIANT_SPIDER_START ||
+          tile == TILE_MEDIUM_SPIDER_START || tile == TILE_CHEST_SPAWN ||
+          tile == TILE_MIMIC_CHEST_SPAWN || tile == TILE_LOOT_SPAWN ||
+          tile == TILE_NPC_SPAWN || tile == TILE_FOUNTAIN)
+        return true;
+    }
+  return false;
+}
+
+static bool hasAdjacentWall(const DungeonRoom& room, int x, int y)
+{
+  return room.map.tiles[y - 1][x] == TILE_WALL ||
+      room.map.tiles[y + 1][x] == TILE_WALL ||
+      room.map.tiles[y][x - 1] == TILE_WALL ||
+      room.map.tiles[y][x + 1] == TILE_WALL;
+}
+
 static uint8_t placeFurnitureCluster(
     DungeonRoom& room,
     DungeonFurnitureType type,
-    uint8_t desiredCount)
+    uint8_t desiredCount,
+    DungeonFurnitureType alternate = FURNITURE_NONE,
+    bool preferWall = true)
 {
-  static constexpr PillarOffset clusterOffsets[] = {
-      {0, 0}, {1, 0}, {0, 1}, {1, 1}, {-1, 0}, {0, -1}};
-
   for (uint8_t attempt = 0; attempt < 24; attempt++)
   {
-    const int originX = randomInclusive(2, ROOM_WIDTH - 3);
-    const int originY = randomInclusive(2, ROOM_HEIGHT - 3);
+    const int originX = randomInclusive(1, ROOM_WIDTH - 2);
+    const int originY = randomInclusive(1, ROOM_HEIGHT - 2);
+    if (room.map.tiles[originY][originX] != TILE_FLOOR ||
+        nearProtectedRoomContent(room, originX, originY) ||
+        (preferWall && !hasAdjacentWall(room, originX, originY)))
+      continue;
+
+    const bool horizontal = room.map.tiles[originY - 1][originX] == TILE_WALL ||
+        room.map.tiles[originY + 1][originX] == TILE_WALL;
+    const int interiorX = room.map.tiles[originY][originX - 1] == TILE_WALL ? 1 : -1;
+    const int interiorY = room.map.tiles[originY - 1][originX] == TILE_WALL ? 1 : -1;
+    const PillarOffset offsets[] = {
+        {0, 0},
+        {static_cast<int8_t>(horizontal ? 1 : 0),
+         static_cast<int8_t>(horizontal ? 0 : 1)},
+        {static_cast<int8_t>(horizontal ? -1 : 0),
+         static_cast<int8_t>(horizontal ? 0 : -1)},
+        {static_cast<int8_t>(horizontal ? 0 : interiorX),
+         static_cast<int8_t>(horizontal ? interiorY : 0)},
+        {static_cast<int8_t>(horizontal ? 1 : interiorX),
+         static_cast<int8_t>(horizontal ? interiorY : 1)}};
     uint8_t placed = 0;
 
-    for (const PillarOffset& offset : clusterOffsets)
+    for (const PillarOffset& offset : offsets)
     {
       if (placed >= desiredCount)
         break;
+      const int x = originX + offset.x, y = originY + offset.y;
+      if (x <= 0 || x >= ROOM_WIDTH - 1 ||
+          y <= 0 || y >= ROOM_HEIGHT - 1 ||
+          nearProtectedRoomContent(room, x, y))
+        continue;
+      const DungeonFurnitureType next = alternate != FURNITURE_NONE &&
+          (placed & 1) ? alternate : type;
       if (placeFurnitureAt(
-              room, type, originX + offset.x, originY + offset.y))
+              room, next, x, y))
       {
         placed++;
       }
@@ -2091,14 +2152,30 @@ uint8_t populateDungeonFurniture(
     return 0;
 
   uint8_t placed = 0;
-  if (barrelRoll < BARREL_CLUSTER_CHANCE_PERCENT)
-    placed += placeFurnitureCluster(room, FURNITURE_BARREL, randomInclusive(2, 3));
-  if (crateRoll < CRATE_CLUSTER_CHANCE_PERCENT)
-    placed += placeFurnitureCluster(room, FURNITURE_CRATE, randomInclusive(2, 3));
+  const bool barrels = barrelRoll < BARREL_CLUSTER_CHANCE_PERCENT;
+  const bool crates = crateRoll < CRATE_CLUSTER_CHANCE_PERCENT;
+  if (barrels && crates && room.encounterTheme == ENCOUNTER_GOBLIN)
+    placed += placeFurnitureCluster(room, FURNITURE_BARREL, randomInclusive(3, 5),
+                                    FURNITURE_CRATE);
+  else {
+    if (barrels)
+      placed += placeFurnitureCluster(room, FURNITURE_BARREL, randomInclusive(2, 3));
+    if (crates)
+      placed += placeFurnitureCluster(room, FURNITURE_CRATE, randomInclusive(2, 3));
+  }
   if (statueRoll < STATUE_CHANCE_PERCENT)
-    placed += placeFurnitureCluster(room, FURNITURE_STATUE, 1);
+    placed += placeFurnitureCluster(room, FURNITURE_STATUE, 1,
+                                    FURNITURE_NONE, false);
   if (brazierRoll < BRAZIER_CHANCE_PERCENT)
-    placed += placeFurnitureCluster(room, FURNITURE_BRAZIER, randomInclusive(1, 2));
+    placed += placeFurnitureCluster(room, FURNITURE_BRAZIER,
+                                    randomInclusive(1, 2), FURNITURE_NONE, false);
+  if (room.type == ROOM_EMPTY || room.type == ROOM_COMBAT ||
+      room.type == ROOM_AMBUSH) {
+    if (random(100) < 18)
+      placed += placeFurnitureCluster(room, FURNITURE_WOODEN_CHAIR, 1);
+    if (random(100) < 12)
+      placed += placeFurnitureCluster(room, FURNITURE_WOODEN_DRAWERS, 1);
+  }
   return placed;
 }
 
@@ -2323,18 +2400,35 @@ static bool generateEntrance(DungeonRoom &room) {
   addDoors(room);
   if (!validateRoomConnectivity(room)) return false;
 
-  // The authoritative room map stores only solid-wall decoration markers.
-  // Walkable floor, fountain, spawn and exit tiles keep their existing values.
+  // Keep the dressing in two small wall-side groups rather than spreading it
+  // evenly around the room. Only solid wall changes; all usable floor stays.
   if (room.encounterTheme != ENCOUNTER_NONE) {
-    static constexpr uint8_t candidates[][2] = {
-        {3, 4}, {5, 4}, {7, 4}, {4, 9}, {6, 9},
-        {7, 2}, {12, 2}, {7, 10}, {12, 10}, {7, 11}, {12, 11}};
-    for (uint8_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
-      const uint8_t x = candidates[i][0], y = candidates[i][1];
-      if (room.map.tiles[y][x] == TILE_WALL &&
-          (i < 3 || random(100) < 62))
-        room.map.tiles[y][x] = TILE_ENTRANCE_DECOR_WALL;
+    static constexpr uint8_t groups[4][4][2] = {
+        {{3, 4}, {5, 4}, {7, 4}, {0, 0}},
+        {{4, 9}, {6, 9}, {0, 0}, {0, 0}},
+        {{7, 2}, {12, 2}, {0, 0}, {0, 0}},
+        {{7, 10}, {12, 10}, {7, 11}, {12, 11}}};
+    // Keep the prior decoration rolls' RNG consumption so later authored
+    // treasure, trap and encounter rolls retain their established sequence.
+    static constexpr uint8_t oldOptionalCandidates[][2] = {
+        {4, 9}, {6, 9}, {7, 2}, {12, 2},
+        {7, 10}, {12, 10}, {7, 11}, {12, 11}};
+    uint8_t extraGroup = 1;
+    bool selected = false;
+    for (const auto& position : oldOptionalCandidates) {
+      if (room.map.tiles[position[1]][position[0]] != TILE_WALL) continue;
+      const uint8_t roll = static_cast<uint8_t>(random(100));
+      if (!selected) {
+        extraGroup = static_cast<uint8_t>(1 + roll % 3);
+        selected = true;
+      }
     }
+    for (uint8_t choice = 0; choice < 2; ++choice)
+      for (const auto& position : groups[choice == 0 ? 0 : extraGroup]) {
+        const uint8_t x = position[0], y = position[1];
+        if (x != 0 && room.map.tiles[y][x] == TILE_WALL)
+          room.map.tiles[y][x] = TILE_ENTRANCE_DECOR_WALL;
+      }
   }
   return true;
 }
@@ -2383,11 +2477,12 @@ uint8_t placeMixedSpiderEncounter(DungeonRoom &room, bool ambush) {
   return mediumCount;
 }
 
-static void generateCombat(DungeonRoom &room) {
+static void generateCombat(DungeonRoom &room, uint8_t encounterLevel) {
   const DungeonThemeDefinition* theme = getDungeonThemeDefinition(
       room.encounterTheme);
   if (theme != nullptr &&
-      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS) {
+      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS &&
+      encounterLevel <= 2) {
     placeMixedSpiderEncounter(room, false);
     return;
   }
@@ -2411,11 +2506,12 @@ static void generatePuzzle(DungeonRoom &room) {
   // Pressure plates
 }
 
-static void generateAmbush(DungeonRoom &room) {
+static void generateAmbush(DungeonRoom &room, uint8_t encounterLevel) {
   const DungeonThemeDefinition* theme = getDungeonThemeDefinition(
       room.encounterTheme);
   if (theme != nullptr &&
-      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS) {
+      theme->layout == DUNGEON_ENCOUNTER_MIXED_SPIDERS &&
+      encounterLevel <= 2) {
     placeMixedSpiderEncounter(room, true);
     return;
   }
@@ -2473,7 +2569,7 @@ static void generateTreasure(DungeonRoom &room) {
 
 
 
-void generateRoom(DungeonRoom &room) {
+void generateRoom(DungeonRoom &room, uint8_t encounterLevel) {
   for (DungeonFurnitureInstance& furniture : room.furniture)
     furniture = DungeonFurnitureInstance{};
 
@@ -2494,7 +2590,7 @@ void generateRoom(DungeonRoom &room) {
 
   switch (room.type) {
     case ROOM_COMBAT:
-      generateCombat(room);
+      generateCombat(room, encounterLevel);
       break;
 
     case ROOM_PUZZLE:
@@ -2502,7 +2598,7 @@ void generateRoom(DungeonRoom &room) {
       break;
 
     case ROOM_AMBUSH:
-      generateAmbush(room);
+      generateAmbush(room, encounterLevel);
       break;
 
     case ROOM_BOSS:

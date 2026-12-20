@@ -314,7 +314,7 @@ void testMixedEncounterGeneration()
     production.type = ROOM_COMBAT;
     production.encounterTheme = ENCOUNTER_SPIDER;
     production.shape = SHAPE_SQUARE;
-    generateRoom(production);
+    generateRoom(production, 1);
     largeCount = 0;
     mediumCount = 0;
     for (int y = 0; y < ROOM_HEIGHT; y++)
@@ -328,11 +328,28 @@ void testMixedEncounterGeneration()
     check(largeCount == 1 && mediumCount == 4,
           "production combat generation uses mixed spider encounter");
 
+    DungeonRoom expanded{};
+    expanded.type = ROOM_COMBAT;
+    expanded.encounterTheme = ENCOUNTER_SPIDER;
+    expanded.shape = SHAPE_SQUARE;
+    generateRoom(expanded, 5);
+    int genericMarkers = 0;
+    int authoredSpiderMarkers = 0;
+    for (int y = 0; y < ROOM_HEIGHT; ++y)
+        for (int x = 0; x < ROOM_WIDTH; ++x) {
+            genericMarkers += expanded.map.tiles[y][x] == TILE_ENEMY_START;
+            authoredSpiderMarkers += expanded.map.tiles[y][x] ==
+                TILE_GIANT_SPIDER_START ||
+                expanded.map.tiles[y][x] == TILE_MEDIUM_SPIDER_START;
+        }
+    check(genericMarkers == 2 && authoredSpiderMarkers == 0,
+          "level-five caverns use budgeted classic monster anchors");
+
     DungeonRoom boss{};
     boss.type = ROOM_BOSS;
     boss.encounterTheme = ENCOUNTER_SPIDER;
     boss.shape = SHAPE_SQUARE;
-    generateRoom(boss);
+    generateRoom(boss, 1);
     int bossMarkers = 0;
     mediumCount = 0;
     for (int y = 0; y < ROOM_HEIGHT; y++)

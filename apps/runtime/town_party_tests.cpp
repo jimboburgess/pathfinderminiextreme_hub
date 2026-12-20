@@ -275,7 +275,11 @@ int main(int argc,char** argv){try{
  if(!separate){check(nativePartySnapshot(0,owner)&&owner.memberCount==count,"all members");
   if(count>1){setControllerConnected(1,false);check(nativePartySnapshot(0,owner)&&!owner.members[1].connected,"disconnect retained member");setControllerConnected(1,true);check(nativePartySnapshot(0,owner)&&owner.members[1].connected,"secure adapter reconnect");}
  }
- selectController(0);for(unsigned n=0;townSelection!=(forest?TOWN_FOREST:TOWN_DUNGEON)&&n<TOWN_OPTION_COUNT;++n)tap(0,"cw");tap(0,"a");
+ selectController(0);for(unsigned n=0;townSelection!=(forest?TOWN_FOREST:TOWN_DUNGEON)&&n<TOWN_OPTION_COUNT;++n)tap(0,"cw");
+ // Party-code entry and idle presentation can consume the shared test RNG.
+ // Fix the adventure generation seed immediately before the real Town action.
+ randomSeed(seed);
+ tap(0,"a");
  for(unsigned id=0;id<count;++id){selectController(id);
   if(separate && id){check(gameState==GAME_TOWN && !nativeActor(id),"other party stays in Town");continue;}
   check(gameState==(forest?GAME_FOREST:GAME_DUNGEON),"leader shared adventure transition");

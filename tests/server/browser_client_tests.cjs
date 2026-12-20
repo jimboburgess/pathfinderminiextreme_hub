@@ -6,10 +6,12 @@ const textTest=process.argv.includes('--text');
 const privateTest=process.argv.includes('--serve');
 const alertTest=process.argv.includes('--alert');
 const emergencyTest=process.argv.includes('--emergency');
+const progressTest=process.argv.includes('--progress');
 const fixture=process.argv[3]&&!process.argv[3].startsWith('--')&&!privateTest&&!interactTest&&!textTest?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):null;
 const expectedPixels=process.argv[4]&&!process.argv[4].startsWith('--')?fs.readFileSync(process.argv[4]):null;
 let now=0,nextTimer=1,lastPixels,socket,characterExists=false,socketCount=0,failOpens=0,browserStateRequests=0,stallPlay=false;
 let failEmergency=false;
+let progressionStage=0;
 const retryTest=process.argv.includes("--retry");
 function element(id){return elements[id]??={value:'',style:{},disabled:false,tagName:'DIV',clientWidth:1200,
   children:[],scrollTop:0,scrollHeight:0,clientHeight:120,innerHTML:'',
@@ -47,7 +49,7 @@ class Socket {
     if(request.type==='emergency_exit')data={recovered:true,location:'Town'};
     if(request.type==='browser_state'){
       const call=browserStateRequests++;
-      data={character:{name:'Aric',class:'Fighter',level:4,hp:31,max_hp:38,mp:0,max_mp:0,ac:16,speed:6,movement_remaining:call?3:4,in_combat:true,abilities:[16,14,13,10,12,8],conditions:'Blessed',room:'Dungeon room 1',equipment:{melee:'+1 Longsword',ranged:'Shortbow',armor:'Chainmail',shield:'Heavy Wooden Shield'}},
+      data={character:{name:'Aric',class:'Fighter',level:progressionStage===2?20:progressionStage===1?5:4,total_xp:progressionStage===2?3600000:progressionStage===1?15000:14900,next_level_xp:progressionStage===2?0:progressionStage===1?23000:15000,gold:progressionStage===1?950:1250,hp:31,max_hp:38,mp:0,max_mp:0,ac:16,speed:6,movement_remaining:call?3:4,in_combat:true,abilities:[16,14,13,10,12,8],conditions:'Blessed',room:'Dungeon room 1',equipment:{melee:'+1 Longsword',ranged:'Shortbow',armor:'Chainmail',shield:'Heavy Wooden Shield'}},
         party:[{name:'Aric',characterClass:'Fighter',level:4,hp:31,max_hp:38,mp:0,max_mp:0,conditions:'Blessed',connection:'Connected',room:'Dungeon room 1'},
           {name:'Mira',characterClass:'Wizard',level:3,hp:12,max_hp:19,mp:6,max_mp:10,conditions:'',connection:'Reconnecting',room:'Dungeon room 2'}],
         messages:call===0?Array.from({length:110},(_,i)=>({sequence:String(i+1),text:'Game event '+(i+1)})):[{sequence:String(111+call),text:'New game event '+call}],
@@ -125,6 +127,18 @@ async function main(){
   assert.equal(lastPixels.length,230400);
   assert.match(element('character-panel').innerHTML,/Aric/);assert.match(element('character-panel').innerHTML,/31\/38/);assert.match(element('character-panel').innerHTML,/Move remaining/);assert.match(element('character-panel').innerHTML,/>4</);
   assert.match(element('character-panel').innerHTML,/\+1 Longsword/);assert.match(element('character-panel').innerHTML,/Chainmail/);
+  if(progressTest){
+    const panel=()=>element('character-panel').innerHTML;
+    assert.match(panel(),/XP<\/dt><dd>14,900 \/ 15,000/);
+    assert.match(panel(),/Gold<\/dt><dd>1,250 GP/);
+    progressionStage=1;await advance(1200);
+    assert.match(panel(),/Lv 5/);assert.match(panel(),/XP<\/dt><dd>15,000 \/ 23,000/);
+    assert.match(panel(),/Gold<\/dt><dd>950 GP/);
+    progressionStage=2;await advance(1200);
+    assert.match(panel(),/Lv 20/);assert.match(panel(),/XP<\/dt><dd>3,600,000 \/ MAX LEVEL/);
+    console.log('Character progression panel: cumulative XP threshold, gold, level-up refresh, and max level passed.');
+    return;
+  }
   assert.match(element('party-panel').innerHTML,/Party \(2\/4\)/);assert.match(element('party-panel').innerHTML,/Reconnecting/);assert.match(element('party-panel').innerHTML,/Dungeon room 2/);
   assert.equal(element('messages').children.length,100,'browser message history is bounded at 100');assert.equal(element('messages').children.at(-1).textContent,'Game event 110');
   function verifyPixels(){for(let i=0;i<lastPixels.length;i+=4){let expected=[0,0,255,255];if(expectedPixels){const v=expectedPixels.readUInt16LE(i/2),r=v>>11,g=v>>5&63,b=v&31;expected=[r<<3|r>>2,g<<2|g>>4,b<<3|b>>2,255];}assert.deepEqual(Array.from(lastPixels.subarray(i,i+4)),expected,`pixel ${i/4}`);}}

@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "pfme-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "BUILD_TESTING": "ON",
+        "PFME_BUILD_PLAYABLE": "OFF",
+        "PFME_BUILD_SERVER": "OFF",
+        "PFME_BUILD_BROWSER_CAPTURE": "OFF"
+      }
+    },
+    {
+      "name": "pfme-rules-debug",
+      "displayName": "PFME - Quick rules tests",
+      "description": "Small portable rules, topology, protocol and session build.",
+      "inherits": "pfme-base"
+    },
+    {
+      "name": "pfme-game-debug",
+      "displayName": "PFME - Full game debugging",
+      "description": "Original gameplay and renderer with native regression tests; no server dependencies.",
+      "inherits": "pfme-base",
+      "cacheVariables": { "PFME_BUILD_PLAYABLE": "ON" }
+    },
+    {
+      "name": "pfme-browser-debug",
+      "displayName": "PFME - Browser and server debugging",
+      "description": "Full runtime, WebSocket server and display capture. Requires Python; first configure fetches pinned dependencies.",
+      "inherits": "pfme-game-debug",
+      "cacheVariables": {
+        "PFME_BUILD_SERVER": "ON",
+        "PFME_BUILD_BROWSER_CAPTURE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "pfme-rules-debug", "configurePreset": "pfme-rules-debug", "jobs": 2 },
+    { "name": "pfme-game-debug", "configurePreset": "pfme-game-debug", "jobs": 2 },
+    { "name": "pfme-browser-debug", "configurePreset": "pfme-browser-debug", "jobs": 2 }
+  ],
+  "testPresets": [
+    {
+      "name": "pfme-rules-debug",
+      "configurePreset": "pfme-rules-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 1, "noTestsAction": "error" }
+    },
+    {
+      "name": "pfme-game-debug",
+      "configurePreset": "pfme-game-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 1, "noTestsAction": "error" }
+    },
+    {
+      "name": "pfme-browser-debug",
+      "configurePreset": "pfme-browser-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 1, "noTestsAction": "error" }
+    }
+  ]
+}

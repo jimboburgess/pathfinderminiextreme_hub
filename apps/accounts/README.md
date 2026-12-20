@@ -137,7 +137,7 @@ sh /home/jimbo/pathfinder-friends/pfme.sh invite revoke INVITATION-ID
 The label is for your records, not a verified identity. After admission sync
 succeeds, share the generated link privately with that friend. Anyone holding an
 unused link can claim it, so do not paste links into logs, Git or public channels.
-Links expire after 48 hours, work once, and cannot be recovered from the database;
+New links expire after 30 days, work once, and cannot be recovered from the database;
 only their SHA256 digests are stored. Revoke an unused invitation by its ID.
 If lost/expired, create a replacement. The 32-account ceiling includes reserved
 and revoked invitation accounts; the host can review these if this limit is met.

@@ -77,7 +77,12 @@ bool takePathStep(unsigned id,bool travelToEncounter) {
             auto tile=dungeon.rooms[dungeon.currentRoom].map.tiles[ny][nx];
             if(tile!=TILE_FLOOR && tile!=TILE_RUBBLE && !(travelToEncounter && tile==TILE_DOOR && nx==ROOM_WIDTH-1))continue;
             auto* occupant=getEntityAt(dungeon.entities,dungeon.entityCount,nx,ny);
-            if(occupant && occupant!=actor)continue;
+            // Production movement permits walking over a defeated monster or
+            // passing through an unconscious ally. Excluding those squares
+            // can strand this test party behind bodies in a narrow corridor.
+            if(occupant && occupant!=actor &&
+               !((occupant->type==ENTITY_MONSTER || occupant->type==ENTITY_PLAYER) &&
+                 occupant->character.state!=STATE_ALIVE))continue;
             parent[next]=cell;direction[next]=d;pending.push(next);
         }
     }

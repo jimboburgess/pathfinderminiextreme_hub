@@ -1040,7 +1040,7 @@ bool encodeMultiplayerCombatActionRequest(
     const uint8_t action = static_cast<uint8_t>(payload.action);
     if (payload.activityID == 0 || payload.combatID == 0 ||
         action == 0 ||
-        action > static_cast<uint8_t>(MultiplayerCombatActionType::DISMISS_ILLUSIONS) ||
+        action > static_cast<uint8_t>(MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP) ||
         payload.direction >= 8 ||
         !writer.writeU32(payload.activityID) ||
         !writer.writeU16(payload.combatID) ||
@@ -1078,7 +1078,7 @@ bool decodeMultiplayerCombatActionRequest(
     payload.targetX = static_cast<int8_t>(targetX);
     payload.targetY = static_cast<int8_t>(targetY);
     return payload.activityID != 0 && payload.combatID != 0 && action != 0 &&
-        action <= static_cast<uint8_t>(MultiplayerCombatActionType::DISMISS_ILLUSIONS) &&
+        action <= static_cast<uint8_t>(MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP) &&
         payload.direction < 8;
 }
 

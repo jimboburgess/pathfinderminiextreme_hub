@@ -23,6 +23,7 @@
 #include "characters/conditions.h"
 #include "session/party_registry.h"
 #include "data/entities.h"
+#include "data/progression.h"
 #include <limits>
 #include "runtime.h"
 #include "Arduino.h"
@@ -120,6 +121,7 @@ std::string roomLabel(uint8_t id) {
 pfme::runtime::BrowserCharacterView characterView(uint8_t id) {
     pfme::runtime::BrowserCharacterView view;const Entity* actor=pfme::runtime::nativeActor(id);const Character& c=actor?actor->character:player;
     view.name=c.name;view.characterClass=pfme::partyCharacterClassName(c.characterClass);view.level=c.level;
+    view.totalXp=c.xp;view.nextLevelXp=c.level>=MAX_CHARACTER_LEVEL?0:getExperienceForLevel(c.level+1);view.gold=c.inventory.gold;
     view.hp=c.health.currentHP;view.maxHp=c.health.maxHP;view.mp=c.magic.currentMP;view.maxMp=c.magic.maxMP;
     view.armorClass=getArmorClass(c);view.speed=getEffectiveSpeed(c);view.inCombat=combat.active;
     view.movementRemaining=actor?actor->turn.movementRemaining:0;

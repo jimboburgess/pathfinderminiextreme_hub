@@ -11,6 +11,9 @@
 #include "dungeon/battlecry.h"
 #include "dungeon/combatpolicy.h"
 #include "dungeon/monsterscripts.h"
+#include "dungeon/combat.h"
+#include "dungeon/aberrationabilities.h"
+#include "map/mapeffects.h"
 #include "characters/conditions.h"
 #include "graphics/actionpose.h"
 #include "graphics/monstersprites.h"
@@ -31,7 +34,7 @@ void testThemedEntrances()
     baseline.type = ROOM_ENTRANCE;
     baseline.east = 1;
     populateRoomConnections(baseline);
-    generateRoom(baseline);
+    generateRoom(baseline, 1);
     const EncounterTheme themes[] = {
         ENCOUNTER_GOBLIN, ENCOUNTER_UNDEAD,
         ENCOUNTER_ABERRATION, ENCOUNTER_SPIDER};
@@ -46,7 +49,7 @@ void testThemedEntrances()
             DungeonRoom room = baseline;
             room.encounterTheme = theme;
             randomSeed(901u + run * 61u + static_cast<uint8_t>(theme));
-            generateRoom(room);
+            generateRoom(room, 1);
             unsigned markers = 0;
             for (uint8_t y = 0; y < ROOM_HEIGHT; ++y)
                 for (uint8_t x = 0; x < ROOM_WIDTH; ++x) {
@@ -83,6 +86,191 @@ void testThemedEntrances()
         }
         check(varied, "decorative layout varies between generated runs");
     }
+}
+
+void testClassicCavernMonsters()
+{
+    struct Expected {
+        MonsterID id; const char* name; uint8_t scores[6];
+        uint8_t hd, bab, ac, speed; int8_t fort, reflex, will;
+        ChallengeRating cr; ItemID weapon; const uint16_t* sprite;
+    };
+    const Expected expected[] = {
+        {MONSTER_ETTERCAP, "Ettercap", {16,17,15,6,14,8},
+         4,3,15,6,3,4,6,CR_THREE,ITEM_BITE,ettercap16x16},
+        {MONSTER_OWLBEAR, "Owlbear", {19,12,18,2,12,10},
+         5,3,15,8,8,5,2,CR_FOUR,ITEM_CLAWS,owlbear32x32}
+    };
+    for (const Expected& entry : expected) {
+        const Monster* m = getMonster(entry.id);
+        check(m && std::strcmp(m->name, entry.name) == 0 &&
+              m->hitDice == entry.hd && m->baseAttack == entry.bab &&
+              m->armorClass == entry.ac && m->speed == entry.speed &&
+              m->fortitude == entry.fort && m->reflex == entry.reflex &&
+              m->will == entry.will && m->challengeRating == entry.cr &&
+              m->weapon == entry.weapon && m->sprite == entry.sprite &&
+              m->walkSprite && m->actionSprite && m->hitSprite &&
+              m->script == SCRIPT_MELEE && !m->isBoss,
+              "classic monster definition and action poses");
+        const AbilityScores& a = m->abilities;
+        check(a.strength == entry.scores[0] &&
+              a.dexterity == entry.scores[1] &&
+              a.constitution == entry.scores[2] &&
+              a.intelligence == entry.scores[3] &&
+              a.wisdom == entry.scores[4] &&
+              a.charisma == entry.scores[5],
+              "classic monster ability scores");
+        Entity entities[1]{}; uint8_t count = 0;
+        randomSeed(5300 + entry.id);
+        const uint16_t expectedHP = getMonsterMaxHP(*m);
+        randomSeed(5300 + entry.id);
+        Entity* spawned = spawnMonster(entities, count, entry.id, 4, 4);
+        check(spawned && count == 1 &&
+              spawned->character.health.maxHP == expectedHP &&
+              getEntityArmorClass(*spawned) == entry.ac &&
+              spawned->spriteWidth == (entry.id == MONSTER_OWLBEAR ? 32 : 16),
+              "classic monster uses shared spawn, HP, AC, and footprint");
+        const int spriteWidth = spawned->spriteWidth;
+        check(entry.sprite[0] == 0xF81F &&
+              entry.sprite[spriteWidth * spriteWidth - 1] == 0xF81F &&
+              entry.sprite[(spriteWidth / 2) * spriteWidth + spriteWidth / 2]
+                  != 0xF81F &&
+              getEntityWalkSprite(*spawned) == m->walkSprite &&
+              getEntityActionSprite(*spawned) == m->actionSprite &&
+              getEntityHitSprite(*spawned) == m->hitSprite,
+              "distinct transparent art uses existing action pose dispatch");
+        PersistentEntity saved{}; Entity restored{};
+        check(packPersistentEntity(*spawned, saved) &&
+              inflatePersistentEntity(saved, restored) &&
+              restored.monsterID == entry.id && restored.monster == m &&
+              restored.spriteWidth == spawned->spriteWidth,
+              "classic monster identity survives room persistence");
+    }
+    const Monster* ettercap = getMonster(MONSTER_ETTERCAP);
+    const Monster* owlbear = getMonster(MONSTER_OWLBEAR);
+    check(MONSTER_ETTERCAP == 53 && MONSTER_OWLBEAR == 54 &&
+          ettercap->poison.saveDC == 15 &&
+          monsterHasSpecialAbility(*ettercap, ABILITY_POISON) &&
+          monsterHasSpecialAbility(*ettercap, ABILITY_WEB) &&
+          ettercap->webCastPriority > 0 && ettercap->maxMP > 0 &&
+          ettercap->primaryNaturalDamageSides == 6 &&
+          owlbear->primaryNaturalDamageSides == 6 &&
+          owlbear->biteDamageSides == 8,
+          "stable IDs and reused web, poison, claw, and bite data");
+
+    const DungeonThemeDefinition* theme = getDungeonThemeDefinition(ENCOUNTER_SPIDER);
+    check(theme && std::strcmp(theme->displayName,
+              "Monster-Infested Caverns") == 0 &&
+          theme->levelScaledEncounters &&
+          dungeonThemeContainsMonster(ENCOUNTER_SPIDER, MONSTER_ETTERCAP) &&
+          dungeonThemeContainsMonster(ENCOUNTER_SPIDER, MONSTER_OWLBEAR),
+          "existing spider ID now describes expanded classic caverns");
+    bool ettercapSeen = false, owlbearSeen = false, owlbearBossSeen = false;
+    for (uint8_t level = 1; level <= 8; ++level) {
+        for (uint32_t roll = 0; roll < 80; ++roll) {
+            const MonsterID normal = getThemedMonster(ENCOUNTER_SPIDER,
+                static_cast<uint8_t>(roll % 2), level,
+                DUNGEON_ENCOUNTER_NORMAL, roll);
+            const MonsterID ambush = getThemedMonster(ENCOUNTER_SPIDER,
+                static_cast<uint8_t>(roll % 2), level,
+                DUNGEON_ENCOUNTER_AMBUSH, roll);
+            const MonsterID boss = getThemedBossMonster(ENCOUNTER_SPIDER,
+                0, level, roll);
+            check(normal != MONSTER_NONE && ambush != MONSTER_NONE &&
+                  dungeonThemeContainsMonster(ENCOUNTER_SPIDER, normal) &&
+                  dungeonThemeContainsMonster(ENCOUNTER_SPIDER, ambush) &&
+                  getMonster(normal)->challengeRating <=
+                      dungeonEncounterCRLimit(level,
+                          DUNGEON_ENCOUNTER_NORMAL, false) &&
+                  getMonster(ambush)->challengeRating <=
+                      dungeonEncounterCRLimit(level,
+                          DUNGEON_ENCOUNTER_AMBUSH, false),
+                  "classic encounter respects theme and CR limit");
+            check(boss != MONSTER_NONE &&
+                  getMonster(boss)->challengeRating <=
+                      dungeonEncounterCRLimit(level,
+                          DUNGEON_ENCOUNTER_NORMAL, true),
+                  "classic boss respects CR limit");
+            check((normal != MONSTER_ETTERCAP && ambush != MONSTER_ETTERCAP) || level >= 3,
+                  "Ettercap level gate");
+            check((normal != MONSTER_OWLBEAR && ambush != MONSTER_OWLBEAR &&
+                   boss != MONSTER_OWLBEAR) || level >= 5,
+                  "Owlbear level gate");
+            ettercapSeen |= normal == MONSTER_ETTERCAP || ambush == MONSTER_ETTERCAP;
+            owlbearSeen |= normal == MONSTER_OWLBEAR || ambush == MONSTER_OWLBEAR;
+            owlbearBossSeen |= boss == MONSTER_OWLBEAR;
+            const MonsterID escort = getThemedBossMonster(
+                ENCOUNTER_SPIDER, 1, level, roll);
+            check(escort != MONSTER_NONE && escort != MONSTER_OWLBEAR &&
+                  dungeonThemeContainsMonster(ENCOUNTER_SPIDER, escort) &&
+                  getMonster(escort)->challengeRating <=
+                      dungeonEncounterCRLimit(level,
+                          DUNGEON_ENCOUNTER_NORMAL, true),
+                  "boss has one leader and a budgeted classic escort");
+        }
+    }
+    check(ettercapSeen && owlbearSeen && owlbearBossSeen,
+          "new monsters enter regular and boss pools");
+
+    gameState = GAME_DUNGEON;
+    dungeon.currentRoom = 0;
+    dungeon.roomCount = 1;
+    for (int y = 0; y < ROOM_HEIGHT; ++y)
+        for (int x = 0; x < ROOM_WIDTH; ++x)
+            dungeon.rooms[0].map.tiles[y][x] = TILE_FLOOR;
+    dungeon.entityCount = 0;
+    Entity* webber = spawnMonster(dungeon.entities, dungeon.entityCount,
+        MONSTER_ETTERCAP, 5, 5);
+    Entity& target = dungeon.entities[dungeon.entityCount++];
+    target = Entity{};
+    target.active = true; target.type = ENTITY_PLAYER;
+    target.x = 8; target.y = 5;
+    target.character.team = TEAM_PLAYER;
+    target.character.state = STATE_ALIVE;
+    target.character.health.currentHP = 40;
+    target.character.health.maxHP = 40;
+    int webX = 0, webY = 0;
+    check(webber && isImmuneToWeb(*webber) &&
+          findUsefulMonsterWebTarget(*webber, target, webX, webY) &&
+          webX == target.x && webY == target.y &&
+          !canMonsterReachTarget(*webber, target),
+          "Ettercap plans existing Web before closing to bite");
+    const int mpBeforeWeb = webber->character.magic.currentMP;
+    combat = Combat{};
+    combat.active = true;
+    runMeleeScript(webber);
+    check(webber->turn.standardActionUsed &&
+          webber->character.magic.currentMP ==
+              mpBeforeWeb - getAbility(ABILITY_WEB)->mpCost &&
+          hasMapEffectAt(MAP_EFFECT_WEB, webX, webY),
+          "Ettercap spends a standard action and MP to place Web");
+    clearMapEffects();
+    combat = Combat{};
+
+    dungeon.entityCount = 0;
+    Entity* grasping = spawnMonster(dungeon.entities, dungeon.entityCount,
+        MONSTER_OWLBEAR, 5, 5);
+    Entity& victim = dungeon.entities[dungeon.entityCount++];
+    victim = Entity{};
+    victim.active = true; victim.type = ENTITY_PLAYER;
+    victim.x = 7; victim.y = 5;
+    victim.character.team = TEAM_PLAYER;
+    victim.character.state = STATE_ALIVE;
+    victim.character.health.currentHP = 40;
+    victim.character.health.maxHP = 40;
+    check(grasping && canMonsterReachTarget(*grasping, victim) &&
+          resolveAberrationContact(*grasping, victim, 4, false, 20, 20)
+              == ABERRATION_APPLIED &&
+          getValidGrabber(victim) == grasping,
+          "Owlbear claw uses shared source-tracked Grab");
+    const int hp = victim.character.health.currentHP;
+    check(applyAberrationConstriction(*grasping) > 0 &&
+          victim.character.health.currentHP < hp &&
+          attemptEscapeAberrationGrab(victim, 100) &&
+          !hasCondition(victim.character, CONDITION_ABERRATION_GRABBED),
+          "Owlbear constricts once and victim can escape");
+    dungeon.entityCount = 0;
+    gameState = GAME_TOWN;
 }
 
 void testMartialDefinitions()
@@ -517,6 +705,7 @@ int main()
     {
         testThemedEntrances();
         testMartialDefinitions();
+        testClassicCavernMonsters();
         testHighLevelGoblinoids();
         const auto* goblins = getDungeonThemeDefinition(ENCOUNTER_GOBLIN);
         const auto* spiders = getDungeonThemeDefinition(ENCOUNTER_SPIDER);
@@ -633,16 +822,27 @@ int main()
               getThemedBossMonsterCount(ENCOUNTER_GOBLIN) == 3,
               "chieftain is the sole boss with original escorts");
         check(getThemedMonster(ENCOUNTER_ABERRATION, 0, 20) == MONSTER_GRAY_OOZE &&
-              getThemedBossMonster(ENCOUNTER_SPIDER, 0, 20) ==
+              getThemedBossMonster(ENCOUNTER_SPIDER, 0, 1) ==
                   MONSTER_GIANT_SPIDER_QUEEN &&
               getThemedBossMonster(ENCOUNTER_SPIDER, 1, 20) ==
                   MONSTER_GIANT_SPIDER,
-              "spider composition and low-level aberrations");
+              "introductory spider composition and low-level aberrations");
+        for (uint32_t roll = 0; roll < 64; ++roll) {
+            const MonsterID highBoss = getThemedBossMonster(
+                ENCOUNTER_SPIDER, 0, 20, roll);
+            check(highBoss == MONSTER_GORGON || highBoss == MONSTER_HYDRA,
+                  "high-level Caverns boss is from the strongest available pool");
+            const MonsterID second = getThemedMonster(ENCOUNTER_SPIDER, 1,
+                4, DUNGEON_ENCOUNTER_NORMAL, roll);
+            check(second != MONSTER_ETTERCAP,
+                  "second Caverns anchor cannot duplicate Web control");
+        }
         static constexpr uint32_t expectedXP[] = {
             50, 100, 135, 200, 400, 600, 800, 1200, 1600,
             2400, 3200, 4800, 6400, 9600, 12800, 19200,
             25600, 38400, 51200, 76800, 102400, 153600,
-            204800, 307200};
+            204800, 307200, 409600, 614400, 819200,
+            1228800, 1638400};
         static_assert(sizeof(expectedXP) / sizeof(expectedXP[0]) == CR_COUNT,
                       "XP fixture must cover every challenge rating");
         for (uint8_t cr = 0; cr < CR_COUNT; ++cr)
@@ -745,7 +945,7 @@ int main()
                         check(dungeonThemeContainsMonster(theme, entity.monsterID),
                               "boss encounter belongs to theme");
                         bool designated = theme == ENCOUNTER_SPIDER &&
-                            entity.monsterID == MONSTER_GIANT_SPIDER_QUEEN;
+                            roomBosses + roomSupports == 0;
                         if (theme == ENCOUNTER_GOBLIN)
                             for (uint8_t bossIndex = 0;
                                  bossIndex < goblins->boss.count; ++bossIndex)

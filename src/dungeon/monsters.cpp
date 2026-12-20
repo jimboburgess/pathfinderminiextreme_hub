@@ -783,6 +783,137 @@ const Monster monsterDatabase[MONSTER_COUNT] =
         &eldritchHorrorHitSprite,
         ITEM_NONE,false,0,0,0,2,8,0,3
     },
+    {
+        "Ettercap", ettercap16x16,
+        {16,17,15,6,14,8}, 4,3,15, 3,4,6,6,
+        ITEM_BITE, ITEM_NONE, CR_THREE, LOOT_MONSTER,
+        {ABILITY_MELEE_ATTACK,ABILITY_POISON,ABILITY_WEB,ABILITY_NONE},
+        SCRIPT_MELEE, {15,3},6,4,CREATURE_MONSTER,false,0,0,4,4,
+        IDLE_HIDE,false,0,1,
+        &ettercapWalkSprite,&ettercapActionSprite,&ettercapHitSprite,
+        ITEM_NONE,false,0,0,0,0,6
+    },
+    {
+        "Owlbear", owlbear32x32,
+        {19,12,18,2,12,10}, 5,3,15, 8,5,2,8,
+        ITEM_CLAWS, ITEM_NONE, CR_FOUR, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,5,0,
+        IDLE_PATROL,false,0,0,
+        &owlbearWalkSprite,&owlbearActionSprite,&owlbearHitSprite,
+        ITEM_NONE,false,0,0,0,0,6,8,1
+    },
+    {
+        "Ankheg", ankheg32x32,
+        {21,12,17,1,13,6}, 7,5,18, 8,4,3,6,
+        ITEM_BITE, ITEM_NONE, CR_FIVE, LOOT_MONSTER,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &ankhegWalkSprite,&ankhegActionSprite,&ankhegHitSprite,
+        ITEM_NONE,false,0,0,0,0,6,0,2
+    },
+    {
+        "Mimic", mimic16x16,
+        {19,12,17,10,13,10}, 7,5,15, 5,5,6,3,
+        ITEM_SLAM, ITEM_NONE, CR_FOUR, LOOT_MONSTER,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_HIDE,false,0,0,
+        &mimicWalkSprite,&mimicActionSprite,&mimicHitSprite,
+        ITEM_NONE,false,0,0,0,0,8
+    },
+    {
+        "Basilisk", basilisk32x32,
+        {16,8,15,2,13,11}, 7,5,19, 7,1,6,4,
+        ITEM_BITE, ITEM_NONE, CR_FIVE, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &basiliskWalkSprite,&basiliskActionSprite,&basiliskHitSprite,
+        ITEM_NONE,false,0,0,0,0,8
+    },
+    {
+        "Phase Spider", phaseSpider32x32,
+        {18,17,16,7,13,10}, 7,5,18, 8,5,3,8,
+        ITEM_BITE, ITEM_NONE, CR_FIVE, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_POISON,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {18,3},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_HIDE,false,0,0,
+        &phaseSpiderWalkSprite,&phaseSpiderActionSprite,&phaseSpiderHitSprite,
+        ITEM_NONE,false,0,0,0,0,8
+    },
+    {
+        "Bulette", bulette32x32,
+        {23,15,20,2,13,6}, 8,8,22, 11,8,5,8,
+        ITEM_BITE, ITEM_NONE, CR_SEVEN, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &buletteWalkSprite,&buletteActionSprite,&buletteHitSprite,
+        ITEM_NONE,false,0,0,0,0,8,0,2,10,9
+    },
+    {
+        "Drider", drider32x32,
+        {18,17,18,15,16,16}, 9,6,22, 7,6,9,6,
+        ITEM_LONGSWORD, ITEM_NONE, CR_SEVEN, LOOT_MONSTER,
+        {ABILITY_LIGHTNING_BOLT,ABILITY_MAGIC_MISSILE,
+         ABILITY_MAGE_ARMOR,ABILITY_SLOW},
+        SCRIPT_SPELLCASTER, {18,3},24,6,CREATURE_MONSTER,false,0,0,5,4,
+        IDLE_PATROL,false,0,2,
+        &driderWalkSprite,&driderActionSprite,&driderHitSprite,
+        ITEM_NONE,true,0,0,0,0,0,0,0,0,0,ITEM_SHORTBOW
+    },
+    {
+        "Manticore", manticore32x32,
+        {20,15,16,7,12,9}, 6,6,17, 8,7,3,8,
+        ITEM_BITE, ITEM_NONE, CR_FIVE, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &manticoreWalkSprite,&manticoreActionSprite,&manticoreHitSprite,
+        ITEM_NONE,false,0,0,0,0,8,0,1,10,0,ITEM_NONE
+    },
+    {
+        "Chimera", chimera32x32,
+        {19,11,17,4,13,10}, 9,9,19, 9,6,6,6,
+        ITEM_BITE, ITEM_NONE, CR_SEVEN, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_FIRE_BREATH,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &chimeraWalkSprite,&chimeraActionSprite,&chimeraHitSprite,
+        ITEM_NONE,false,0,0,0,0,8,0,1,8
+    },
+    {
+        "Gorgon", gorgon32x32,
+        {23,10,21,2,12,9}, 12,12,20, 13,4,5,6,
+        ITEM_BITE, ITEM_NONE, CR_EIGHT, LOOT_BEAST,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,false,0,0,
+        &gorgonWalkSprite,&gorgonActionSprite,&gorgonHitSprite,
+        ITEM_NONE,false,0,0,0,0,8,0,2,6
+    },
+    {
+        "Hydra", hydraBody32x32,
+        {24,12,22,2,12,9}, 12,12,23, 14,9,5,6,
+        ITEM_BITE, ITEM_NONE, CR_NINE, LOOT_BOSS,
+        {ABILITY_MELEE_ATTACK,ABILITY_NONE,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_MELEE, {0,0},0,0,CREATURE_MONSTER,false,0,0,4,0,
+        IDLE_PATROL,true,0,0,
+        &hydraWalkSprite,&hydraActionSprite,&hydraHitSprite,
+        ITEM_NONE,false,0,0,0,0,8,0,1,10
+    },
+    {
+        "Tarrasque", tarrasque64x64,
+        {41,16,34,3,15,14}, 30,30,40, 31,22,12,8,
+        ITEM_BITE, ITEM_NONE, CR_TWENTY_FIVE, LOOT_NONE,
+        {ABILITY_MELEE_ATTACK,ABILITY_REGENERATION,ABILITY_NONE,ABILITY_NONE},
+        SCRIPT_BOSS, {0,0},0,0,CREATURE_TARRASQUE,false,0,0,0,0,
+        IDLE_STATIONARY,true,0,0,
+        &tarrasqueWalkSprite,&tarrasqueActionSprite,&tarrasqueHitSprite,
+        ITEM_NONE,false,0,0,0,4,8,0,4,10,43
+    },
 };
 
 static_assert(
@@ -830,6 +961,10 @@ bool monsterHasSpecialAbility(const Monster& monster, AbilityID ability)
     // available for actual spells.
     if (&monster == getMonster(MONSTER_DEATH_KNIGHT) &&
         ability == ABILITY_POWER_ATTACK) return true;
+    // Poisonous Bite and Web are innate Drider traits, leaving all four
+    // compact spell slots available for its requested spell selection.
+    if (&monster == getMonster(MONSTER_DRIDER) &&
+        (ability == ABILITY_POISON || ability == ABILITY_WEB)) return true;
 
     for (uint8_t i = 0;
          i < sizeof(monster.specialAbilities) /
@@ -851,7 +986,8 @@ uint16_t getMonsterMaxHP(const Monster& monster)
     const int constitutionModifier = monster.abilities.constitution == 0
         ? 0
         : getAbilityModifier(monster.abilities.constitution);
-    int hp = rollDice(monster.hitDice, 8) +
+    int hp = rollDice(monster.hitDice,
+        monster.hitDieSides > 0 ? monster.hitDieSides : 8) +
              monster.hitDice * constitutionModifier +
              monster.hitDice * monster.bonusHPPerHitDie;
 
@@ -890,6 +1026,11 @@ uint32_t getExperienceAward(ChallengeRating challengeRating)
         case CR_EIGHTEEN:    return 153600;
         case CR_NINETEEN:    return 204800;
         case CR_TWENTY:      return 307200;
+        case CR_TWENTY_ONE:  return 409600;
+        case CR_TWENTY_TWO:  return 614400;
+        case CR_TWENTY_THREE:return 819200;
+        case CR_TWENTY_FOUR: return 1228800;
+        case CR_TWENTY_FIVE: return 1638400;
         default:             return 0;
     }
 }

@@ -40,6 +40,11 @@ struct LootData
     uint16_t gold = 0;
 };
 
+// Each slot is a living head (state 0), a stump with turns to regrowth
+// (1 or 2), an unused future head (254), or a cauterized stump (255).
+struct HydraHead { uint16_t hp = 0; uint8_t state = 254; };
+struct HydraState { HydraHead heads[10]{}; };
+
 struct Entity
 {
     EntityType type;
@@ -66,6 +71,7 @@ struct Entity
     MonsterID monsterID = MONSTER_NONE;
     MonsterVariant monsterVariant = MONSTER_STANDARD;
     const Monster* monster = nullptr;
+    HydraState hydra{};
     bool awareOfPlayer = false;
     bool revealedToPlayer = false;
     bool visibleToPlayer = false;
@@ -101,6 +107,10 @@ struct Entity
     // locked, unlocked, and opened chest can persist as distinct states.
     bool locked = false;
     bool opened = false;
+    // A disguised chest is ordinary furniture until the host reveals it.
+    // Guarded reward chests stay inactive while their Mimic is alive.
+    bool mimicDisguised = false;
+    bool mimicGuarded = false;
 
     const uint16_t* sprite = nullptr;
 

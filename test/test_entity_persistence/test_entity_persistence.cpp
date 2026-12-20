@@ -62,6 +62,19 @@ const uint16_t aboleth32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t elderBeholder32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t ancientAboleth32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
 const uint16_t eldritchHorror32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t ettercap16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t owlbear32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t ankheg32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t mimic16x16[SPRITE_W * SPRITE_H] = {};
+const uint16_t basilisk32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t phaseSpider32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t bulette32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t drider32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t manticore32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t chimera32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t gorgon32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t hydraBody32x32[LRGSPRITE_W * LRGSPRITE_H] = {};
+const uint16_t tarrasque64x64[START_W * START_H] = {};
 const uint16_t violetFungus16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t spectator16x16[SPRITE_W * SPRITE_H] = {};
 const uint16_t bertram16x16[SPRITE_W * SPRITE_H] = {};
@@ -83,6 +96,17 @@ int getAbilityModifier(int score)
 const Weapon* getWeapon(ItemID)
 {
     return nullptr;
+}
+
+bool addCondition(Character&, ConditionType, int, int) { return true; }
+void packHydraHeads(const Entity& entity, uint8_t packed[9])
+{
+    TEST_ASSERT_NOT_EQUAL(MONSTER_HYDRA, entity.monsterID);
+    for (uint8_t i = 0; i < 9; ++i) packed[i] = 0;
+}
+void unpackHydraHeads(Entity& entity, const uint8_t[9])
+{
+    TEST_ASSERT_NOT_EQUAL(MONSTER_HYDRA, entity.monsterID);
 }
 
 bool addItem(Character& character, ItemID item, uint8_t quantity)

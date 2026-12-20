@@ -21,6 +21,7 @@
 #include "dungeon/riddlepuzzle.h"
 #include "dungeon/bellpuzzle.h"
 #include "dungeon/furniture.h"
+#include "dungeon/mimic.h"
 #include "dungeon/numbertilepuzzle.h"
 #include "dungeon/brazierpuzzle.h"
 #include "audio/audio.h"
@@ -333,6 +334,10 @@ bool tryInteractWithFacingEntity()
 
     if (!isInsideActiveMap(targetX, targetY))
         return false;
+
+    if (!combat.active && gameState == GAME_DUNGEON &&
+        revealDungeonMimicAt(dungeon, *playerEntity, targetX, targetY))
+        return true;
 
     if (!combat.active && gameState == GAME_DUNGEON)
     {

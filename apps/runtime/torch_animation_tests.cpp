@@ -3,6 +3,7 @@
 #include "data/game.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/roomdraw.h"
+#include "dungeon/dungeonlighting.h"
 #include "graphics/display.h"
 #include "graphics/torchflame.h"
 #include "town/town.h"
@@ -61,13 +62,17 @@ void waitForNextTorchFrame()
     check(false, "dungeon torch frame advances within 150 ms");
 }
 
-bool pixelBelongsToTorchTile(
+bool pixelBelongsToLitTile(
     const DungeonRoom& room,
     size_t pixelIndex)
 {
     const int x = static_cast<int>(pixelIndex % 240) / TILE_SIZE;
     const int y = static_cast<int>(pixelIndex / 240) / TILE_SIZE;
-    return y < ROOM_HEIGHT && isDungeonTorchTile(room, x, y);
+    return y < ROOM_HEIGHT &&
+        (isDungeonTorchTile(room, x, y) ||
+         dungeonLightForTile(room, dungeon.encounterTheme,
+             static_cast<uint8_t>(x), static_cast<uint8_t>(y),
+             getCurrentTorchAnimationFrame(0), 0).count != 0);
 }
 }
 
@@ -128,8 +133,8 @@ int main()
         {
             if (before[index] == after[index]) continue;
             ++changedPixels;
-            check(pixelBelongsToTorchTile(room, index),
-                  "dungeon idle redraw is confined to torch tiles");
+            check(pixelBelongsToLitTile(room, index),
+                  "dungeon idle redraw is confined to illuminated tiles");
         }
         check(changedPixels != 0, "dungeon torches flicker while idle");
         check(dirtyTileCount == 0,

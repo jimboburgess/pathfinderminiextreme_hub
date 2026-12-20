@@ -8,13 +8,14 @@
 Dungeon dungeon{};
 
 static_assert(sizeof(BrazierPuzzleState) == 8, "Brazier state grew");
-static_assert(sizeof(DungeonRoom) == 768, "Unexpected persistent room size");
-static_assert(sizeof(DungeonRoomRuntime) == 16200,
-              "Brazier puzzle must not grow room runtime state");
-static_assert(sizeof(DungeonFurnitureInstance) == 6,
-              "Brazier puzzle must not grow furniture instances");
-static_assert(sizeof(Entity) == 1012,
-              "Brazier puzzle must not grow Entity");
+// Current ESP32 layouts include themed furniture, Mimic, and Hydra state.
+static_assert(sizeof(DungeonRoom) == 800, "Unexpected persistent room size");
+static_assert(sizeof(DungeonRoomRuntime) == 16016,
+              "Unexpected room runtime size");
+static_assert(sizeof(DungeonFurnitureInstance) == 8,
+              "Unexpected furniture instance size");
+static_assert(sizeof(Entity) == 1052,
+              "Unexpected Entity size");
 
 namespace
 {

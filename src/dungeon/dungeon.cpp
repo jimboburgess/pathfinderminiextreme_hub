@@ -18,6 +18,7 @@
 #include "riddlepuzzle.h"
 #include "puzzleroom.h"
 #include "numbertilepuzzle.h"
+#include "mimic.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
 #include "combat.h"
@@ -509,7 +510,8 @@ void initializeRoomEntities(
                     const MonsterVariant variant =
                         (room.encounterTheme == ENCOUNTER_GOBLIN ||
                          room.encounterTheme == ENCOUNTER_UNDEAD ||
-                         room.encounterTheme == ENCOUNTER_ABERRATION) && !bossMarker
+                         room.encounterTheme == ENCOUNTER_ABERRATION ||
+                         room.encounterTheme == ENCOUNTER_SPIDER) && !bossMarker
                         ? selectMonsterVariant(monsterID, dungeon.encounterLevel,
                             dungeonEncounterCRLimit(dungeon.encounterLevel,
                                 encounterDifficulty, room.type == ROOM_BOSS),
@@ -527,24 +529,42 @@ void initializeRoomEntities(
                 }
 
                 case TILE_GIANT_SPIDER_START:
+                {
+                    const uint32_t roll = themedSpawnIndex++ * 13u +
+                        dungeon.encounterLevel * 7u +
+                        static_cast<uint8_t>(room.dungeonX + 32) * 37u;
                     spawnMonster(
                         dungeon.entities,
                         dungeon.entityCount,
                         MONSTER_GIANT_SPIDER,
                         x,
-                        y);
+                        y,
+                        selectMonsterVariant(MONSTER_GIANT_SPIDER,
+                            dungeon.encounterLevel,
+                            dungeonEncounterCRLimit(dungeon.encounterLevel,
+                                DUNGEON_ENCOUNTER_NORMAL, false), roll));
                     room.map.tiles[y][x] = TILE_FLOOR;
                     break;
+                }
 
                 case TILE_MEDIUM_SPIDER_START:
+                {
+                    const uint32_t roll = themedSpawnIndex++ * 13u +
+                        dungeon.encounterLevel * 7u +
+                        static_cast<uint8_t>(room.dungeonY + 32) * 17u;
                     spawnMonster(
                         dungeon.entities,
                         dungeon.entityCount,
                         MONSTER_MEDIUM_SPIDER,
                         x,
-                        y);
+                        y,
+                        selectMonsterVariant(MONSTER_MEDIUM_SPIDER,
+                            dungeon.encounterLevel,
+                            dungeonEncounterCRLimit(dungeon.encounterLevel,
+                                DUNGEON_ENCOUNTER_NORMAL, false), roll));
                     room.map.tiles[y][x] = TILE_FLOOR;
                     break;
+                }
 
                 case TILE_SKELETON_MAGE_START:
                     spawnMonster(
@@ -567,7 +587,10 @@ void initializeRoomEntities(
                     break;
 
                 case TILE_CHEST_SPAWN:
+                case TILE_MIMIC_CHEST_SPAWN:
                 {
+                    const bool mimicDisguised =
+                        room.map.tiles[y][x] == TILE_MIMIC_CHEST_SPAWN;
                     Entity* chest = spawnEntity(
                         dungeon.entities,
                         dungeon.entityCount,
@@ -579,6 +602,7 @@ void initializeRoomEntities(
                         chest->locked = true;
                         chest->opened = false;
                         chest->sprite = chestclosed;
+                        chest->mimicDisguised = mimicDisguised;
                     }
                     room.map.tiles[y][x] = TILE_FLOOR;
                     break;
@@ -894,7 +918,7 @@ void generateDungeon(
             ? SHAPE_ENTRANCE
             : (dungeon.rooms[i].type == ROOM_PUZZLE
                 ? SHAPE_SQUARE : randomProductionRoomShape(dungeon.rooms[i]));
-        generateRoom(dungeon.rooms[i]);
+        generateRoom(dungeon.rooms[i], dungeon.encounterLevel);
 
         if (i == dungeon.riddleRoom)
         {
@@ -994,6 +1018,7 @@ void generateDungeon(
         }
     }
 
+    selectDungeonMimicDisguise(dungeon);
     dungeon.runActive = true;
     dumpDungeonTopology(dungeon);
 
@@ -1189,6 +1214,7 @@ void resetDungeonRun(Dungeon& dungeon)
     if(pfme::runtime::nativeRoomsActive() && dungeon.runActive)return;
 #endif
     dungeon.runActive = false;
+    dungeon.mimicGenerated = false;
     dungeon.entities = nullptr;
     dungeon.entityCount = 0;
     dungeon.loadedRoom = NO_ROOM;

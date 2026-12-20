@@ -4,7 +4,7 @@
 #include "dungeon.h"
 
 void drawRoom(const DungeonRoom& room);
-void drawTile(int tileX, int tileY, TileType tile);
+void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile);
 
 // Draws persistent room dressing over the base terrain. Suspicion clues are
 // deliberately independent of traps, so this renders harmless clues too.

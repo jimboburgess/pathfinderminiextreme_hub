@@ -83,7 +83,21 @@ constexpr BalanceExpectation expectations[] =
     {MONSTER_ABOLETH, MonsterRole::BOSS, 13, 20},
     {MONSTER_ELDER_BEHOLDER, MonsterRole::BOSS, 15, 20},
     {MONSTER_ANCIENT_ABOLETH, MonsterRole::BOSS, 17, 20},
-    {MONSTER_ELDRITCH_HORROR, MonsterRole::BOSS, 19, 20}
+    {MONSTER_ELDRITCH_HORROR, MonsterRole::BOSS, 19, 20},
+    {MONSTER_ETTERCAP, MonsterRole::NORMAL, 3, 20},
+    {MONSTER_OWLBEAR, MonsterRole::TOUGH, 5, 20},
+    {MONSTER_ANKHEG, MonsterRole::TOUGH, 6, 20},
+    {MONSTER_MIMIC, MonsterRole::NORMAL, 6, 20},
+    {MONSTER_BASILISK, MonsterRole::ELITE, 7, 20},
+    {MONSTER_PHASE_SPIDER, MonsterRole::ELITE, 9, 20},
+    {MONSTER_BULETTE, MonsterRole::TOUGH, 10, 20},
+    {MONSTER_DRIDER, MonsterRole::ELITE, 11, 20},
+    {MONSTER_MANTICORE, MonsterRole::NORMAL, 12, 20},
+    {MONSTER_CHIMERA, MonsterRole::ELITE, 13, 20},
+    {MONSTER_GORGON, MonsterRole::ELITE, 14, 20},
+    {MONSTER_HYDRA, MonsterRole::BOSS, 15, 20},
+    // Available to developer tools only, outside normal level-20 encounters.
+    {MONSTER_TARRASQUE, MonsterRole::BOSS, 20, 20}
 };
 
 static_assert(sizeof(expectations) / sizeof(expectations[0]) ==
@@ -136,6 +150,11 @@ const char* challengeName(ChallengeRating challenge)
         case CR_EIGHTEEN: return "18";
         case CR_NINETEEN: return "19";
         case CR_TWENTY: return "20";
+        case CR_TWENTY_ONE: return "21";
+        case CR_TWENTY_TWO: return "22";
+        case CR_TWENTY_THREE: return "23";
+        case CR_TWENTY_FOUR: return "24";
+        case CR_TWENTY_FIVE: return "25";
         default: return "?";
     }
 }
@@ -374,7 +393,7 @@ int main()
                       monster->lootTable == LOOT_ABERRATION &&
                       monster->isBoss == (expectation.id == MONSTER_OTYUGH),
                       "D2 aberration role and loot metadata");
-            else
+            else if (expectation.id <= MONSTER_ELDRITCH_HORROR)
             {
                 const bool bossTagged = expectation.id != MONSTER_CLOAKER &&
                     expectation.id != MONSTER_INTELLECT_DEVOURER;
@@ -386,6 +405,16 @@ int main()
                       monster->isBoss == bossTagged,
                       "advanced aberration role and loot metadata");
             }
+            else if (expectation.id < MONSTER_TARRASQUE)
+                check(monster->creatureType == CREATURE_MONSTER &&
+                      monster->challengeRating >= CR_THREE &&
+                      monster->lootTable != LOOT_ABERRATION,
+                      "classic caverns retain their creature and loot metadata");
+            else
+                check(monster->creatureType == CREATURE_TARRASQUE &&
+                      monster->challengeRating == CR_TWENTY_FIVE &&
+                      monster->lootTable == LOOT_NONE && monster->isBoss,
+                      "debug-only Tarrasque stays outside ordinary loot");
 
             Entity entity{};
             entity.type = ENTITY_MONSTER;

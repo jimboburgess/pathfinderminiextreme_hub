@@ -16,6 +16,7 @@
 #include "characters/combat_rules.h"
 #include "loot.h"
 #include "furniture.h"
+#include "mimic.h"
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 #include "map/worlditems.h"
@@ -23,6 +24,9 @@
 #include "supernaturalundead.h"
 #include "aberrationabilities.h"
 #include "corrosion.h"
+#include "classicabilities.h"
+#include "hydra.h"
+#include "tarrasque.h"
 #include "monsterpresentation.h"
 #include "npcs.h"
 #include "riddlepuzzle.h"
@@ -908,6 +912,14 @@ static DefeatResult finalizeDefeat(Entity& defeated)
     }
 
     defeated.character.state = STATE_DEAD;
+    if (defeated.monsterID == MONSTER_TARRASQUE) {
+        if (isMultiplayerCombatActive())
+            publishSharedGameplayMessage(
+                "The Tarrasque collapses into dormancy!",
+                SharedMessageCategory::COMBAT);
+        else
+            setGameMessage("The Tarrasque collapses into dormancy!");
+    }
     if (defeated.monsterID == MONSTER_ABOLETH ||
         defeated.monsterID == MONSTER_ANCIENT_ABOLETH)
         clearAbolethIllusions(defeated);
@@ -918,6 +930,12 @@ static DefeatResult finalizeDefeat(Entity& defeated)
     const bool hostileCombatant = isHostileMonsterForCombat(defeated);
     if (hostileCombatant)
         recordDefeatedCombatant(defeated);
+
+    if (defeated.monsterID == MONSTER_MIMIC) {
+        releaseMimicRewardChest(defeated);
+        if (defeated.loot.itemCount == 0 && defeated.loot.gold == 0)
+            defeated.active = false;
+    }
 
     if (!hostileCombatant)
         return result;
@@ -1011,6 +1029,7 @@ CombatDamageResult applyCombatDamage(Entity& target, int damage,
     damage = mitigateSkeletalPhysicalDamage(target, damageType, damage);
     damage = mitigateUndeadBossPhysicalDamage(target, damageType, damage,
         magicalSource);
+    damage = mitigateTarrasquePhysicalDamage(target, damageType, damage);
     damage = applyEnergyMitigation(
         target.character, static_cast<uint8_t>(damageType), damage);
     damage = modifySupernaturalUndeadDamage(
@@ -1018,6 +1037,24 @@ CombatDamageResult applyCombatDamage(Entity& target, int damage,
     if (damageType == DAMAGE_POSITIVE && damage > 0)
         suppressVampireFastHealing(target);
     suppressEldritchHealing(target,damageType,damage);
+    suppressHydraHealing(target,damageType,damage);
+    if (target.monsterID == MONSTER_HYDRA && damage > 0 &&
+        (damageType == DAMAGE_FIRE || damageType == DAMAGE_ACID)) {
+        const int stump = firstHydraStump(target);
+        if (stump >= 0 && cauterizeHydraStump(target,
+                static_cast<uint8_t>(stump), damageType, damage)) {
+            playAbilityProjectile(ANIM_HYDRA_CAUTERIZE,damageType,
+                target.x,target.y,target.x,target.y);
+            markEntityFootprintDirty(target);
+            if (isMultiplayerCombatActive())
+                publishSharedGameplayMessage("Hydra stump cauterized!",
+                    SharedMessageCategory::COMBAT);
+            else
+                setGameMessage("Hydra stump cauterized!");
+            if (hydraDefeatedByHeads(target))
+                target.character.health.currentHP = 0;
+        }
+    }
     result.damageApplied = damage;
     if (damage == 0)
     {
@@ -1075,7 +1112,14 @@ void presentAbilityResolution(
     const char* abilityName = getAbilityName(abilityID);
     char message[128];
 
-    if (resolution.attackRoll.required && !resolution.attackRoll.hit)
+    if (resolution.carapaceDeflected)
+    {
+        snprintf(message, sizeof(message),
+            resolution.carapaceReflected
+                ? "Tarrasque reflects %s!"
+                : "Tarrasque's carapace deflects %s!", abilityName);
+    }
+    else if (resolution.attackRoll.required && !resolution.attackRoll.hit)
     {
         snprintf(message, sizeof(message),
                  "%s misses %s!",
@@ -1370,6 +1414,10 @@ static void finishPlayerAttack()
         combat.iterativeAttackCount > 1;
 
     combat.attackType = COMBAT_ATTACK_NONE;
+    combat.severHydraHead = false;
+    combat.cauterizeHydraStump = false;
+    combat.pendingHydraHead = -1;
+    combat.pendingHydraCauterized = false;
     combat.selectedTargetIndex = -1;
     combat.attackDamagePending = false;
     combat.attackResolutionPending = false;
@@ -1482,9 +1530,11 @@ static void resolveMonsterPoison(Entity* monster, Entity* target)
     Serial.print(" = ");
     Serial.print(total);
     Serial.print(" vs DC ");
-    Serial.println(poison->saveDC);
+    const int saveDC = monsterVariantPoisonDC(*monster->monster,
+        monster->monsterVariant);
+    Serial.println(saveDC);
 
-    if (total >= poison->saveDC)
+    if (total >= saveDC)
     {
         if (target->type == ENTITY_PLAYER)
         {
@@ -1525,8 +1575,11 @@ static void resolveMonsterPoison(Entity* monster, Entity* target)
 
 static void updateMonsterAttack()
 {
-    if (millis() - combat.monsterAttackTime < COMBAT_MESSAGE_PAUSE_MS ||
-        !isGameMessageComplete())
+    const bool leapFollowup = combat.buletteLeapActive &&
+        combat.monsterAttackPhase == MONSTER_ATTACK_COMPLETE;
+    if (millis() - combat.monsterAttackTime <
+            (leapFollowup ? 650UL : COMBAT_MESSAGE_PAUSE_MS) ||
+        (!leapFollowup && !isGameMessageComplete()))
         return;
 
     Entity* monster = combat.attackingMonster;
@@ -1538,9 +1591,24 @@ static void updateMonsterAttack()
         {
             char message[64];
 
-            snprintf(message, sizeof(message), "%s %s!",
-                     getEntityName(monster),
-                     combat.monsterAttackHit ? "hits" : "misses");
+            if (monster != nullptr && monster->monsterID == MONSTER_BULETTE) {
+                if (combat.buletteLeapActive)
+                    snprintf(message, sizeof(message),
+                        "Bulette claw %u %s%s",
+                        static_cast<unsigned>(
+                            combat.monsterIterativeAttackIndex + 1),
+                        combat.monsterAttackHit ? "hits" : "misses",
+                        combat.monsterAttackCritical ? " critically!" : "!");
+                else
+                    snprintf(message, sizeof(message),
+                        "Bulette's Savage Bite %s%s",
+                        combat.monsterAttackHit ? "hits" : "misses",
+                        combat.monsterAttackCritical ? " critically!" : "!");
+            }
+            else
+                snprintf(message, sizeof(message), "%s %s!",
+                    getEntityName(monster),
+                    combat.monsterAttackHit ? "hits" : "misses");
             setGameMessage(message);
 
             combat.monsterAttackPhase = MONSTER_ATTACK_DAMAGE_RESULT;
@@ -1692,6 +1760,23 @@ static void updateMonsterAttack()
                           snprintf(message + used, sizeof(message) - used,
                               " Blood Drain resisted.");
                   }
+                if (monster != nullptr &&
+                    monster->monsterID == MONSTER_BULETTE) {
+                    if (combat.buletteLeapActive)
+                        snprintf(message, sizeof(message),
+                            "Bulette claw %u: %d damage%s%s",
+                            static_cast<unsigned>(
+                                combat.monsterIterativeAttackIndex + 1),
+                            combat.monsterPendingDamage,
+                            combat.monsterAttackCritical ? " (crit)" : "",
+                            combat.monsterDefeatedPlayer ? "; target falls!" : "!");
+                    else
+                        snprintf(message, sizeof(message),
+                            "Bulette's Savage Bite deals %d damage%s%s",
+                            combat.monsterPendingDamage,
+                            combat.monsterAttackCritical ? " (critical)" : "",
+                            combat.monsterDefeatedPlayer ? "; target falls!" : "!");
+                }
                 setGameMessage(message);
                 // A target can cover more than one map tile (for example,
                 // the giant spider).  Redraw its entire footprint so damage
@@ -1701,7 +1786,9 @@ static void updateMonsterAttack()
                 poisonPending =
                     target->character.state == STATE_ALIVE &&
                     combat.monsterAttackType == COMBAT_ATTACK_MELEE &&
-                    getMonsterPoisonData(monster) != nullptr;
+                    getMonsterPoisonData(monster) != nullptr &&
+                    (monster->monsterID != MONSTER_DRIDER ||
+                     combat.monsterPoisonousBite);
             }
 
             combat.monsterAttackPhase = poisonPending
@@ -1724,16 +1811,42 @@ static void updateMonsterAttack()
             combat.enemyTurnWatchdog.noteProgress(millis());
             const CombatAttackType completedAttackType =
                 combat.monsterAttackType;
+            Entity* nextTarget = target;
+            if ((combat.buletteLeapActive ||
+                 (monster != nullptr &&
+                  (monster->monsterID == MONSTER_HYDRA ||
+                   monster->monsterID == MONSTER_TARRASQUE))) &&
+                monster != nullptr &&
+                (nextTarget == nullptr || !nextTarget->active ||
+                 nextTarget->character.state != STATE_ALIVE)) {
+                nextTarget = nullptr;
+                uint8_t count = 0;
+                Entity* entities = getActiveMapEntities(count);
+                for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                    if (entities[i].active &&
+                        entities[i].character.state == STATE_ALIVE &&
+                        entities[i].character.team !=
+                            monster->character.team &&
+                        (canMonsterReachTarget(*monster, entities[i]) ||
+                         (monster->monsterID == MONSTER_TARRASQUE &&
+                          combat.monsterIterativeAttackIndex == 4 &&
+                          getEntityGridDistance(*monster, entities[i]) <= 4 &&
+                          hasLineOfSightBetweenFootprintsAt(*monster,
+                              monster->x, monster->y, entities[i])))) {
+                        nextTarget = &entities[i];
+                        break;
+                    }
+            }
             const bool continueFullAttack =
                 combat.monsterIterativeAttackActive &&
                 monster != nullptr && monster->active &&
                 monster->character.state == STATE_ALIVE &&
-                target != nullptr &&
+                nextTarget != nullptr &&
                 shouldContinueIterativeAttack(
                     combat.monsterIterativeAttackIndex,
                     combat.monsterIterativeAttackCount,
-                    target->active,
-                    target->character.state == STATE_ALIVE);
+                    nextTarget->active,
+                    nextTarget->character.state == STATE_ALIVE);
 
             combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
             combat.attackingMonster = nullptr;
@@ -1750,13 +1863,16 @@ static void updateMonsterAttack()
             else if (continueFullAttack)
             {
                 combat.monsterIterativeAttackIndex++;
-                beginMonsterAttack(monster, target, completedAttackType);
+                beginMonsterAttack(monster, nextTarget, completedAttackType);
             }
             else
             {
                 combat.monsterIterativeAttackActive = false;
                 combat.monsterIterativeAttackIndex = 0;
                 combat.monsterIterativeAttackCount = 1;
+                combat.buletteLeapActive = false;
+                combat.buletteLeapStage = 0;
+                combat.buletteLeapTarget = nullptr;
             }
 
             break;
@@ -2322,12 +2438,21 @@ void resetActions(Entity* entity)
     }
     ConditionTurnResult result =
         processConditionsAtTurnStart(entity->character);
+    if (result.petrificationRecovered) {
+        playAbilityProjectile(ANIM_STONE_CRACK, DAMAGE_NONE,
+            entity->x, entity->y, entity->x, entity->y);
+        markEntityFootprintDirty(*entity);
+    }
     const bool vampireSuppressed = hasCondition(entity->character,
         CONDITION_VAMPIRE_HEAL_SUPPRESSED);
     const int vampireHealing = entity->type == ENTITY_MONSTER
         ? beginVampireTurn(*entity) : 0;
+    const HydraTurnResult hydraTurn = entity->type == ENTITY_MONSTER
+        ? beginHydraTurn(*entity) : HydraTurnResult{};
     const int horrorHealing = entity->type == ENTITY_MONSTER
         ? beginEldritchHorrorTurn(*entity) : 0;
+    const int tarrasqueHealing = entity->type == ENTITY_MONSTER
+        ? beginTarrasqueTurn(*entity) : 0;
     const int constrictionDamage = entity->type == ENTITY_MONSTER
         ? applyAberrationConstriction(*entity) : 0;
     if (vampireHealing > 0)
@@ -2336,9 +2461,22 @@ void resetActions(Entity* entity)
         setGameMessage("Positive energy suppresses Vampire healing.");
     if (horrorHealing > 0)
         setGameMessage("Eldritch Horror regenerates HP.");
+    if (tarrasqueHealing > 0)
+        setGameMessage("Tarrasque regenerates 40 HP!");
     else if (vampireSuppressed &&
              entity->monsterID==MONSTER_ELDRITCH_HORROR)
         setGameMessage("Fire or acid suppresses Horror healing.");
+    if (hydraTurn.healing > 0)
+        setGameMessage("Hydra fast healing restores HP.");
+    else if (hydraTurn.healingSuppressed)
+        setGameMessage("Fire or acid suppresses Hydra healing.");
+    if (hydraTurn.newHeads > 0)
+    {
+        setGameMessage("Hydra regrows two heads!");
+        playAbilityProjectile(ANIM_HYDRA_REGROW,DAMAGE_NONE,
+            entity->x,entity->y,entity->x,entity->y);
+        markEntityFootprintDirty(*entity);
+    }
     if (constrictionDamage > 0)
         setGameMessage("A grabbed victim takes constriction damage.");
     if (constrictionDamage > 0) {
@@ -2365,6 +2503,10 @@ void resetActions(Entity* entity)
     combat.turnStartActionPrevented = result.actionPrevented || dominated;
     if (dominated) setGameMessage("Aboleth domination controls your turn!");
     beginTurnStartConditionMessages(entity, result);
+    if (result.petrificationRecovered)
+        setGameMessage(result.actionPrevented
+            ? "Stone cracks; you recover after this turn."
+            : "Stone crumbles; you can move again.");
     if (sickenedByStench &&
         combat.turnStartConditionPhase == TURN_START_CONDITION_NONE)
         setGameMessage("Ghast stench sickens you (-2).");
@@ -2379,6 +2521,14 @@ void resetActions(Entity* entity)
 
 void announceTurn(Entity* entity)
 {
+    combat.buletteLeapActive = false;
+    combat.buletteLeapStage = 0;
+    combat.buletteLeapTarget = nullptr;
+    combat.manticoreVolleyActive = false;
+    combat.manticoreVolleyCount = 0;
+    combat.manticoreExhaustedPending = false;
+    combat.manticoreVolleyIndex = 0;
+    combat.manticoreVolleyTarget = nullptr;
     entity->turn.movementRemaining =
         (hasCondition(entity->character, CONDITION_ABERRATION_GRABBED) ||
          hasCondition(entity->character, CONDITION_GRAPPLED) ||
@@ -2440,6 +2590,12 @@ void formatConditionDamageMessage(const Entity& entity,
 
 void runMonsterTurn(Entity* monster)
 {
+    if (monster->monsterID == MONSTER_HYDRA &&
+        hydraLivingHeads(*monster) == 0) {
+        monster->turn.standardActionUsed = true;
+        nextTurn();
+        return;
+    }
     switch (monster->turn.monsterState)
     {
         case MONSTER_START:
@@ -2526,6 +2682,19 @@ void runMonsterTurn(Entity* monster)
                 else if (resisted) setGameMessage(
                     "You resist the undead fear aura.");
             }
+            if (monster->monsterID == MONSTER_TARRASQUE &&
+                monster->awareOfPlayer) {
+                uint8_t count = 0;
+                Entity* entities = getActiveMapEntities(count);
+                bool frightened = false;
+                for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                    if (entities[i].type == ENTITY_PLAYER)
+                        frightened |= resolveTarrasquePresence(*monster,
+                            entities[i], static_cast<uint8_t>(monster - entities),
+                            rollDie(20));
+                if (frightened)
+                    setGameMessage("Tarrasque uses Frightful Presence!");
+            }
             monster->turn.monsterState = MONSTER_MOVE;
             break;
 
@@ -2541,7 +2710,8 @@ void runMonsterTurn(Entity* monster)
             if (monster->turn.movementRemaining == 0 ||
                 isMonsterReadyForAction(monster))
             {
-                if (monster->turn.standardActionUsed)
+                if (monster->turn.standardActionUsed &&
+                    !combat.buletteLeapActive)
                 {
                     monster->turn.movementRemaining = 0;
                     monster->turn.monsterState = MONSTER_END;
@@ -2557,11 +2727,109 @@ void runMonsterTurn(Entity* monster)
 
         case MONSTER_ACTION:
 
+            if ((monster->monsterID == MONSTER_MANTICORE ||
+                 monster->monsterID == MONSTER_TARRASQUE) &&
+                combat.manticoreVolleyActive) {
+                if (combat.manticoreExhaustedPending) {
+                    if (millis()-combat.manticoreVolleyStepAt < 600) break;
+                    setGameMessage(
+                        "The Manticore has exhausted its tail spikes!");
+                    combat.manticoreExhaustedPending=false;
+                    combat.manticoreVolleyActive=false;
+                    monster->turn.monsterState=MONSTER_END;
+                    break;
+                }
+                if (millis()-combat.manticoreVolleyStepAt <
+                    (combat.manticoreVolleyIndex == 0 ? 350u : 240u)) break;
+                Entity* selected = nullptr;
+                uint8_t entityCount = 0;
+                Entity* entities = getActiveMapEntities(entityCount);
+                uint8_t eligible = 0;
+                for (uint8_t i=0; entities != nullptr && i<entityCount; ++i)
+                    if (canManticoreSpikeTarget(*monster,entities[i]))
+                        ++eligible;
+                if (eligible > 0) {
+                    uint8_t wanted = combat.manticoreVolleyIndex % eligible;
+                    for (uint8_t i=0; i<entityCount; ++i)
+                        if (canManticoreSpikeTarget(*monster,entities[i]) &&
+                            wanted-- == 0) { selected=&entities[i]; break; }
+                }
+                if (selected != nullptr) {
+                    const ManticoreSpikeResult spike = resolveManticoreSpike(
+                        *monster,*selected,rollDie(20),rollDie(20),
+                        monster->monsterID == MONSTER_TARRASQUE
+                            ? rollDice(2,10) : rollDice(1,6));
+                    char message[64];
+                    const char* name = monster->monsterID == MONSTER_TARRASQUE
+                        ? "Tarrasque spine" : "Manticore spike";
+                    if (spike.hit)
+                        snprintf(message,sizeof(message),
+                            "%s %u hits for %d%s",name,
+                            static_cast<unsigned>(
+                                combat.manticoreVolleyIndex+1),spike.damage,
+                            spike.critical ? " (critical)!" : "!");
+                    else
+                        snprintf(message,sizeof(message),
+                            "%s %u misses!",name,
+                            static_cast<unsigned>(
+                                combat.manticoreVolleyIndex+1));
+                    setGameMessage(message);
+                    if (spike.hit)
+                        playAbilityImpactFlash(IMPACT_DAMAGE,
+                            DAMAGE_PIERCING,selected->x,selected->y);
+                    combat.enemyTurnWatchdog.noteProgress(millis());
+                }
+                ++combat.manticoreVolleyIndex;
+                combat.manticoreVolleyStepAt=millis();
+                if (combat.manticoreVolleyIndex >=
+                    combat.manticoreVolleyCount || selected == nullptr) {
+                    if (manticoreSpikesRemaining(*monster)==0)
+                        combat.manticoreExhaustedPending=true;
+                    else {
+                        combat.manticoreVolleyActive=false;
+                        monster->turn.monsterState=MONSTER_END;
+                    }
+                }
+                break;
+            }
+
+            if (monster->monsterID == MONSTER_BULETTE &&
+                combat.buletteLeapActive) {
+                if (combat.buletteLeapStage == 1) {
+                    if (millis() - combat.buletteLeapStartedAt < 360) break;
+                    setGameMessage("Bulette lands with a tremendous impact!");
+                    combat.buletteLeapStage = 2;
+                    combat.buletteLeapStartedAt = millis();
+                    break;
+                }
+                if (combat.buletteLeapStage == 2) {
+                    if (millis() - combat.buletteLeapStartedAt < 350) break;
+                    combat.buletteLeapStage = 3;
+                    Entity* target = combat.buletteLeapTarget;
+                    if (target != nullptr &&
+                        canMonsterReachTarget(*monster, *target))
+                        beginMonsterAttack(monster, target,
+                            COMBAT_ATTACK_MELEE);
+                    if (isMonsterAttackResolving()) {
+                        monster->turn.monsterState = MONSTER_ATTACK;
+                        break;
+                    }
+                    combat.buletteLeapActive = false;
+                    combat.buletteLeapTarget = nullptr;
+                    monster->turn.monsterState = MONSTER_END;
+                    break;
+                }
+            }
+
             runMonsterScript(monster);
 
             if (isMonsterAttackResolving())
             {
                 monster->turn.monsterState = MONSTER_ATTACK;
+            }
+            else if (combat.manticoreVolleyActive)
+            {
+                // The volley stages its six attacks through this action state.
             }
             else if (combat.abilityResolutionPending)
             {
@@ -2904,6 +3172,67 @@ void updateCombat()
                        target->active &&
                        target->character.state == STATE_ALIVE)
                    {
+                        if (combat.pendingHydraHead >= 0 &&
+                            combat.cauterizeHydraStump) {
+                            const bool cauterized = cauterizeHydraStump(
+                                *target,
+                                static_cast<uint8_t>(combat.pendingHydraHead),
+                                DAMAGE_FIRE, combat.pendingDamage);
+                            if (cauterized && hydraDefeatedByHeads(*target)) {
+                                target->character.health.currentHP = 0;
+                                finalizeDefeat(*target);
+                            }
+                            setGameMessage(cauterized
+                                ? "Hydra stump cauterized!"
+                                : "The fire fails to cauterize the stump.");
+                            if (cauterized)
+                                playAbilityProjectile(ANIM_HYDRA_CAUTERIZE,
+                                    DAMAGE_FIRE,target->x,target->y,
+                                    target->x,target->y);
+                            markEntityFootprintDirty(*target);
+                            combat.attackDamagePending = false;
+                            combat.attackResultTime = millis();
+                            requestCombatTileRedraw();
+                            break;
+                        }
+                        if (combat.pendingHydraHead >= 0) {
+                            const HydraHeadHit head = damageHydraHead(*target,
+                                static_cast<uint8_t>(combat.pendingHydraHead),
+                                combat.pendingDamage);
+                            char headMessage[80];
+                            if (head.severed)
+                                snprintf(headMessage, sizeof(headMessage),
+                                    "You sever a Hydra head! %u heads remain.",
+                                    static_cast<unsigned>(head.livingHeads));
+                            else
+                                snprintf(headMessage, sizeof(headMessage),
+                                    "Hydra head takes %d damage.",
+                                    combat.pendingDamage);
+                            setGameMessage(headMessage);
+                            if (head.severed)
+                                playAbilityProjectile(ANIM_HYDRA_SEVER,
+                                    DAMAGE_NONE,target->x,target->y,
+                                    target->x,target->y);
+                            triggerEntityHitPose(*target);
+                            markEntityFootprintDirty(*target);
+                            combat.attackDamagePending = false;
+                            combat.attackResultTime = millis();
+                            requestCombatTileRedraw();
+                            break;
+                        }
+                        if (combat.pendingEnergy.damage[0] > 0) {
+                            const int stump = firstHydraStump(*target);
+                            if (stump >= 0 && cauterizeHydraStump(*target,
+                                    static_cast<uint8_t>(stump),DAMAGE_FIRE,
+                                    combat.pendingEnergy.damage[0])) {
+                                combat.pendingHydraCauterized = true;
+                                playAbilityProjectile(ANIM_HYDRA_CAUTERIZE,
+                                    DAMAGE_FIRE,target->x,target->y,
+                                    target->x,target->y);
+                                if (hydraDefeatedByHeads(*target))
+                                    target->character.health.currentHP = 0;
+                            }
+                        }
                         damageCharacter(
                             target->character, combat.pendingDamage);
                         if (combat.pendingDamage > 0) {
@@ -2972,6 +3301,12 @@ void updateCombat()
                        const size_t used = strlen(message);
                        if (used < sizeof(message) - 1)
                            snprintf(message + used, sizeof(message) - used, "%s", energyText);
+                       if (combat.pendingHydraCauterized) {
+                           const size_t at = strlen(message);
+                           if (at < sizeof(message) - 1)
+                               snprintf(message + at, sizeof(message) - at,
+                                   " Stump cauterized!");
+                       }
                        char uniqueText[64];
                        formatUniqueWeaponHit(combat.pendingUnique,
                            uniqueText, sizeof(uniqueText));
@@ -3201,6 +3536,8 @@ void beginPlayerAttack(CombatAttackType attackType)
     }
 
     combat.attackType = attackType;
+    combat.severHydraHead = false;
+    combat.cauterizeHydraStump = false;
     combat.attackResolutionPending = false;
 
     if (attackType == COMBAT_ATTACK_RANGED)
@@ -3216,6 +3553,40 @@ void beginPlayerAttack(CombatAttackType attackType)
 
     markAttackCursorDirty();
     requestCombatTileRedraw();
+}
+
+void beginPlayerSeverHydraHead()
+{
+    Entity* player = getCurrentCombatant();
+    if (player == nullptr || player->type != ENTITY_PLAYER) return;
+    const Weapon* weapon = getEquippedMeleeWeapon(player->character);
+    if (weapon == nullptr || weapon->damageType != DAMAGE_SLASHING) {
+        setGameMessage("A slashing weapon is required.");
+        return;
+    }
+    beginPlayerAttack(COMBAT_ATTACK_MELEE);
+    if (combat.attackType == COMBAT_ATTACK_MELEE) {
+        combat.severHydraHead = true;
+        setGameMessage("Sever Head: choose Hydra direction.");
+    }
+}
+
+void beginPlayerCauterizeHydraStump()
+{
+    Entity* player = getCurrentCombatant();
+    if (player == nullptr || player->type != ENTITY_PLAYER) return;
+    const ItemInstance& item = player->character.equipment.equipped[
+        SLOT_MELEE_WEAPON];
+    if (!hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) &&
+        !hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST)) {
+        setGameMessage("A flaming weapon is required.");
+        return;
+    }
+    beginPlayerAttack(COMBAT_ATTACK_MELEE);
+    if (combat.attackType == COMBAT_ATTACK_MELEE) {
+        combat.cauterizeHydraStump = true;
+        setGameMessage("Cauterize Stump: choose Hydra direction.");
+    }
 }
 
 bool canPlayerAttackOutsideCombat(CombatAttackType attackType)
@@ -3440,10 +3811,13 @@ void confirmPlayerAttack()
     {
         if (requestMultiplayerCombatAttack(
                 combat.attackType == COMBAT_ATTACK_RANGED, target,
-                furnitureX, furnitureY))
+                furnitureX, furnitureY, combat.severHydraHead,
+                combat.cauterizeHydraStump))
         {
             markAttackCursorDirty();
             combat.attackType = COMBAT_ATTACK_NONE;
+            combat.severHydraHead = false;
+            combat.cauterizeHydraStump = false;
             combat.selectedTargetIndex = -1;
             combat.waitingForPlayer = false;
             requestCombatTileRedraw();
@@ -3559,6 +3933,22 @@ void confirmPlayerAttack()
         return;
     }
 
+    if (combat.severHydraHead &&
+        (target->monsterID != MONSTER_HYDRA ||
+         weapon->damageType != DAMAGE_SLASHING ||
+         firstLivingHydraHead(*target) < 0)) {
+        setGameMessage("No living Hydra head to sever.");
+        return;
+    }
+    if (combat.cauterizeHydraStump &&
+        (target->monsterID != MONSTER_HYDRA ||
+         firstHydraStump(*target) < 0 ||
+         (!hasWeaponProperty(weaponItem, WEAPON_PROPERTY_FLAMING) &&
+          !hasWeaponProperty(weaponItem, WEAPON_PROPERTY_FLAMING_BURST)))) {
+        setGameMessage("No Hydra stump can be cauterized.");
+        return;
+    }
+
     if (isAbolethImage(*target)) {
         const int roll = rollDie(20);
         const int bonus = combat.attackType == COMBAT_ATTACK_MELEE
@@ -3591,7 +3981,8 @@ void confirmPlayerAttack()
 
         combat.iterativeAttackActive = true;
         combat.iterativeAttackIndex = 0;
-        const bool fullAttack =
+        const bool fullAttack = !combat.severHydraHead &&
+            !combat.cauterizeHydraStump &&
             !combat.openingAttackInProgress &&
             !isNaturalWeaponItem(weaponID) && canMakeFullAttack(*player);
         const uint8_t bonusAttacks = fullAttack
@@ -3698,6 +4089,11 @@ void confirmPlayerAttack()
     setGameMessage(message);
 
     combat.pendingAttackTarget = target;
+    combat.pendingHydraHead = combat.severHydraHead
+        ? static_cast<int8_t>(firstLivingHydraHead(*target)) :
+        combat.cauterizeHydraStump
+            ? static_cast<int8_t>(firstHydraStump(*target)) : -1;
+    combat.pendingHydraCauterized = false;
     combat.pendingDamage = 0;
     combat.pendingUnique = UniqueWeaponHitResult{};
     combat.pendingSneakAttack = false;
@@ -3758,12 +4154,43 @@ void confirmPlayerAttack()
         combat.pendingDamage = modifySupernaturalUndeadDamage(*target,
             weapon->damageType, combat.pendingDamage, magicalWeapon(weaponItem));
 
+        if (combat.severHydraHead) {
+            combat.pendingEnergy = WeaponEnergyResult{};
+            combat.pendingUnique = UniqueWeaponHitResult{};
+            combat.pendingSneakAttack = false;
+            combat.pendingSneakAttackDamage = 0;
+            combat.attackDamagePending = true;
+            combat.attackResolutionPending = true;
+            combat.attackResultTime = millis();
+            combat.waitingForPlayer = false;
+            markEntityFootprintDirty(*target);
+            requestCombatTileRedraw();
+            return;
+        }
+        if (combat.cauterizeHydraStump) {
+            combat.pendingEnergy = rollWeaponEnergyHit(weaponItem,
+                target->character, false, weapon->criticalMultiplier);
+            combat.pendingDamage = combat.pendingEnergy.damage[0];
+            combat.pendingUnique = UniqueWeaponHitResult{};
+            combat.pendingSneakAttack = false;
+            combat.pendingSneakAttackDamage = 0;
+            combat.attackDamagePending = true;
+            combat.attackResolutionPending = true;
+            combat.attackResultTime = millis();
+            combat.waitingForPlayer = false;
+            markEntityFootprintDirty(*target);
+            requestCombatTileRedraw();
+            return;
+        }
+
         // Energy dice are independent successful-hit damage and therefore are
         // added after the physical critical multiplier.
         combat.pendingEnergy = rollWeaponEnergyHit(weaponItem, target->character,
             criticalConfirmed, weapon->criticalMultiplier);
         adjustUndeadWeaponEnergy(*target, combat.pendingEnergy);
         suppressEldritchHealing(*target,DAMAGE_FIRE,
+            combat.pendingEnergy.damage[0]);
+        suppressHydraHealing(*target,DAMAGE_FIRE,
             combat.pendingEnergy.damage[0]);
         combat.pendingDamage += combat.pendingEnergy.total;
         combat.pendingUnique = resolveUniqueWeaponHit(
@@ -3781,6 +4208,11 @@ void confirmPlayerAttack()
             weapon->damageType, combat.pendingSneakAttackDamage,
             magicalWeapon(weaponItem));
         combat.pendingDamage += combat.pendingSneakAttackDamage;
+        const int physicalTotal = combat.pendingDamage -
+            combat.pendingEnergy.total;
+        combat.pendingDamage = mitigateTarrasquePhysicalDamage(*target,
+            weapon->damageType, physicalTotal) +
+            combat.pendingEnergy.total;
     }
 
     combat.attackDamagePending = hit;
@@ -3799,6 +4231,8 @@ void cancelPlayerAttack()
 
     markAttackCursorDirty();
     combat.attackType = COMBAT_ATTACK_NONE;
+    combat.severHydraHead = false;
+    combat.cauterizeHydraStump = false;
     combat.iterativeAttackActive = false;
     combat.iterativeAttackIndex = 0;
     combat.iterativeAttackCount = 1;
@@ -4083,6 +4517,12 @@ void presentDirectionalAbilityResolution(
         static_cast<unsigned int>(resolution.targetsAffected),
         static_cast<unsigned int>(resolution.targetsResisted),
         static_cast<unsigned int>(resolution.targetsImmune));
+    if (caster.monsterID == MONSTER_DRIDER &&
+        abilityID == ABILITY_LIGHTNING_BOLT)
+        snprintf(message,sizeof(message),
+            "Drider casts Lightning Bolt! %u affected, %u resist.",
+            static_cast<unsigned int>(resolution.targetsAffected),
+            static_cast<unsigned int>(resolution.targetsResisted));
     setGameMessage(message);
     playSound(SoundEffect::SPELL_CAST);
     requestCombatTileRedraw();
@@ -5272,7 +5712,13 @@ void beginMonsterAttack(
         isMonsterAttackResolving() ||
         !canCharacterAct(monster->character) ||
         (attackType == COMBAT_ATTACK_MELEE &&
-         !canMonsterReachTarget(*monster, *target)))
+         !canMonsterReachTarget(*monster, *target) &&
+         !(monster->monsterID == MONSTER_TARRASQUE &&
+           combat.monsterIterativeAttackActive &&
+           combat.monsterIterativeAttackIndex == 5 &&
+           getEntityGridDistance(*monster, *target) <= 4 &&
+           hasLineOfSightBetweenFootprintsAt(*monster,
+               monster->x, monster->y, *target))))
     {
         return;
     }
@@ -5283,6 +5729,35 @@ void beginMonsterAttack(
     const Weapon* weapon = attackType == COMBAT_ATTACK_RANGED
         ? getEquippedRangedWeapon(monster->character)
         : getEquippedMeleeWeapon(monster->character);
+    const bool leapClaw = monster->monsterID == MONSTER_BULETTE &&
+        combat.buletteLeapActive;
+    const bool driderBite = monster->monsterID == MONSTER_DRIDER &&
+        attackType == COMBAT_ATTACK_MELEE &&
+        !hasCondition(target->character,CONDITION_POISONED);
+    const bool manticoreClaw = monster->monsterID == MONSTER_MANTICORE &&
+        attackType == COMBAT_ATTACK_MELEE &&
+        target->character.health.currentHP * 2 >=
+            target->character.health.maxHP;
+    const bool classicNatural = attackType == COMBAT_ATTACK_MELEE &&
+        (monster->monsterID == MONSTER_CHIMERA ||
+         monster->monsterID == MONSTER_GORGON);
+    const bool tarrasqueNatural = attackType == COMBAT_ATTACK_MELEE &&
+        monster->monsterID == MONSTER_TARRASQUE;
+    const uint8_t classicStrike = combat.monsterIterativeAttackActive
+        ? combat.monsterIterativeAttackIndex :
+        tarrasqueNatural && getEntityGridDistance(*monster,*target) > 2
+            ? 5 : 0;
+    const ClassicNaturalAttackProfile classicProfile =
+        classicNaturalAttackProfile(monster->monsterID, classicStrike);
+    const TarrasqueAttackProfile tarrasqueProfile =
+        tarrasqueAttackProfile(classicStrike);
+    if (leapClaw) weapon = getWeapon(ITEM_CLAWS);
+    if (driderBite) weapon = getWeapon(ITEM_BITE);
+    if (manticoreClaw) weapon = getWeapon(ITEM_CLAWS);
+    if (classicNatural && classicProfile.claws)
+        weapon = getWeapon(ITEM_CLAWS);
+    if (tarrasqueNatural)
+        weapon = getWeapon(tarrasqueProfile.weapon);
 
     // Older in-memory encounters placed bows in the melee slot.  New
     // monsters use the correct ranged slot, but retaining this fallback
@@ -5306,8 +5781,16 @@ void beginMonsterAttack(
          weapon->type != WEAPON_MELEE))
     return;
 
-    const ItemID weaponID = getEquippedItem(monster->character, weaponSlot);
-    const ItemInstance& weaponItem =
+    const ItemID weaponID = leapClaw || manticoreClaw ||
+        (classicNatural && classicProfile.claws) ? ITEM_CLAWS :
+        tarrasqueNatural ? tarrasqueProfile.weapon :
+        driderBite ? ITEM_BITE :
+        getEquippedItem(monster->character, weaponSlot);
+    ItemInstance clawItem{};
+    clawItem.itemID = ITEM_CLAWS;
+    clawItem.itemID = weaponID;
+    const ItemInstance& weaponItem = leapClaw || driderBite ||
+        manticoreClaw || classicNatural || tarrasqueNatural ? clawItem :
         monster->character.equipment.equipped[weaponSlot];
     const int itemAttackBonus = getEffectiveWeaponAttackBonus(
         monster->character, weaponItem);
@@ -5320,10 +5803,15 @@ void beginMonsterAttack(
             canMakeFullAttack(*monster);
         const uint8_t bonusAttacks = fullAttack
             ? monster->turn.bonusAttacksRemaining : 0;
-        combat.monsterIterativeAttackCount = fullAttack
-            ? getIterativeAttackCount(getMonsterVariantBAB(*monster->monster,
-                monster->monsterVariant)) + bonusAttacks
-            : 1;
+        combat.monsterIterativeAttackCount = leapClaw ? 4 :
+            tarrasqueNatural && classicStrike != 5 &&
+                canMakeFullAttack(*monster) ? 6 :
+            monster->monsterID == MONSTER_HYDRA &&
+                canMakeFullAttack(*monster) ? hydraLivingHeads(*monster) :
+            classicNatural && monster->monsterID == MONSTER_CHIMERA &&
+                canMakeFullAttack(*monster) ? 4 :
+            fullAttack ? getIterativeAttackCount(getMonsterVariantBAB(
+                *monster->monster, monster->monsterVariant)) + bonusAttacks : 1;
         if (fullAttack)
             monster->turn.bonusAttacksRemaining = 0;
     }
@@ -5356,7 +5844,11 @@ void beginMonsterAttack(
     const uint8_t effectiveBAB = getMonsterVariantBAB(*monster->monster,
         monster->monsterVariant);
     const int baseIteratives = getIterativeAttackCount(effectiveBAB);
-    const int iterativeBAB = getSequenceAttackBAB(
+    const int iterativeBAB = leapClaw ||
+        monster->monsterID == MONSTER_HYDRA ? effectiveBAB :
+        tarrasqueNatural ? effectiveBAB - (classicStrike == 5 ? 5 : 0) :
+        classicNatural ? effectiveBAB - (classicStrike > 0 ? 5 : 0) :
+        getSequenceAttackBAB(
         effectiveBAB, combat.monsterIterativeAttackIndex,
         combat.monsterIterativeAttackCount > baseIteratives
             ? combat.monsterIterativeAttackCount - baseIteratives : 0);
@@ -5375,12 +5867,16 @@ void beginMonsterAttack(
         *monster, *target,
         (target->turn.fullDefense ? 4 : 0) + coverBonus);
 
+    const uint8_t threatMinimum = tarrasqueNatural ?
+        tarrasqueProfile.threat :
+        monster->monsterID == MONSTER_BULETTE &&
+        !leapClaw ? 19 : getWeaponCriticalThreatMinimum(
+            monster->character, *weapon, &weaponItem);
     AttackRollResult attackResult = resolveAttackRoll(
         dieRoll,
         totalAttackBonus,
         targetArmorClass,
-        getWeaponCriticalThreatMinimum(
-            monster->character, *weapon, &weaponItem),
+        threatMinimum,
         false);
 
     if (attackResult.criticalThreat)
@@ -5390,8 +5886,7 @@ void beginMonsterAttack(
             dieRoll,
             totalAttackBonus,
             targetArmorClass,
-            getWeaponCriticalThreatMinimum(
-                monster->character, *weapon, &weaponItem),
+            threatMinimum,
             false,
             confirmationRoll);
     }
@@ -5405,15 +5900,20 @@ void beginMonsterAttack(
         attackResult.criticalConfirmed = false;
     }
     combat.monsterAttackHit = attackResult.hit;
-    combat.monsterBiteAttack = attackType == COMBAT_ATTACK_MELEE &&
+    combat.monsterPoisonousBite = driderBite;
+    combat.monsterBiteAttack = (tarrasqueNatural && classicStrike == 0) ||
+        (attackType == COMBAT_ATTACK_MELEE &&
         monster->monster != nullptr &&
         monster->monster->biteDamageSides > 0 &&
         getEntityGridDistance(*monster, *target) == 1 &&
         (hasCondition(target->character, CONDITION_PARALYZED) ||
+         (monster->monsterID == MONSTER_OWLBEAR &&
+          hasCondition(target->character, CONDITION_ABERRATION_GRABBED)) ||
          (monster->monsterID == MONSTER_OTYUGH &&
-          hasCondition(target->character, CONDITION_ABERRATION_GRABBED)));
+          hasCondition(target->character, CONDITION_ABERRATION_GRABBED))));
     const bool criticalConfirmed = attackResult.criticalConfirmed &&
         !isImmuneToCriticalHits(*target);
+    combat.monsterAttackCritical = criticalConfirmed;
     combat.monsterPendingDamage = 0;
     combat.monsterPendingEnergy = WeaponEnergyResult{};
     combat.monsterPendingUnique = UniqueWeaponHitResult{};
@@ -5423,7 +5923,13 @@ void beginMonsterAttack(
     if (combat.monsterAttackHit)
     {
         PhysicalDamageInput damageInput;
-        damageInput.rolledWeaponDamage = combat.monsterBiteAttack
+        damageInput.rolledWeaponDamage = tarrasqueNatural ?
+            rollDice(tarrasqueProfile.dice, tarrasqueProfile.sides) :
+            classicNatural ?
+            rollDice(classicProfile.dice, classicProfile.sides) :
+            leapClaw ? rollDice(2, 6) :
+            manticoreClaw ? rollDice(2,4) :
+            combat.monsterBiteAttack
             ? rollDice(1, monster->monster->biteDamageSides)
             : monster->monster->primaryNaturalDamageSides > 0 &&
               isNaturalWeaponItem(weaponID)
@@ -5433,7 +5939,14 @@ void beginMonsterAttack(
                 : rollDice(weapon->damageDice, weapon->damageSides);
 
         if (weapon->type == WEAPON_MELEE && !spectralTouch)
-            damageInput.abilityModifier = abilityModifier;
+            damageInput.abilityModifier = tarrasqueNatural &&
+                classicStrike == 5 ? abilityModifier / 2 :
+                monster->monsterID ==
+                MONSTER_BULETTE && !leapClaw
+                ? buletteSavageBiteDamage(0, abilityModifier)
+                : monster->monsterID == MONSTER_GORGON
+                ? gorgonGoreStrengthBonus(abilityModifier)
+                : abilityModifier;
 
         damageInput.itemBonus = getEffectiveWeaponDamageBonus(
             monster->character, weaponItem);
@@ -5441,7 +5954,8 @@ void beginMonsterAttack(
             powerAttackPenalty, weapon->type, weapon->properties);
         damageInput.conditionBonus = getConditionDamageModifier(
             monster->character);
-        damageInput.criticalMultiplier = weapon->criticalMultiplier;
+        damageInput.criticalMultiplier = tarrasqueNatural ?
+            tarrasqueProfile.multiplier : weapon->criticalMultiplier;
         damageInput.criticalConfirmed = criticalConfirmed;
         combat.monsterPendingDamage = mitigateSkeletalPhysicalDamage(
             *target, weapon->damageType,
@@ -5477,13 +5991,48 @@ void beginMonsterAttack(
     monster->turn.standardActionUsed = true;
 
     char message[64];
-    snprintf(message, sizeof(message), "%s attack %+d with %s%s",
-             getEntityName(monster),
-             totalAttackBonus,
-             getEquippedItemName(
-                  monster->character,
-                  weaponSlot),
-             criticalConfirmed ? " (critical)." : ".");
+    if (tarrasqueNatural)
+        snprintf(message, sizeof(message), "Tarrasque uses %s! %+d%s",
+            tarrasqueProfile.name, totalAttackBonus,
+            criticalConfirmed ? " Critical!" : "");
+    else if (leapClaw)
+        snprintf(message, sizeof(message), "Bulette claw %u: %+d%s",
+            static_cast<unsigned>(combat.monsterIterativeAttackIndex + 1),
+            totalAttackBonus, criticalConfirmed ? " (crit)!" : "!");
+    else if (monster->monsterID == MONSTER_HYDRA)
+        snprintf(message, sizeof(message),
+            combat.monsterIterativeAttackCount > 1 ?
+                "Hydra uses Multiheaded Attack! Bite %u" :
+                "Hydra bites! Bite %u",
+            static_cast<unsigned>(combat.monsterIterativeAttackIndex + 1));
+    else if (classicNatural) {
+        if (monster->monsterID == MONSTER_CHIMERA && classicStrike == 1)
+            snprintf(message, sizeof(message),
+                "Chimera attacks with its Dragon Bite! %+d",
+                totalAttackBonus);
+        else if (monster->monsterID == MONSTER_CHIMERA &&
+                 classicStrike == 2)
+            snprintf(message, sizeof(message),
+                "Chimera uses Goat Gore! %+d", totalAttackBonus);
+        else snprintf(message, sizeof(message), "%s uses %s! %+d",
+            getEntityName(monster), classicProfile.name,
+            totalAttackBonus);
+    }
+    else if (driderBite)
+        snprintf(message,sizeof(message),
+            "Drider uses Poisonous Bite! %+d",totalAttackBonus);
+    else if (manticoreClaw)
+        snprintf(message,sizeof(message),
+            "Manticore uses Claws! %+d",totalAttackBonus);
+    else if (monster->monsterID == MONSTER_BULETTE)
+        snprintf(message, sizeof(message),
+            "Bulette uses Savage Bite! %+d%s", totalAttackBonus,
+            criticalConfirmed ? " Critical!" : "");
+    else
+        snprintf(message, sizeof(message), "%s attack %+d with %s%s",
+            getEntityName(monster), totalAttackBonus,
+            getEquippedItemName(monster->character, weaponSlot),
+            criticalConfirmed ? " (critical)." : ".");
     setGameMessage(message);
     requestCombatTileRedraw();
 }

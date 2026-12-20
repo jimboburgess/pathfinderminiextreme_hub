@@ -78,14 +78,77 @@ inline bool isAberrationVariantMonster(MonsterID id)
     }
 }
 
+inline uint8_t classicVariantMinimumLevel(MonsterID id)
+{
+    switch (id) {
+        case MONSTER_MEDIUM_SPIDER:
+        case MONSTER_GIANT_SPIDER: return 1;
+        case MONSTER_ETTERCAP: return 3;
+        case MONSTER_OWLBEAR: return 5;
+        case MONSTER_ANKHEG:
+        case MONSTER_MIMIC: return 6;
+        case MONSTER_BASILISK: return 7;
+        case MONSTER_PHASE_SPIDER: return 9;
+        case MONSTER_BULETTE: return 10;
+        case MONSTER_DRIDER: return 11;
+        case MONSTER_MANTICORE: return 12;
+        case MONSTER_CHIMERA: return 13;
+        case MONSTER_GORGON: return 14;
+        default: return 0;
+    }
+}
+
+inline bool isClassicVariantMonster(MonsterID id)
+{
+    return classicVariantMinimumLevel(id) != 0;
+}
+
+inline MonsterID classicVariantMonsterID(const Monster& monster)
+{
+    for (uint8_t id = MONSTER_GIANT_SPIDER; id < MONSTER_COUNT; ++id)
+        if (isClassicVariantMonster(static_cast<MonsterID>(id)) &&
+            &monster == getMonster(static_cast<MonsterID>(id)))
+            return static_cast<MonsterID>(id);
+    return MONSTER_NONE;
+}
+
 inline uint8_t monsterVariantSpecialDCBonus(MonsterVariant variant)
 {
     return variant <= MONSTER_LEGENDARY ? variant : 0;
 }
 
+inline int monsterVariantPoisonDC(const Monster& monster,
+                                 MonsterVariant variant)
+{
+    return monster.poison.saveDC + monsterVariantSpecialDCBonus(variant);
+}
+
 inline MonsterVariantProgression monsterVariantProgressionFor(
     const Monster& monster, MonsterVariant variant)
 {
+    const MonsterID classicID = classicVariantMonsterID(monster);
+    if (classicID != MONSTER_NONE) {
+        static constexpr MonsterVariantProgression mobile[] = {
+            {1,0,0,0,0,0,0,0,0,0,0,0},
+            {10,6,5,4,2,2,2,1,0,0,0,5},
+            {13,10,8,6,4,4,4,2,0,0,0,8},
+            {17,14,11,8,6,6,6,3,0,0,0,11}
+        };
+        static constexpr MonsterVariantProgression bruiser[] = {
+            {1,0,0,0,0,0,0,0,0,0,0,0},
+            {10,8,6,4,2,3,3,1,0,0,0,6},
+            {13,12,10,6,4,5,5,2,0,0,0,9},
+            {17,16,14,8,6,7,7,3,0,0,0,12}
+        };
+        const uint8_t index = variant <= MONSTER_LEGENDARY ? variant : 0;
+        if (classicID == MONSTER_DRIDER)
+            return monsterVariantProgression(variant, true);
+        return classicID == MONSTER_OWLBEAR ||
+               classicID == MONSTER_ANKHEG ||
+               classicID == MONSTER_BULETTE ||
+               classicID == MONSTER_CHIMERA ||
+               classicID == MONSTER_GORGON ? bruiser[index] : mobile[index];
+    }
     if (&monster == getMonster(MONSTER_GRAY_OOZE) ||
         &monster == getMonster(MONSTER_VIOLET_FUNGUS) ||
         &monster == getMonster(MONSTER_CHOKER) ||
@@ -179,8 +242,11 @@ inline bool monsterVariantEligible(MonsterID id, MonsterVariant variant,
     return monster != nullptr &&
         (variant == MONSTER_STANDARD ||
          (variant <= MONSTER_LEGENDARY &&
-          (((isGoblinoidMonster(id) || isUndeadVariantMonster(id)) &&
-            !monster->isBoss) || isAberrationVariantMonster(id)) &&
+          (((isGoblinoidMonster(id) || isUndeadVariantMonster(id) ||
+             isClassicVariantMonster(id)) && !monster->isBoss) ||
+            isAberrationVariantMonster(id)) &&
+          (!isClassicVariantMonster(id) ||
+           dungeonLevel >= classicVariantMinimumLevel(id)) &&
           dungeonLevel >= monsterVariantProgressionFor(*monster,
               variant).minimumLevel));
 }

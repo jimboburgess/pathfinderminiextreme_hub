@@ -34,6 +34,7 @@ bool isDifficultMapEffect(MapEffectType type)
         case MAP_EFFECT_GREASE:
         case MAP_EFFECT_WEB:
         case MAP_EFFECT_CHURNED_GROUND:
+        case MAP_EFFECT_ACID_PUDDLE:
             return true;
 
         case MAP_EFFECT_WALL_OF_FIRE:
@@ -229,7 +230,9 @@ void tickMapEffects()
     {
         MapEffect& effect = activeMapEffects[i];
 
-        if (!effect.active || effect.expiresWithCombat ||
+        if (!effect.active ||
+            (effect.expiresWithCombat &&
+             effect.type != MAP_EFFECT_ACID_PUDDLE) ||
             effect.roundsRemaining == 0)
             continue;
 

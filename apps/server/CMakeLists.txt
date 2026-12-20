@@ -94,6 +94,9 @@ if(BUILD_TESTING)
             add_test(NAME pfme_browser_emergency_exit COMMAND "${PFME_CLIENT_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --emergency)
+            add_test(NAME pfme_browser_progression COMMAND "${PFME_CLIENT_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --progress)
             add_test(NAME pfme_browser_pixel_interop COMMAND "${PFME_CLIENT_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js"

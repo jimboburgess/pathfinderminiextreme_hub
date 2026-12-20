@@ -20,7 +20,9 @@ enum DungeonFurnitureType : uint8_t
     FURNITURE_BELL_LOW,
     FURNITURE_BELL_MID,
     FURNITURE_BELL_HIGH,
-    FURNITURE_BARREL_DEBRIS
+    FURNITURE_BARREL_DEBRIS,
+    FURNITURE_WOODEN_CHAIR,
+    FURNITURE_WOODEN_DRAWERS
 };
 
 struct DungeonFurnitureDefinition
@@ -42,6 +44,7 @@ struct DungeonFurnitureInstance
     int8_t x = -1;
     int8_t y = -1;
     int16_t hp = 0;
+    bool mimicDisguised = false;
 };
 
 constexpr uint8_t MAX_FURNITURE_PER_ROOM = 16;

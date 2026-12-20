@@ -296,6 +296,9 @@ int getAbilityModifier(const Character& character, AbilityScore ability) {
 int getEffectiveSpeed(const Character& character)
 {
   int speed = character.speed + getActiveConditionModifiers(character).speedBonus;
+  if (hasCondition(character, CONDITION_FULL_PETRIFICATION)) return 0;
+  if (hasCondition(character, CONDITION_PARTIAL_PETRIFICATION))
+    speed = speed > 0 ? (speed + 1) / 2 : 0;
   return speed < 0 ? 0 : speed;
 }
 
@@ -744,7 +747,8 @@ int getReflexSave(const Character& character)
             character.characterClass,
             SAVE_REFLEX,
             character.level),
-        getAbilityModifier(character, ABILITY_DEXTERITY));
+        getAbilityModifier(character, ABILITY_DEXTERITY)) -
+        (hasCondition(character, CONDITION_PARTIAL_PETRIFICATION) ? 2 : 0);
 }
 
 int getWillSave(const Character& character)

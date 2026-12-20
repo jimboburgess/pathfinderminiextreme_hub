@@ -1,9 +1,11 @@
 #include "runtime.h"
+#include "native_rooms.h"
 #include "controller_slots.h"
 #include "characters/charactercreation.h"
 #include "characters/sheet.h"
 #include "data/game.h"
 #include "data/savegame.h"
+#include "data/progression.h"
 #include "input/menu.h"
 #include "input/inventorymenu.h"
 #include "town/shop.h"
@@ -317,6 +319,48 @@ void testPersistenceAndBrowser()
               presentation.character.armor == "Chainmail" &&
               presentation.character.armorClass == getArmorClass(player),
           "browser panel uses authoritative equipment and stats");
+
+    Character& shown = nativeActor(0) ? nativeActor(0)->character : player;
+    const Character original = shown;
+    shown.level = 4;
+    shown.xp = getExperienceForLevel(5) - 100;
+    shown.inventory.gold = 1250;
+    check(browserPresentation(0, 0, presentation) &&
+              presentation.character.totalXp == shown.xp &&
+              presentation.character.nextLevelXp == getExperienceForLevel(5) &&
+              presentation.character.gold == 1250,
+          "browser progression uses cumulative Medium XP threshold");
+
+    enterCharacterSheet(&shown);
+    drawCharacterSheet();
+    const auto goldRow = [] {
+        const uint16_t* pixels = controllerPixels(0);
+        uint32_t fingerprint = 2166136261u;
+        for (int y = 27; y < 38; ++y)
+            for (int x = 0; x < 240; ++x)
+                fingerprint = (fingerprint ^ pixels[y * 240 + x]) * 16777619u;
+        return fingerprint;
+    };
+    const uint32_t beforeGoldChange = goldRow();
+    shown.inventory.gold = 950;
+    drawCharacterSheet();
+    check(goldRow() != beforeGoldChange,
+          "character sheet renders current gold near XP");
+    closeCharacterSheet();
+
+    check(awardExperience(shown, 100) == 1 && shown.level == 5,
+          "fixture reaches next level");
+    check(browserPresentation(0, 0, presentation) &&
+              presentation.character.totalXp == getExperienceForLevel(5) &&
+              presentation.character.nextLevelXp == getExperienceForLevel(6) &&
+              presentation.character.gold == 950,
+          "browser progression refreshes after level and gold changes");
+    shown.level = MAX_CHARACTER_LEVEL;
+    shown.xp = getExperienceForLevel(MAX_CHARACTER_LEVEL);
+    check(browserPresentation(0, 0, presentation) &&
+              presentation.character.nextLevelXp == 0,
+          "maximum level has no remaining XP requirement");
+    shown = original;
 }
 }
 

@@ -302,7 +302,7 @@ void test_room_generation_places_doors_from_connections()
         ROOM_WIDTH - 1,
         ROOM_VERTICAL_CONNECTION_MAX - 1));
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(
         TILE_DOOR,
@@ -339,7 +339,7 @@ void test_entry_positions_use_destination_connections_and_walkable_tiles()
         ROOM_WIDTH - 1,
         ROOM_VERTICAL_CONNECTION_MAX - 1));
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     uint8_t x = 0;
     uint8_t y = 0;
@@ -372,7 +372,7 @@ void test_full_rectangle_remains_connected_and_full_sized()
     room.shape = SHAPE_SQUARE;
     addFourTestConnections(room);
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_SQUARE, room.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -392,7 +392,7 @@ void test_small_rectangles_stay_bounded_connected_and_playable()
         room.shape = SHAPE_SMALL_RECTANGLE;
         addFourTestConnections(room);
 
-        generateRoom(room);
+        generateRoom(room, 1);
 
         TEST_ASSERT_EQUAL(SHAPE_SMALL_RECTANGLE, room.shape);
         TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -419,7 +419,7 @@ void test_l_rooms_stay_bounded_connected_and_playable()
         room.shape = SHAPE_L;
         addFourTestConnections(room);
 
-        generateRoom(room);
+        generateRoom(room, 1);
 
         TEST_ASSERT_EQUAL(SHAPE_L, room.shape);
         TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -463,7 +463,7 @@ void test_invalid_shape_falls_back_to_full_rectangle()
     room.shape = static_cast<RoomShape>(255);
     addFourTestConnections(room);
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_SQUARE, room.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -668,7 +668,7 @@ void test_winding_corridors_connect_stored_doors_and_entries()
         room.shape = SHAPE_WINDING_CORRIDOR;
         addHorizontalTestConnections(room);
 
-        generateRoom(room);
+        generateRoom(room, 1);
 
         TEST_ASSERT_EQUAL(SHAPE_WINDING_CORRIDOR, room.shape);
         TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -704,7 +704,7 @@ void test_invalid_winding_corridor_requests_fall_back_safely()
     TEST_ASSERT_TRUE(addRoomConnection(
         oneConnection, DIR_WEST, 0, ROOM_HEIGHT / 2));
 
-    generateRoom(oneConnection);
+    generateRoom(oneConnection, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_SQUARE, oneConnection.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(oneConnection));
@@ -716,7 +716,7 @@ void test_invalid_winding_corridor_requests_fall_back_safely()
     TEST_ASSERT_TRUE(addRoomConnection(
         threeConnections, DIR_NORTH, ROOM_WIDTH / 2, 0));
 
-    generateRoom(threeConnections);
+    generateRoom(threeConnections, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_SQUARE, threeConnections.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(threeConnections));
@@ -730,7 +730,7 @@ void test_winding_room_content_markers_remain_on_connected_interior_floor()
     room.shape = SHAPE_WINDING_CORRIDOR;
     addHorizontalTestConnections(room);
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_WINDING_CORRIDOR, room.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -766,7 +766,7 @@ void test_oversized_encounter_templates_now_place_two_monsters()
         room.shape = SHAPE_SQUARE;
         addHorizontalTestConnections(room);
 
-        generateRoom(room);
+        generateRoom(room, 1);
 
         TEST_ASSERT_TRUE(validateRoomConnectivity(room));
         TEST_ASSERT_EQUAL_UINT16(2, countTiles(room, TILE_ENEMY_START));
@@ -779,7 +779,7 @@ void test_oversized_encounter_templates_now_place_two_monsters()
     boss.encounterTheme = ENCOUNTER_UNDEAD;
     boss.shape = SHAPE_SQUARE;
     addHorizontalTestConnections(boss);
-    generateRoom(boss);
+    generateRoom(boss, 1);
     TEST_ASSERT_EQUAL_UINT16(3, countTiles(boss, TILE_ENEMY_START));
     TEST_ASSERT_EQUAL_UINT16(0, countTiles(boss, TILE_SKELETON_START));
     TEST_ASSERT_EQUAL_UINT16(0, countTiles(boss, TILE_SKELETON_MAGE_START));
@@ -808,7 +808,7 @@ void test_all_themed_boss_markers_are_generic_bounded_and_non_overlapping()
             boss.shape = shape;
             TEST_ASSERT_TRUE(addRoomConnection(
                 boss, DIR_WEST, 0, ROOM_CONNECTION_MIN + 2));
-            generateRoom(boss);
+            generateRoom(boss, 1);
 
             const uint8_t expectedCount =
                 getThemedBossMonsterCount(theme);
@@ -863,7 +863,7 @@ void test_empty_room_has_no_encounter_markers()
     room.shape = SHAPE_SQUARE;
     addHorizontalTestConnections(room);
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_TRUE(validateRoomConnectivity(room));
     TEST_ASSERT_EQUAL_UINT16(0, countTiles(room, TILE_ENEMY_START));
@@ -876,14 +876,14 @@ void test_combat_and_ambush_markers_use_distinct_placement_biases()
     combat.encounterTheme = ENCOUNTER_UNDEAD;
     combat.shape = SHAPE_SQUARE;
     addHorizontalTestConnections(combat);
-    generateRoom(combat);
+    generateRoom(combat, 1);
 
     DungeonRoom ambush{};
     ambush.type = ROOM_AMBUSH;
     ambush.encounterTheme = ENCOUNTER_GOBLIN;
     ambush.shape = SHAPE_SQUARE;
     addHorizontalTestConnections(ambush);
-    generateRoom(ambush);
+    generateRoom(ambush, 1);
 
     const int centerX = ROOM_WIDTH / 2;
     const int centerY = ROOM_HEIGHT / 2;
@@ -1014,7 +1014,7 @@ void test_caves_support_one_through_four_connected_entries()
                         ROOM_VERTICAL_CONNECTION_MAX - (sample + 1) % 7)));
             }
 
-            generateRoom(room);
+            generateRoom(room, 1);
 
             TEST_ASSERT_EQUAL(SHAPE_CAVE, room.shape);
             TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -1056,7 +1056,7 @@ void test_invalid_cave_request_uses_existing_full_room_fallback()
     room.type = ROOM_PUZZLE;
     room.shape = SHAPE_CAVE;
 
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_SQUARE, room.shape);
     TEST_ASSERT_TRUE(validateRoomConnectivity(room));
@@ -1073,7 +1073,7 @@ void test_entrance_uses_fixed_hallway_and_paired_alcoves()
     room.east = 1;
 
     populateRoomConnections(room);
-    generateRoom(room);
+    generateRoom(room, 1);
 
     TEST_ASSERT_EQUAL(SHAPE_ENTRANCE, room.shape);
     TEST_ASSERT_EQUAL_UINT8(1, room.connectionCount);
@@ -1148,7 +1148,7 @@ void test_deeper_giant_spider_marker_has_a_two_by_two_floor_footprint()
         TEST_ASSERT_TRUE(addRoomConnection(
             room, DIR_WEST, 0, ROOM_CONNECTION_MIN + 2));
 
-        generateRoom(room);
+        generateRoom(room, 1);
         TEST_ASSERT_TRUE(placeGiantSpiderEncounter(room));
 
         int markerX = -1;

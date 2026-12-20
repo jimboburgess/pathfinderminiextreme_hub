@@ -22,6 +22,7 @@
 #include "dungeon/abilityresolver.h"
 #include "dungeon/aberrationabilities.h"
 #include "dungeon/combat.h"
+#include "dungeon/hydra.h"
 #include "map/activemap.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/roomdraw.h"
@@ -124,6 +125,15 @@ void drawMapEffectOverlayAt(int tileX, int tileY)
                 tft.drawLine(screenX + 2, screenY + 12,
                              screenX + 13, screenY + 12, ST77XX_GREEN);
                 tft.drawPixel(screenX + 13, screenY + 4, 0xAFE5);
+                break;
+
+            case MAP_EFFECT_ACID_PUDDLE:
+                tft.fillCircle(screenX + 5, screenY + 11, 3, 0x0320);
+                tft.fillCircle(screenX + 10, screenY + 10, 4, 0x5D60);
+                tft.fillCircle(screenX + 7, screenY + 12, 2, 0xAFE5);
+                tft.drawPixel(screenX + 2, screenY + 8, 0xAFE5);
+                tft.drawPixel(screenX + 13, screenY + 6, 0x0320);
+                tft.drawPixel(screenX + 11, screenY + 4, 0xAFE5);
                 break;
 
             case MAP_EFFECT_BLADE_BARRIER:
@@ -1072,9 +1082,33 @@ uint16_t getPoisonTintColor(uint16_t color)
         (red << 11) | (boostedGreen << 5) | blue);
 }
 
+uint16_t getMonsterVariantColor(uint16_t color,
+    MonsterVariant variant)
+{
+    if (variant == MONSTER_STANDARD) return color;
+    int red = (color >> 11) & 31;
+    int green = (color >> 5) & 63;
+    int blue = color & 31;
+    if (variant == MONSTER_VETERAN) {
+        red = red * 3 / 4; green = green * 3 / 4;
+        blue = blue * 3 / 4;
+    } else if (variant == MONSTER_ELITE) {
+        red = red + (31-red) / 5;
+        green = green * 3 / 4;
+        blue = blue + (31-blue) / 5;
+    } else {
+        red = red + (31-red) / 3;
+        green = green + (63-green) / 4;
+        blue = blue * 3 / 4;
+    }
+    return static_cast<uint16_t>((red << 11) | (green << 5) | blue);
+}
+
 static void drawConditionSpriteTransparent(
     int x, int y, const uint16_t* sprite, uint8_t width, uint8_t height,
-    bool grayscale, bool poisoned, const ActionSprite* visualSprite = nullptr)
+    bool grayscale, bool poisoned, bool partialStone,
+    const ActionSprite* visualSprite = nullptr,
+    MonsterVariant variant = MONSTER_STANDARD)
 {
     if (sprite == nullptr)
         return;
@@ -1087,7 +1121,8 @@ static void drawConditionSpriteTransparent(
             uint16_t color = pgm_read_word(&sprite[row * width + col]);
             if (color == 0xF81F)
                 continue;
-            if (grayscale)
+            color = getMonsterVariantColor(color, variant);
+            if (grayscale || (partialStone && ((row + col) & 1) == 0))
                 color = grayscaleColor(color);
             if (poisoned)
                 color = getPoisonTintColor(color);
@@ -1184,9 +1219,26 @@ static void drawConditionSpriteTransparent(
     tft.endWrite();
 }
 
+namespace {
+uint32_t phaseShiftVisualStartedAt = 0;
+int phaseShiftVisualTargetX = -1, phaseShiftVisualTargetY = -1;
+uint32_t buletteLeapVisualStartedAt = 0;
+int buletteLeapVisualTargetX = -1, buletteLeapVisualTargetY = -1;
+}
+
 void drawEntity(const Entity& entity)
 {
     if (!entity.active)
+        return;
+    if (entity.monsterID == MONSTER_PHASE_SPIDER &&
+        entity.x == phaseShiftVisualTargetX &&
+        entity.y == phaseShiftVisualTargetY &&
+        millis() - phaseShiftVisualStartedAt < 375)
+        return;
+    if (entity.monsterID == MONSTER_BULETTE &&
+        entity.x == buletteLeapVisualTargetX &&
+        entity.y == buletteLeapVisualTargetY &&
+        millis() - buletteLeapVisualStartedAt < 200)
         return;
 
     if ((gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
@@ -1244,7 +1296,8 @@ void drawEntity(const Entity& entity)
                 entity.spriteHeight,
                 true,
                 hasCondition(entity.character, CONDITION_POISONED),
-                getEntityVisualSprite(entity));
+                hasCondition(entity.character, CONDITION_PARTIAL_PETRIFICATION),
+                getEntityVisualSprite(entity), entity.monsterVariant);
             drawActiveTurnOutline(entity);
             return;
         }
@@ -1259,9 +1312,33 @@ void drawEntity(const Entity& entity)
         entity.sprite,
         entity.spriteWidth,
         entity.spriteHeight,
-        isAbolethImage(entity),
+        isAbolethImage(entity) || hasCondition(entity.character,
+            CONDITION_FULL_PETRIFICATION),
         hasCondition(entity.character, CONDITION_POISONED),
-        getEntityVisualSprite(entity));
+        hasCondition(entity.character, CONDITION_PARTIAL_PETRIFICATION),
+        hasCondition(entity.character, CONDITION_FULL_PETRIFICATION)
+            ? nullptr : getEntityVisualSprite(entity),
+        entity.type == ENTITY_MONSTER ? entity.monsterVariant :
+            MONSTER_STANDARD);
+    if (entity.monsterID == MONSTER_HYDRA &&
+        entity.character.state == STATE_ALIVE) {
+        const int8_t headX[10] = {1,6,12,18,24,0,24,4,20,12};
+        const int8_t headY[10] = {8,3,1,3,8,15,15,0,0,7};
+        for (uint8_t i = 0; i < 10; ++i) {
+            const HydraHead& head = entity.hydra.heads[i];
+            const bool lunging = entity.actionPoseUntil > millis();
+            const int px = entity.x * TILE_SIZE + headX[i] +
+                (lunging && head.state == 0 ? (i & 1 ? 2 : -2) : 0);
+            const int py = entityDrawY + headY[i] +
+                (lunging && head.state == 0 ? -2 : 0);
+            if (head.state == 0 && head.hp > 0) {
+                drawSpriteTransparent(px,py+6,hydraNeck8x8,8,8);
+                drawSpriteTransparent(px,py,hydraHead8x8,8,8);
+            }
+            else if (head.state == 255)
+                tft.fillCircle(px+4,py+6,2,0x2104);
+        }
+    }
     drawActiveTurnOutline(entity);
 
     if (isAbolethImage(entity)) {
@@ -1276,7 +1353,9 @@ void drawEntity(const Entity& entity)
     }
 
     if (entity.character.state == STATE_ALIVE &&
-        (hasCondition(entity.character, CONDITION_PARALYZED) ||
+        (hasCondition(entity.character, CONDITION_FULL_PETRIFICATION) ||
+         hasCondition(entity.character, CONDITION_PARTIAL_PETRIFICATION) ||
+         hasCondition(entity.character, CONDITION_PARALYZED) ||
          hasCondition(entity.character, CONDITION_ABERRATION_GRABBED) ||
          hasCondition(entity.character, CONDITION_CONFUSED) ||
          hasCondition(entity.character, CONDITION_FRIGHTENED) ||
@@ -1284,6 +1363,10 @@ void drawEntity(const Entity& entity)
          hasCondition(entity.character, CONDITION_LIFE_DRAIN)))
     {
         const uint16_t statusColor =
+            hasCondition(entity.character, CONDITION_FULL_PETRIFICATION)
+                ? 0x8410 :
+            hasCondition(entity.character, CONDITION_PARTIAL_PETRIFICATION)
+                ? 0xB5B6 :
             hasCondition(entity.character, CONDITION_PARALYZED) ? 0x07FF :
             hasCondition(entity.character, CONDITION_ABERRATION_GRABBED) ? 0xC3E0 :
             hasCondition(entity.character, CONDITION_CONFUSED) ? 0xFC1F :
@@ -1360,7 +1443,7 @@ struct QueuedSpellVisual
     DamageType damageType = DAMAGE_NONE;
     AbilityAnimation animation = ANIM_NONE;
     AbilityID abilityID = ABILITY_NONE;
-    AreaFlashTile tiles[MAX_DIRTY_TILES]{};
+    AreaFlashTile tiles[MAX_BREATH_TILES]{};
     uint8_t tileCount = 0;
     int8_t sourceX = 0;
     int8_t sourceY = 0;
@@ -1377,6 +1460,16 @@ void queueSpellVisual(SpellVisualType type, bool recordEvent = true)
 {
     queuedSpellVisual.type = type;
     queuedSpellVisual.startedAt = millis();
+    if (queuedSpellVisual.animation == ANIM_PHASE_SHIFT) {
+        phaseShiftVisualStartedAt = queuedSpellVisual.startedAt;
+        phaseShiftVisualTargetX = queuedSpellVisual.targetX;
+        phaseShiftVisualTargetY = queuedSpellVisual.targetY;
+    }
+    if (queuedSpellVisual.animation == ANIM_BULETTE_LEAP) {
+        buletteLeapVisualStartedAt = queuedSpellVisual.startedAt;
+        buletteLeapVisualTargetX = queuedSpellVisual.targetX;
+        buletteLeapVisualTargetY = queuedSpellVisual.targetY;
+    }
     if (recordEvent)
     {
         lastAbilityVisualEvent.serial = nextAbilityVisualSerial++;
@@ -1384,8 +1477,13 @@ void queueSpellVisual(SpellVisualType type, bool recordEvent = true)
         lastAbilityVisualEvent.damageType = queuedSpellVisual.damageType;
         lastAbilityVisualEvent.animation = queuedSpellVisual.animation;
         lastAbilityVisualEvent.abilityID = queuedSpellVisual.abilityID;
-        lastAbilityVisualEvent.tileCount = queuedSpellVisual.tileCount;
-        for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
+        const bool breath = queuedSpellVisual.animation ==
+            ANIM_CHIMERA_BREATH || queuedSpellVisual.animation ==
+            ANIM_GORGON_BREATH;
+        lastAbilityVisualEvent.tileCount = breath ? 0 :
+            queuedSpellVisual.tileCount;
+        for (uint8_t index = 0;
+             index < lastAbilityVisualEvent.tileCount; ++index)
             lastAbilityVisualEvent.tiles[index] = queuedSpellVisual.tiles[index];
         lastAbilityVisualEvent.sourceX = queuedSpellVisual.sourceX;
         lastAbilityVisualEvent.sourceY = queuedSpellVisual.sourceY;
@@ -1402,12 +1500,23 @@ void drawQueuedSpellVisual()
 
     const uint32_t elapsed = millis() - queuedSpellVisual.startedAt;
     const bool eyeRay = queuedSpellVisual.animation == ANIM_EYE_RAY ||
-        queuedSpellVisual.animation == ANIM_EYE_RAY_DISINTEGRATE;
-    const uint8_t phase = eyeRay
-        ? eyeRayAnimationPhase(elapsed)
-        : static_cast<uint8_t>(elapsed / 55);
-    if (phase >= 3)
+        queuedSpellVisual.animation == ANIM_EYE_RAY_DISINTEGRATE ||
+        queuedSpellVisual.animation == ANIM_PETRIFYING_GAZE;
+    const bool phaseShift = queuedSpellVisual.animation == ANIM_PHASE_SHIFT;
+    const bool buletteLeap = queuedSpellVisual.animation == ANIM_BULETTE_LEAP;
+    const bool breath = queuedSpellVisual.animation == ANIM_CHIMERA_BREATH ||
+        queuedSpellVisual.animation == ANIM_GORGON_BREATH;
+    const uint8_t phase = phaseShift ? static_cast<uint8_t>(elapsed / 75) :
+        buletteLeap ? buletteLeapAnimationPhase(elapsed) :
+        breath ? static_cast<uint8_t>(elapsed / 105) :
+        queuedSpellVisual.animation == ANIM_MANTICORE_VOLLEY
+            ? static_cast<uint8_t>(elapsed / 90) :
+        eyeRay ? eyeRayAnimationPhase(elapsed) :
+        static_cast<uint8_t>(elapsed / 55);
+    if (phase >= (phaseShift ? 6 : breath ? 5 : 3))
     {
+        if (phaseShift) phaseShiftVisualTargetX = -1;
+        if (buletteLeap) buletteLeapVisualTargetX = -1;
         queuedSpellVisual = QueuedSpellVisual{};
         needsRedraw = true;
         return;
@@ -1421,10 +1530,46 @@ void drawQueuedSpellVisual()
         primary = 0xFC00;    // bright orange outer glow
         highlight = 0xFFE0;  // warm beam core
     }
+    if (queuedSpellVisual.animation == ANIM_PETRIFYING_GAZE) {
+        primary = 0xA72A; // pale green outer glow
+        highlight = 0xC638; // stone-gray core
+    }
     const uint16_t color = phase == 1 ? highlight : primary;
 
     if (queuedSpellVisual.type == SPELL_VISUAL_AREA)
     {
+        if (breath) {
+            const bool fire = queuedSpellVisual.animation ==
+                ANIM_CHIMERA_BREATH;
+            const uint16_t shades[4] = {
+                static_cast<uint16_t>(fire ? 0xFC00 : 0x3185),
+                static_cast<uint16_t>(fire ? 0xFD20 : 0x6B4D),
+                static_cast<uint16_t>(fire ? 0xFFE0 : 0xA72A),
+                static_cast<uint16_t>(fire ? 0xA800 : 0xDEFB)};
+            for (uint8_t index = 0;
+                 index < queuedSpellVisual.tileCount; ++index) {
+                const AreaFlashTile& tile = queuedSpellVisual.tiles[index];
+                const int dx = abs(tile.x - queuedSpellVisual.sourceX);
+                const int dy = abs(tile.y - queuedSpellVisual.sourceY);
+                const int distance = dx > dy ? dx : dy;
+                if (distance > (phase + 1) * 2 ||
+                    !isInsideActiveMap(tile.x, tile.y)) continue;
+                const int px = tile.x * TILE_SIZE;
+                const int py = tile.y * TILE_SIZE;
+                for (int particle = 0; particle < (phase == 4 ? 3 : 7);
+                     ++particle) {
+                    const int ox = (index * 11 + particle * 7 + phase * 3)
+                        % (TILE_SIZE - 3);
+                    const int oy = (index * 5 + particle * 11 + phase * 2)
+                        % (TILE_SIZE - 3);
+                    tft.fillCircle(px + ox + 2, py + oy + 2,
+                        phase == 4 ? 1 : 2 + (particle & 1),
+                        shades[(index + particle + phase) & 3]);
+                }
+            }
+            needsRedraw = true;
+            return;
+        }
         int centerX = 0;
         int centerY = 0;
         for (uint8_t index = 0; index < queuedSpellVisual.tileCount; ++index)
@@ -1452,7 +1597,178 @@ void drawQueuedSpellVisual()
     }
     else if (queuedSpellVisual.type == SPELL_VISUAL_PROJECTILE)
     {
-        if (queuedSpellVisual.animation == ANIM_ABOLETH_PSYCHIC)
+        if (buletteLeap) {
+            const int sx = queuedSpellVisual.sourceX * TILE_SIZE;
+            const int sy = queuedSpellVisual.sourceY * TILE_SIZE;
+            const int tx = queuedSpellVisual.targetX * TILE_SIZE;
+            const int ty = queuedSpellVisual.targetY * TILE_SIZE;
+            if (phase < 2) {
+                const int drawX = phase == 0 ? sx : (sx + tx) / 2;
+                const int drawY = phase == 0 ? sy + 5 :
+                    (sy + ty) / 2 - 6;
+                tft.fillRect(drawX + 8, drawY + 27, 16, 3, 0x31A4);
+                for (int py = 0; py < 32; ++py)
+                    for (int px = 0; px < 32; ++px) {
+                        const uint16_t pixel = pgm_read_word(
+                            &bulette32x32[py * 32 + px]);
+                        if (pixel != 0xF81F)
+                            tft.drawPixel(drawX + px,
+                                drawY + (phase == 0 ? py * 3 / 4 : py),
+                                pixel);
+                    }
+            } else {
+                for (int particle = 0; particle < 16; ++particle) {
+                    const int dx = (particle * 11) % 37 - 18;
+                    const int dy = (particle * 7) % 25 - 12;
+                    tft.fillCircle(tx + 16 + dx, ty + 20 + dy,
+                        particle % 3 == 0 ? 2 : 1,
+                        particle & 1 ? 0x8B8A : 0x5A48);
+                }
+                tft.drawCircle(tx + 16, ty + 20, 13, 0xC616);
+            }
+        }
+        else if (phaseShift) {
+            const bool arriving = phase >= 3;
+            const int step = arriving ? phase - 3 : phase;
+            const int x = (arriving ? queuedSpellVisual.targetX :
+                queuedSpellVisual.sourceX) * TILE_SIZE + TILE_SIZE;
+            const int y = (arriving ? queuedSpellVisual.targetY :
+                queuedSpellVisual.sourceY) * TILE_SIZE + TILE_SIZE;
+            const uint16_t blue = step == 2 ? 0xBFFF : 0x4DFF;
+            const uint16_t purple = 0xA1DF;
+            const int radius = arriving ? 9 - step * 2 : 5 + step * 2;
+            const int pixelsPerGroup = arriving ? (step == 0 ? 4 : 2) :
+                (step == 0 ? 1 : step == 1 ? 2 : 4);
+            if (!arriving || step < 2)
+                for (int py = 0; py < 32; ++py)
+                    for (int px = 0; px < 32; ++px) {
+                        if ((px + py * 3) % pixelsPerGroup != 0) continue;
+                        const uint16_t spriteColor = pgm_read_word(
+                            &phaseSpider32x32[py * 32 + px]);
+                        if (spriteColor != 0xF81F)
+                            tft.drawPixel(x - TILE_SIZE + px,
+                                y - TILE_SIZE + py,
+                                (px + py) & 1 ? spriteColor : blue);
+                    }
+            for (int particle = 0; particle < 10; ++particle) {
+                const int px = x + ((particle * 13 + step * 7) % 23) - 11;
+                const int py = y + ((particle * 7 + step * 11) % 21) - 10;
+                tft.drawPixel(px, py, particle & 1 ? blue : purple);
+            }
+            tft.drawCircle(x, y, radius, blue);
+            if ((!arriving && step == 0) || (arriving && step == 1)) {
+                // A fading/gathering spider outline, without a travel beam.
+                tft.drawCircle(x, y, 5, 0xBFFF);
+                tft.drawLine(x - 5, y - 1, x - 11, y - 6, purple);
+                tft.drawLine(x + 5, y - 1, x + 11, y - 6, purple);
+                tft.drawLine(x - 5, y + 2, x - 11, y + 7, purple);
+                tft.drawLine(x + 5, y + 2, x + 11, y + 7, purple);
+            }
+            if (arriving && step == 2)
+                tft.drawCircle(x, y, 11, ST77XX_WHITE);
+        }
+        else if (queuedSpellVisual.animation == ANIM_STONE_CRACK) {
+            const int x = queuedSpellVisual.targetX * TILE_SIZE + TILE_SIZE/2;
+            const int y = queuedSpellVisual.targetY * TILE_SIZE + TILE_SIZE/2;
+            tft.drawLine(x-5, y-5, x+phase-1, y+phase, 0xC638);
+            tft.drawLine(x+4, y-4, x-phase, y+5, 0x8410);
+            if (phase == 2) tft.drawCircle(x, y, 7, 0xFFFF);
+        }
+        else if (queuedSpellVisual.animation == ANIM_HYDRA_SEVER ||
+                 queuedSpellVisual.animation == ANIM_HYDRA_REGROW ||
+                 queuedSpellVisual.animation == ANIM_HYDRA_CAUTERIZE) {
+            const int x = queuedSpellVisual.targetX * TILE_SIZE + TILE_SIZE;
+            const int y = queuedSpellVisual.targetY * TILE_SIZE + 5;
+            const bool fire = queuedSpellVisual.animation ==
+                ANIM_HYDRA_CAUTERIZE;
+            const uint16_t bright = fire ? 0xFD20 :
+                queuedSpellVisual.animation == ANIM_HYDRA_REGROW ?
+                    0x8F64 : 0xFFFF;
+            const uint16_t dark = fire ? 0xA160 : 0x528A;
+            for (int particle = 0; particle < 7; ++particle) {
+                const int px = x + ((particle * 9 + phase * 5) % 23) - 11;
+                const int py = y + ((particle * 5 + phase * 7) % 15) - 7;
+                tft.drawPixel(px, py, particle & 1 ? bright : dark);
+            }
+            if (phase == 1) tft.drawCircle(x, y, fire ? 5 : 7, bright);
+        }
+        else if (queuedSpellVisual.animation == ANIM_MIMIC_REVEAL)
+        {
+            const int x = queuedSpellVisual.targetX * TILE_SIZE;
+            const int y = queuedSpellVisual.targetY * TILE_SIZE;
+            tft.fillRect(x + 2, y + 6, 12, phase == 0 ? 2 : 5, 0x1000);
+            for (int tooth = 3; tooth < 14; tooth += 3)
+            {
+                tft.drawPixel(x + tooth, y + 6, 0xFFDD);
+                if (phase > 0)
+                    tft.drawPixel(x + tooth + 1, y + 10, 0xFFDD);
+            }
+            if (phase > 0)
+                tft.fillRect(x + 7, y + 11, 3,
+                    phase == 1 ? 2 : 5, 0xD9C3);
+        }
+        else if (queuedSpellVisual.animation == ANIM_MANTICORE_VOLLEY)
+        {
+            const int sx = queuedSpellVisual.sourceX * TILE_SIZE + TILE_SIZE;
+            const int sy = queuedSpellVisual.sourceY * TILE_SIZE + TILE_SIZE;
+            const int tx = queuedSpellVisual.targetX * TILE_SIZE + TILE_SIZE/2;
+            const int ty = queuedSpellVisual.targetY * TILE_SIZE + TILE_SIZE/2;
+            const int dx = tx-sx, dy = ty-sy;
+            const int length = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+            const int nx = length ? -dy * 5 / length : 0;
+            const int ny = length ? dx * 5 / length : 0;
+            const uint16_t colors[3] = {0x8A43,0xFFDC,0x9CD3};
+            for (int spike=0; spike<6; ++spike) {
+                const int travel = (phase*3 + 2 + spike%3);
+                const int side = (spike%3)-1;
+                const int x = sx + dx*travel/9 + nx*side;
+                const int y = sy + dy*travel/9 + ny*side;
+                const int bx = sx + dx*(travel-1)/9 + nx*side;
+                const int by = sy + dy*(travel-1)/9 + ny*side;
+                tft.drawLine(bx,by,x,y,colors[spike%3]);
+                tft.fillCircle(x,y,1,colors[(spike+1)%3]);
+            }
+            if (phase == 2)
+                for (uint8_t i=0;i<queuedSpellVisual.tileCount;++i) {
+                    const int x=queuedSpellVisual.tiles[i].x*TILE_SIZE+
+                        TILE_SIZE/2;
+                    const int y=queuedSpellVisual.tiles[i].y*TILE_SIZE+
+                        TILE_SIZE/2;
+                    tft.drawCircle(x,y,4,0xFFDC);
+                    tft.drawPixel(x-5,y-2,0x8A43);
+                    tft.drawPixel(x+5,y+2,0x9CD3);
+                }
+        }
+        else if (queuedSpellVisual.animation == ANIM_ANKHEG_SPRAY)
+        {
+            const int sx = queuedSpellVisual.sourceX * TILE_SIZE + TILE_SIZE;
+            const int sy = queuedSpellVisual.sourceY * TILE_SIZE + TILE_SIZE;
+            const int tx = queuedSpellVisual.targetX * TILE_SIZE + TILE_SIZE / 2;
+            const int ty = queuedSpellVisual.targetY * TILE_SIZE + TILE_SIZE / 2;
+            const int dx = tx - sx, dy = ty - sy;
+            const int length = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+            const int perpendicularX = length ? -dy * 6 / length : 0;
+            const int perpendicularY = length ? dx * 6 / length : 0;
+            static const int8_t scatter[] = {-2, 1, 3, -1, 2, -3, 0, 2, -2};
+            for (uint8_t drop = 0; drop < 9; ++drop)
+            {
+                const int travel = (phase * 3 + 1 + drop % 3) * 10;
+                const int spread = scatter[drop];
+                const int x = sx + dx * travel / 10 / 9 +
+                    perpendicularX * spread / 3;
+                const int y = sy + dy * travel / 10 / 9 +
+                    perpendicularY * spread / 3;
+                tft.fillCircle(x, y, drop % 3 == 0 ? 2 : 1,
+                    drop % 2 == 0 ? 0xAFE5 : 0x0320);
+            }
+            if (phase == 2)
+            {
+                tft.drawCircle(tx, ty, 5, 0xAFE5);
+                tft.drawPixel(tx - 7, ty + 3, 0x0320);
+                tft.drawPixel(tx + 6, ty - 4, 0xAFE5);
+            }
+        }
+        else if (queuedSpellVisual.animation == ANIM_ABOLETH_PSYCHIC)
         {
             const int sx = queuedSpellVisual.sourceX*TILE_SIZE+TILE_SIZE;
             const int sy = queuedSpellVisual.sourceY*TILE_SIZE+TILE_SIZE;
@@ -1544,6 +1860,27 @@ void drawQueuedSpellVisual()
     queueSpellVisual(SPELL_VISUAL_AREA);
   }
 
+void playMonsterBreathVisual(AbilityAnimation animation, int sourceX,
+    int sourceY, uint8_t direction, const AreaFlashTile* tiles,
+    uint8_t tileCount)
+{
+    if (tiles == nullptr || tileCount == 0 ||
+        (animation != ANIM_CHIMERA_BREATH &&
+         animation != ANIM_GORGON_BREATH)) return;
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.animation = animation;
+    queuedSpellVisual.damageType = animation == ANIM_CHIMERA_BREATH
+        ? DAMAGE_FIRE : DAMAGE_NONE;
+    queuedSpellVisual.sourceX = static_cast<int8_t>(sourceX);
+    queuedSpellVisual.sourceY = static_cast<int8_t>(sourceY);
+    queuedSpellVisual.targetX = static_cast<int8_t>(direction);
+    queuedSpellVisual.tileCount = tileCount < MAX_BREATH_TILES
+        ? tileCount : MAX_BREATH_TILES;
+    for (uint8_t i = 0; i < queuedSpellVisual.tileCount; ++i)
+        queuedSpellVisual.tiles[i] = tiles[i];
+    queueSpellVisual(SPELL_VISUAL_AREA);
+}
+
   void playAbilityImpactFlash(AbilityImpactVisual visual,
                               DamageType damageType,
                               int tileX, int tileY)
@@ -1571,6 +1908,25 @@ void playAbilityProjectile(AbilityAnimation animation, DamageType damageType,
     queuedSpellVisual.sourceY = static_cast<int8_t>(sourceY);
     queuedSpellVisual.targetX = static_cast<int8_t>(targetX);
     queuedSpellVisual.targetY = static_cast<int8_t>(targetY);
+    queueSpellVisual(SPELL_VISUAL_PROJECTILE);
+}
+
+void playManticoreVolleyVisual(int sourceX,int sourceY,int targetX,
+    int targetY,const AreaFlashTile* hitTiles,uint8_t hitCount)
+{
+    queuedSpellVisual = QueuedSpellVisual{};
+    queuedSpellVisual.animation = ANIM_MANTICORE_VOLLEY;
+    queuedSpellVisual.damageType = DAMAGE_PIERCING;
+    queuedSpellVisual.sourceX = static_cast<int8_t>(sourceX);
+    queuedSpellVisual.sourceY = static_cast<int8_t>(sourceY);
+    queuedSpellVisual.targetX = static_cast<int8_t>(targetX);
+    queuedSpellVisual.targetY = static_cast<int8_t>(targetY);
+    if (hitTiles != nullptr) {
+        queuedSpellVisual.tileCount = hitCount < MAX_DIRTY_TILES
+            ? hitCount : MAX_DIRTY_TILES;
+        for (uint8_t i=0;i<queuedSpellVisual.tileCount;++i)
+            queuedSpellVisual.tiles[i]=hitTiles[i];
+    }
     queueSpellVisual(SPELL_VISUAL_PROJECTILE);
 }
 
@@ -1603,6 +1959,28 @@ void replayAbilityVisualEvent(const AbilityVisualEvent& event)
     queuedSpellVisual.sourceY = event.sourceY;
     queuedSpellVisual.targetX = event.targetX;
     queuedSpellVisual.targetY = event.targetY;
+    if (event.animation == ANIM_CHIMERA_BREATH ||
+        event.animation == ANIM_GORGON_BREATH) {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        for (uint8_t i = 0; entities != nullptr && i < count; ++i) {
+            const Entity& source = entities[i];
+            if (source.type != ENTITY_MONSTER ||
+                source.x != event.sourceX || source.y != event.sourceY ||
+                (source.monsterID != MONSTER_CHIMERA &&
+                 source.monsterID != MONSTER_GORGON)) continue;
+            for (int y = 0; y < getActiveMapHeight(); ++y)
+                for (int x = 0; x < getActiveMapWidth(); ++x)
+                    if (queuedSpellVisual.tileCount < MAX_BREATH_TILES &&
+                        isTileInDirectionalAbilityArea(source,
+                            ABILITY_CONE_OF_COLD,
+                            static_cast<Direction>(event.targetX), x, y))
+                        queuedSpellVisual.tiles[
+                            queuedSpellVisual.tileCount++] = {
+                            static_cast<int8_t>(x),static_cast<int8_t>(y)};
+            break;
+        }
+    }
     lastAbilityVisualEvent = event;
     queueSpellVisual(event.type, false);
 }

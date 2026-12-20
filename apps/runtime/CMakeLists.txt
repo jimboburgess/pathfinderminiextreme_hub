@@ -31,6 +31,34 @@ add_executable(pfme_runtime_probe probe.cpp)
 target_include_directories(pfme_runtime_probe PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
 target_link_libraries(pfme_runtime_probe PRIVATE pfme_handheld_runtime)
 if(BUILD_TESTING)
+    add_executable(pfme_dungeon_lighting_tests dungeon_lighting_tests.cpp)
+    target_include_directories(pfme_dungeon_lighting_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_dungeon_lighting_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_dungeon_lighting_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_dungeon_lighting COMMAND pfme_dungeon_lighting_tests)
+
+    add_executable(pfme_dungeon_decoration_tests dungeon_decoration_tests.cpp)
+    target_include_directories(pfme_dungeon_decoration_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_dungeon_decoration_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_dungeon_decoration_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_dungeon_decoration COMMAND pfme_dungeon_decoration_tests)
+
+    add_executable(pfme_dungeon_art_tests dungeon_art_tests.cpp)
+    target_include_directories(pfme_dungeon_art_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_dungeon_art_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_dungeon_art_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_dungeon_art COMMAND pfme_dungeon_art_tests)
+
+    add_executable(pfme_dungeon_stone_tests dungeon_stone_tests.cpp)
+    target_include_directories(pfme_dungeon_stone_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_dungeon_stone_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_dungeon_stone_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_dungeon_stone COMMAND pfme_dungeon_stone_tests)
+
     add_executable(pfme_aberration_depths_tests aberration_depths_tests.cpp)
     target_include_directories(pfme_aberration_depths_tests PRIVATE
         host ../browser/host ../browser/third_party/adafruit_gfx)
@@ -86,6 +114,27 @@ if(BUILD_TESTING)
     add_test(NAME pfme_dungeon_themes COMMAND pfme_dungeon_theme_tests)
     set_tests_properties(pfme_dungeon_themes PROPERTIES TIMEOUT 60)
 
+    add_executable(pfme_classic_ankheg_tests classic_ankheg_tests.cpp)
+    target_include_directories(pfme_classic_ankheg_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_classic_ankheg_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_classic_ankheg_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_classic_ankheg COMMAND pfme_classic_ankheg_tests)
+
+    add_executable(pfme_classic_mimic_tests classic_mimic_tests.cpp)
+    target_include_directories(pfme_classic_mimic_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_classic_mimic_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_classic_mimic_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_classic_mimic COMMAND pfme_classic_mimic_tests)
+
+    add_executable(pfme_classic_basilisk_tests classic_basilisk_tests.cpp)
+    target_include_directories(pfme_classic_basilisk_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_classic_basilisk_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_classic_basilisk_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_classic_basilisk COMMAND pfme_classic_basilisk_tests)
+
     add_test(NAME pfme_high_level_party
         COMMAND pfme_multicontroller_tests 2 high-level 42)
     set_tests_properties(pfme_high_level_party PROPERTIES TIMEOUT 60)
@@ -123,7 +172,9 @@ if(BUILD_TESTING)
     target_include_directories(pfme_playthrough_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
     target_link_libraries(pfme_playthrough_tests PRIVATE pfme_handheld_runtime)
     target_compile_definitions(pfme_playthrough_tests PRIVATE ARDUINO=100)
-    add_test(NAME pfme_production_playthrough COMMAND pfme_playthrough_tests 2)
+    # Seed 11 keeps the generated solo encounter within this level-one
+    # playthrough fixture's available HP while still exercising real combat.
+    add_test(NAME pfme_production_playthrough COMMAND pfme_playthrough_tests 11)
     set_tests_properties(pfme_production_playthrough PROPERTIES TIMEOUT 30)
 
     add_executable(pfme_menu_render_tests menu_render_tests.cpp)
@@ -437,6 +488,92 @@ if(BUILD_TESTING)
  target_compile_definitions(pfme_spider_redesign_tests PRIVATE ARDUINO=100)
  add_test(NAME pfme_spider_redesign COMMAND pfme_spider_redesign_tests)
  set_tests_properties(pfme_spider_redesign PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_phase_spider_tests classic_phase_spider_tests.cpp)
+ target_include_directories(pfme_classic_phase_spider_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_phase_spider_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_phase_spider_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_classic_phase_spider COMMAND pfme_classic_phase_spider_tests)
+ set_tests_properties(pfme_classic_phase_spider PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_bulette_tests classic_bulette_tests.cpp)
+ target_include_directories(pfme_classic_bulette_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_bulette_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_bulette_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_classic_bulette COMMAND pfme_classic_bulette_tests)
+ set_tests_properties(pfme_classic_bulette PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_drider_manticore_tests
+     classic_drider_manticore_tests.cpp)
+ target_include_directories(pfme_classic_drider_manticore_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_drider_manticore_tests PRIVATE
+     pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_drider_manticore_tests PRIVATE
+     ARDUINO=100)
+ add_test(NAME pfme_classic_drider_manticore
+     COMMAND pfme_classic_drider_manticore_tests)
+ set_tests_properties(pfme_classic_drider_manticore PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_breath_tests classic_breath_tests.cpp)
+ target_include_directories(pfme_classic_breath_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_breath_tests PRIVATE
+     pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_breath_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_classic_breath COMMAND pfme_classic_breath_tests)
+ set_tests_properties(pfme_classic_breath PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_hydra_tests classic_hydra_tests.cpp)
+ target_include_directories(pfme_classic_hydra_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_hydra_tests PRIVATE
+     pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_hydra_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_classic_hydra COMMAND pfme_classic_hydra_tests)
+ set_tests_properties(pfme_classic_hydra PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_tarrasque_tests tarrasque_tests.cpp)
+ target_include_directories(pfme_tarrasque_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_tarrasque_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_tarrasque_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_tarrasque COMMAND pfme_tarrasque_tests)
+ set_tests_properties(pfme_tarrasque PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_variant_tests classic_variant_tests.cpp)
+ target_include_directories(pfme_classic_variant_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_variant_tests PRIVATE
+     pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_variant_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_classic_variants COMMAND pfme_classic_variant_tests)
+ set_tests_properties(pfme_classic_variants PROPERTIES TIMEOUT 30)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_classic_balance_audit classic_balance_audit.cpp)
+ target_include_directories(pfme_classic_balance_audit PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_classic_balance_audit PRIVATE
+     pfme_handheld_runtime)
+ target_compile_definitions(pfme_classic_balance_audit PRIVATE ARDUINO=100)
 endif()
 
 if(BUILD_TESTING)

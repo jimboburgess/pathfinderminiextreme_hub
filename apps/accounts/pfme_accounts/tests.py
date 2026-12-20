@@ -145,7 +145,25 @@ class InvitationTests(TestCase):
         self.assertNotIn(self.token,json.dumps(list(__import__('pfme_accounts.models',fromlist=['Invitation']).Invitation.objects.values()),default=str))
         self.assertFalse(self.invite.user.is_staff);self.assertFalse(self.invite.user.is_superuser)
         from django.utils import timezone
-        self.assertAlmostEqual((self.invite.expires_at-timezone.now()).total_seconds(),48*3600,delta=3)
+        self.assertAlmostEqual((self.invite.expires_at-self.invite.created_at).total_seconds(),30*24*3600,delta=3)
+    def test_invitation_works_before_expiration_and_is_single_use(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        self.invite.expires_at=timezone.now()+timedelta(minutes=1);self.invite.save(update_fields=['expires_at'])
+        self.assertEqual(self.post().status_code,302)
+        self.assertEqual(self.post(username='secondfriend').status_code,400)
+    def test_existing_invitation_keeps_its_original_expiration(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from .invitations import issue
+        original_deadline=self.invite.created_at+timedelta(hours=48)
+        self.invite.expires_at=original_deadline;self.invite.save(update_fields=['expires_at'])
+        issue('New friend')
+        self.invite.refresh_from_db()
+        self.assertEqual(self.invite.expires_at,original_deadline)
+        self.invite.expires_at=timezone.now()-timedelta(seconds=1);self.invite.save(update_fields=['expires_at'])
+        self.assertEqual(self.post().status_code,400)
+        self.invite.refresh_from_db();self.assertIsNone(self.invite.redeemed_at)
     def test_claim_preserves_native_principal_and_requires_separate_login(self):
         before=self.policy.read_bytes();stable=self.profile.stable_id;uid=self.invite.user_id
         r=self.post(is_staff='true',is_superuser='true',user_id='999',principal='owner')

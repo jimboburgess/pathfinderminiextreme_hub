@@ -100,7 +100,8 @@ bool requestMultiplayerEscapeGrab();
 bool requestMultiplayerDismissIllusions();
 bool requestMultiplayerCombatAttack(
     bool ranged, const Entity* target, int8_t targetX = -1,
-    int8_t targetY = -1);
+    int8_t targetY = -1, bool severHydraHead = false,
+    bool cauterizeHydraStump = false);
 bool requestMultiplayerCombatAbility(
     uint16_t abilityID,
     const Entity* target,

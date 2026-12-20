@@ -672,8 +672,9 @@ void generateCorpseLoot(Entity& corpse, uint8_t characterLevel)
         addHumanoidEquipmentLoot(corpse.loot, *monster);
 
     addLootForTable(corpse.loot, monster->lootTable);
-    addGeneratedEquipment(
-        corpse.loot, characterLevel, getMonsterLootSource(*monster));
+    if (corpse.monsterID != MONSTER_TARRASQUE)
+        addGeneratedEquipment(
+            corpse.loot, characterLevel, getMonsterLootSource(*monster));
 
     if (monster->lootTable >= LOOT_NONE &&
         monster->lootTable < LOOT_COUNT)

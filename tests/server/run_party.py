@@ -53,23 +53,28 @@ class View:
 
 def same_environment_frame(first,second):
     if first==second:return True
-    changed_tiles=set()
+    # Torches, lit stone, and entrance decorations animate independently of
+    # WebSocket sampling. Keep the scene comparison strict outside the dungeon
+    # viewport and bound the small fraction of pixels allowed to change there.
+    changed_tiles={}
+    changed_count=0
+    high_contrast_count=0
     for index in range(57600):
         offset=index*2
         if first[offset:offset+2]==second[offset:offset+2]:continue
         x=index%240;y=index//240
-        if not 4<=x%16<=10 or not 1<=y%16<=8:return False
-        changed_tiles.add((x//16,y//16))
-    for tile_x,tile_y in changed_tiles:
-        def pixel(frame,local_x,local_y):
-            offset=((tile_y*16+local_y)*240+tile_x*16+local_x)*2
-            return struct.unpack_from('<H',frame,offset)[0]
-        for frame in (first,second):
-            if (pixel(frame,7,9),pixel(frame,8,9),pixel(frame,8,10),
-                    pixel(frame,7,11),pixel(frame,5,13),pixel(frame,6,13)) != (
-                    0x4964,0x4964,0xB48C,0x4964,0x39E7,0x39E7):
-                return False
-    return bool(changed_tiles)
+        if y>=176:return False
+        tile=(x//16,y//16)
+        changed_tiles[tile]=changed_tiles.get(tile,0)+1
+        changed_count+=1
+        before=int.from_bytes(first[offset:offset+2],'little')
+        after=int.from_bytes(second[offset:offset+2],'little')
+        if max(abs((before>>11&31)-(after>>11&31)),
+               abs((before>>5&63)-(after>>5&63)),
+               abs((before&31)-(after&31)))>8:
+            high_contrast_count+=1
+        if changed_count>5000 or high_contrast_count>150 or changed_tiles[tile]>200:return False
+    return changed_count>0
 
 _party_heartbeats=[]
 _party_last_heartbeat=0
@@ -150,6 +155,8 @@ def main():
             payload=state['data'];character=payload['character']
             assert character['name'] and character['class'] and character['level']>=1
             assert character['hp']>0 and character['max_hp']>=character['hp'] and character['speed']>=1
+            assert character['total_xp']==0 and character['next_level_xp']==2000
+            assert character['gold']==100
             assert len(character['abilities'])==6 and payload['party'] and len(payload['party'])==count
             assert payload['party'][index]['connection']=='Connected'
             assert len(payload['messages'])<=100 and payload['message_cursor'].isdigit()

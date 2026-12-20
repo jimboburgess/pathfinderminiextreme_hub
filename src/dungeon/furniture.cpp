@@ -40,6 +40,14 @@ const DungeonFurnitureDefinition BELL_HIGH_DEFINITION = {
     FURNITURE_BELL_HIGH, TILE_BELL_HIGH, "high bell", 0, 0, 0,
     false, false, false
 };
+const DungeonFurnitureDefinition CHAIR_DEFINITION = {
+    FURNITURE_WOODEN_CHAIR, TILE_WOODEN_CHAIR, "chair", 8, 2, 0,
+    false, false, false
+};
+const DungeonFurnitureDefinition DRAWERS_DEFINITION = {
+    FURNITURE_WOODEN_DRAWERS, TILE_WOODEN_DRAWERS, "chest of drawers", 12, 2, 0,
+    false, false, false
+};
 
 bool isInsideRoom(int x, int y)
 {
@@ -92,6 +100,8 @@ const DungeonFurnitureDefinition* getDungeonFurnitureDefinition(
         case FURNITURE_BELL_MID: return &BELL_MID_DEFINITION;
         case FURNITURE_BELL_HIGH: return &BELL_HIGH_DEFINITION;
         case FURNITURE_BARREL_DEBRIS: return &BARREL_DEBRIS_DEFINITION;
+        case FURNITURE_WOODEN_CHAIR: return &CHAIR_DEFINITION;
+        case FURNITURE_WOODEN_DRAWERS: return &DRAWERS_DEFINITION;
         case FURNITURE_NONE:
         default: return nullptr;
     }
@@ -109,6 +119,8 @@ DungeonFurnitureType getDungeonFurnitureTypeForTile(TileType tile)
         case TILE_BELL_MID: return FURNITURE_BELL_MID;
         case TILE_BELL_HIGH: return FURNITURE_BELL_HIGH;
         case TILE_BARREL_DEBRIS: return FURNITURE_BARREL_DEBRIS;
+        case TILE_WOODEN_CHAIR: return FURNITURE_WOODEN_CHAIR;
+        case TILE_WOODEN_DRAWERS: return FURNITURE_WOODEN_DRAWERS;
         default: return FURNITURE_NONE;
     }
 }

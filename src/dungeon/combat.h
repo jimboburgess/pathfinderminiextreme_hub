@@ -148,6 +148,10 @@ struct Combat
     //--------------------------------------------------
 
     CombatAttackType attackType = COMBAT_ATTACK_NONE;
+    bool severHydraHead = false;
+    bool cauterizeHydraStump = false;
+    int8_t pendingHydraHead = -1;
+    bool pendingHydraCauterized = false;
     int8_t selectedTargetIndex = -1;
     int8_t selectedFurnitureX = -1;
     int8_t selectedFurnitureY = -1;
@@ -182,12 +186,24 @@ struct Combat
     bool monsterSneakAttack = false;
     int monsterPendingSneakAttackDamage = 0;
     bool monsterAttackHit = false;
+    bool monsterAttackCritical = false;
     bool monsterBiteAttack = false;
+    bool monsterPoisonousBite = false;
     CombatAttackType monsterAttackType = COMBAT_ATTACK_NONE;
     bool monsterDefeatedPlayer = false;
     bool monsterIterativeAttackActive = false;
     uint8_t monsterIterativeAttackIndex = 0;
     uint8_t monsterIterativeAttackCount = 1;
+    bool buletteLeapActive = false;
+    uint8_t buletteLeapStage = 0;
+    unsigned long buletteLeapStartedAt = 0;
+    Entity* buletteLeapTarget = nullptr;
+    bool manticoreVolleyActive = false;
+    bool manticoreExhaustedPending = false;
+    uint8_t manticoreVolleyCount = 0;
+    uint8_t manticoreVolleyIndex = 0;
+    unsigned long manticoreVolleyStepAt = 0;
+    Entity* manticoreVolleyTarget = nullptr;
     unsigned long monsterAttackTime = 0;
 
     //--------------------------------------------------
@@ -279,6 +295,8 @@ void checkEndPlayerTurn();
 //==================================================
 
 void beginPlayerAttack(CombatAttackType attackType);
+void beginPlayerSeverHydraHead();
+void beginPlayerCauterizeHydraStump();
 void beginOutOfCombatAttack(CombatAttackType attackType);
 bool canPlayerAttackOutsideCombat(CombatAttackType attackType);
 bool isPlayerTargetingAttack();

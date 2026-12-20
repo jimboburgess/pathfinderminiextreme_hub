@@ -126,7 +126,7 @@ RoomShape randomProductionRoomShape(const DungeonRoom&)
     return SHAPE_SQUARE;
 }
 
-void generateRoom(DungeonRoom& room)
+void generateRoom(DungeonRoom& room, uint8_t)
 {
     generatedRoomCount++;
 
@@ -136,6 +136,13 @@ void generateRoom(DungeonRoom& room)
             room.map.tiles[y][x] = TILE_FLOOR;
     }
 }
+
+bool selectDungeonMimicDisguise(Dungeon&, uint8_t) { return false; }
+void packHydraHeads(const Entity&, uint8_t packed[9])
+{
+    for (uint8_t i = 0; i < 9; ++i) packed[i] = 0;
+}
+void unpackHydraHeads(Entity&, const uint8_t[9]) {}
 
 uint8_t populateRubbleTerrain(DungeonRoom& room)
 {

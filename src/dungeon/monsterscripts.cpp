@@ -3,6 +3,8 @@
 //
 
 #include "monsterscripts.h"
+#include "classicabilities.h"
+#include "tarrasque.h"
 
 #include "map/activemap.h"
 #include "abilityresolver.h"
@@ -1094,6 +1096,25 @@ void runMeleeScript(Entity* monster)
         return;
 
     Entity* target = chooseTarget(monster);
+    if (monster != nullptr && target != nullptr &&
+        (monster->monsterID == MONSTER_MANTICORE ||
+         monster->monsterID == MONSTER_TARRASQUE) &&
+        (monster->monsterID != MONSTER_TARRASQUE ||
+         getEntityGridDistance(*monster,*target) > 4) &&
+        canManticoreSpikeTarget(*monster,*target)) {
+        const uint8_t count = beginManticoreVolley(*monster,*target);
+        if (count > 0) {
+            combat.manticoreVolleyActive = true;
+            combat.manticoreVolleyCount = count;
+            combat.manticoreVolleyIndex = 0;
+            combat.manticoreVolleyStepAt = millis();
+            combat.manticoreVolleyTarget = target;
+            setGameMessage(monster->monsterID == MONSTER_TARRASQUE
+                ? "Tarrasque uses Spines!"
+                : "Manticore uses Tail Spike Volley!");
+            return;
+        }
+    }
     const Ability* web = getAbility(ABILITY_WEB);
 
     int webTargetX = 0;
@@ -1222,7 +1243,8 @@ void runSpellcasterScript(Entity* monster)
     if (enemy == nullptr)
         return;
 
-    if (monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
+    if (monster->monsterID == MONSTER_DRIDER ||
+        monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
         monster->monsterID == MONSTER_GOBLIN_SORCERER ||
         monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
         monster->monsterID == MONSTER_VAMPIRE ||
@@ -1246,6 +1268,71 @@ void runSpellcasterScript(Entity* monster)
         };
         uint8_t count = 0;
         Entity* actors = getActiveMapEntities(count);
+        if (monster->monsterID == MONSTER_DRIDER) {
+            if (!hasCondition(monster->character,CONDITION_MAGE_ARMOR) &&
+                cast(monster,ABILITY_MAGE_ARMOR)) return;
+            const Ability* web = getAbility(ABILITY_WEB);
+            int webX = 0, webY = 0;
+            if (web != nullptr &&
+                !hasCondition(monster->character,
+                    CONDITION_DRIDER_WEB_COOLDOWN) &&
+                canMonsterUseWeb(monster->turn) &&
+                monster->character.magic.currentMP >= web->mpCost &&
+                getEntityGridDistance(*monster,*enemy) >= 2 &&
+                findUsefulMonsterWebTarget(*monster,*enemy,webX,webY)) {
+                const AbilityResolution result = resolveAbilityAt(
+                    *monster,webX,webY,ABILITY_WEB);
+                if (result.result == ABILITY_RESULT_SUCCESS) {
+                    monster->turn.standardActionUsed=true;
+                    addCondition(monster->character,
+                        CONDITION_DRIDER_WEB_COOLDOWN,0,4);
+                    presentGroundAbilityResolution(*monster,ABILITY_WEB,result);
+                    return;
+                }
+            }
+            if (!hasCondition(enemy->character,CONDITION_SLOWED) &&
+                cast(enemy,ABILITY_SLOW)) return;
+            const Ability* lightning = getAbility(ABILITY_LIGHTNING_BOLT);
+            if (lightning != nullptr && monster->character.magic.currentMP >=
+                    lightning->mpCost && validateDirectionalAbility(*monster,
+                    ABILITY_LIGHTNING_BOLT) == ABILITY_RESULT_SUCCESS) {
+                for (int direction=DIR_NORTH; direction<=DIR_NORTHWEST;
+                     ++direction) {
+                    bool hitsPlayer=false, hitsAlly=false;
+                    for (uint8_t i=0; actors != nullptr && i<count; ++i) {
+                        Entity& actor=actors[i];
+                        if (!actor.active || actor.character.state!=STATE_ALIVE ||
+                            &actor==monster || !isEntityInSpatialAbilityArea(
+                                *monster,actor,ABILITY_LIGHTNING_BOLT,0,0,
+                                static_cast<Direction>(direction))) continue;
+                        if (actor.character.team==TEAM_PLAYER) hitsPlayer=true;
+                        else if (actor.character.team==TEAM_MONSTER)
+                            hitsAlly=true;
+                    }
+                    if (hitsPlayer && !hitsAlly) {
+                        const AbilityResolution result =
+                            resolveAbilityInDirection(*monster,
+                                static_cast<Direction>(direction),
+                                ABILITY_LIGHTNING_BOLT);
+                        if (result.result == ABILITY_RESULT_SUCCESS) {
+                            monster->turn.standardActionUsed=true;
+                            setGameMessage("Drider casts Lightning Bolt!");
+                            presentDirectionalAbilityResolution(*monster,
+                                ABILITY_LIGHTNING_BOLT,result);
+                            return;
+                        }
+                    }
+                }
+            }
+            if (cast(enemy,ABILITY_MAGIC_MISSILE)) return;
+            if (getEntityGridDistance(*monster,*enemy)>=2 &&
+                canPerformRangedAttack(monster,enemy)) {
+                performRangedAttack(monster);
+                return;
+            }
+            performStandardAction(monster);
+            return;
+        }
         if (monster->monsterID == MONSTER_VAMPIRE) {
             if (monster->character.health.currentHP * 2 <
                     monster->character.health.maxHP &&
@@ -1785,6 +1872,83 @@ void performStandardAction(Entity* monster)
     }
 
     if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_BASILISK) {
+        const BasiliskGazeResult gaze = tryBasiliskGaze(*monster, *target,
+            rollDie(20));
+        if (gaze.attempted) {
+            setGameMessage(gaze.full ? "Basilisk gaze petrifies its target!" :
+                gaze.partial ? "Basilisk gaze starts turning its target to stone!" :
+                "The target resists the Basilisk's gaze.");
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        (monster->monsterID == MONSTER_CHIMERA ||
+         monster->monsterID == MONSTER_GORGON)) {
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        const int direction = selectMonsterBreathDirection(*monster,
+            actors, count);
+        if (direction >= 0 &&
+            beginMonsterBreath(*monster, static_cast<uint8_t>(direction))) {
+            const bool fire = monster->monsterID == MONSTER_CHIMERA;
+            setGameMessage(fire ? "Chimera uses Fire Breath!" :
+                "Gorgon uses Petrifying Breath!");
+            const int rolledDamage = fire ?
+                rollClassicVariantDamage(*monster, 6, 8) : 0;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                Entity& victim = actors[i];
+                const BreathTargetResult result = resolveMonsterBreathTarget(
+                    *monster, victim, static_cast<uint8_t>(direction),
+                    rollDie(20), rolledDamage);
+                if (!result.affected) continue;
+                char message[96];
+                if (fire) snprintf(message, sizeof(message),
+                    "%s takes %d fire damage%s", getEntityName(&victim),
+                    result.damage, result.saved ? " (Reflex half)." : ".");
+                else snprintf(message, sizeof(message), "%s %s",
+                    getEntityName(&victim), result.saved ?
+                        "resists petrifying breath." : result.full ?
+                        "is fully petrified!" : result.partial ?
+                        "is partially petrified!" :
+                        "is temporarily immune to petrification.");
+                setGameMessage(message);
+                if (victim.type == ENTITY_PLAYER &&
+                    victim.character.health.currentHP <= 0) {
+                    victim.character.health.currentHP = 0;
+                    victim.character.state = STATE_UNCONSCIOUS;
+                    abortCombat();
+                }
+            }
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
+        monster->monsterID == MONSTER_ANKHEG) {
+        const AnkhegSprayResult spray = tryAnkhegAcidSpray(
+            *monster, *target, rollDie(20),
+            rollClassicVariantDamage(*monster, 2, 6));
+        if (spray.attempted) {
+            if (spray.damage > 0) triggerEntityHitPose(*target);
+            if (target->character.health.currentHP <= 0) {
+                target->character.health.currentHP = 0;
+                target->character.state = STATE_UNCONSCIOUS;
+                abortCombat();
+            }
+            char message[80];
+            snprintf(message, sizeof(message),
+                !spray.hit ? "Ankheg's acid spray misses!" :
+                "Ankheg sprays acid for %d damage%s",
+                spray.damage,
+                spray.puddleCreated ? " and leaves a puddle!" : "!");
+            setGameMessage(message);
+            return;
+        }
+    }
+
+    if (monster != nullptr && target != nullptr &&
         monster->monsterID == MONSTER_GIBBERING_MOUTHER &&
         !monster->turn.standardActionUsed) {
         if (getEntityGridDistance(*monster, *target) <= 2 &&
@@ -2012,6 +2176,20 @@ bool isMonsterReadyForAction(Entity* monster)
         return true;
     }
 
+    if (monster->monsterID == MONSTER_ANKHEG &&
+        canAnkhegAcidSpray(*monster, *target))
+        return true;
+    if (monster->monsterID == MONSTER_BASILISK &&
+        canBasiliskGaze(*monster, *target))
+        return true;
+    if ((monster->monsterID == MONSTER_MANTICORE ||
+         monster->monsterID == MONSTER_TARRASQUE) &&
+        (monster->monsterID == MONSTER_TARRASQUE ||
+         !hasCondition(monster->character,
+            CONDITION_MANTICORE_VOLLEY_COOLDOWN)) &&
+        manticoreSpikesRemaining(*monster) > 0 &&
+        canManticoreSpikeTarget(*monster,*target)) return true;
+
     if (getMonsterScript(monster) == SCRIPT_RANGED)
     {
         return canPerformRangedAttack(monster, target) &&
@@ -2023,6 +2201,11 @@ bool isMonsterReadyForAction(Entity* monster)
 
     if (getMonsterScript(monster) == SCRIPT_SPELLCASTER)
     {
+        if (monster->monsterID == MONSTER_DRIDER) {
+            if (canPerformRangedAttack(monster,target) &&
+                getEntityGridDistance(*monster,*target) >= 2) return true;
+            return isAdjacent(monster,target);
+        }
         if (monster->monsterID == MONSTER_GOBLIN_SHAMAN ||
             monster->monsterID == MONSTER_GOBLIN_SORCERER ||
             monster->monsterID == MONSTER_GOBLIN_ARCHMAGE ||
@@ -2074,6 +2257,60 @@ void performMovementPhase(Entity* monster)
         return;
     }
 
+    if (monster->monsterID == MONSTER_TARRASQUE &&
+        standResult != STAND_NO_MOVEMENT) {
+        Entity* target = chooseTarget(monster);
+        if (target != nullptr && beginTarrasqueRush(*monster,
+                getEntityGridDistance(*monster, *target)))
+            setGameMessage("Tarrasque uses Rush!");
+    }
+
+    if (standResult != STAND_NO_MOVEMENT &&
+        monster->monsterID == MONSTER_PHASE_SPIDER) {
+        Entity* target = chooseTarget(monster);
+        if (target != nullptr &&
+            tryPhaseSpiderShift(*monster, *target,
+                static_cast<uint32_t>(random(100))).shifted) {
+            setGameMessage("Phase Spider slips through reality!");
+            return;
+        }
+    }
+
+    if (standResult != STAND_NO_MOVEMENT &&
+        (monster->monsterID == MONSTER_BULETTE ||
+         monster->monsterID == MONSTER_TARRASQUE)) {
+        Entity* target = chooseTarget(monster);
+        if (target != nullptr &&
+            getEntityGridDistance(*monster, *target) > 1 &&
+            !hasCondition(monster->character,
+                CONDITION_BULETTE_LEAP_COOLDOWN)) {
+            const BuletteLeapResult leap = tryBuletteLeap(*monster,
+                *target, rollDie(20));
+            if (leap.outcome == BULETTE_LEAP_LANDED) {
+                if (monster->monsterID == MONSTER_BULETTE) {
+                    combat.buletteLeapActive = true;
+                    combat.buletteLeapStage = 1;
+                    combat.buletteLeapStartedAt = millis();
+                    combat.buletteLeapTarget = target;
+                }
+                setGameMessage(monster->monsterID == MONSTER_TARRASQUE
+                    ? "Tarrasque uses Powerful Leaper!"
+                    : "Bulette uses Leap!");
+                return;
+            }
+            if (leap.outcome == BULETTE_LEAP_CHARGED) {
+                setGameMessage("Bulette fails its Leap and charges instead!");
+                // The 240-pixel message bar needs two lines for this result.
+                combat.nextMonsterStep = millis() + 2800;
+                return;
+            }
+            if (leap.outcome == BULETTE_LEAP_FAILED) {
+                setGameMessage("Bulette fails its Leap!");
+                return;
+            }
+        }
+    }
+
     if (standResult == STAND_NO_MOVEMENT ||
         isMonsterReadyForAction(monster))
     {
@@ -2102,6 +2339,12 @@ void performMovementPhase(Entity* monster)
             moveControlCasterToSpellDistance(monster);
     }
     else if (getMonsterScript(monster) == SCRIPT_RANGED)
+    {
+        keepDistance(monster);
+    }
+    else if (getMonsterScript(monster) == SCRIPT_SPELLCASTER &&
+             monster->monsterID == MONSTER_DRIDER &&
+             getMonsterRangedWeapon(monster) != nullptr)
     {
         keepDistance(monster);
     }

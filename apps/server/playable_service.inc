@@ -36,6 +36,7 @@ if(request.type=="play" || request.type=="input" || request.type=="screen" || re
             json::array messages;
             for(const auto& m:state.messages)messages.push_back(json::object{{"sequence",std::to_string(m.sequence)},{"text",m.text}});
             return ok({{"character",json::object{{"name",c.name},{"class",c.characterClass},{"level",c.level},
+                {"total_xp",c.totalXp},{"next_level_xp",c.nextLevelXp},{"gold",c.gold},
                 {"hp",c.hp},{"max_hp",c.maxHp},{"mp",c.mp},{"max_mp",c.maxMp},{"ac",c.armorClass},
                 {"speed",c.speed},{"movement_remaining",c.movementRemaining},{"in_combat",c.inCombat},
                 {"equipment",json::object{{"melee",c.meleeWeapon},{"ranged",c.rangedWeapon},{"armor",c.armor},{"shield",c.shield}}},

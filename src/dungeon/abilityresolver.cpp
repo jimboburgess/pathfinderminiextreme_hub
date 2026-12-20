@@ -17,9 +17,27 @@
 #include "graphics/actionpose.h"
 #include "graphics/messagelog.h"
 #include "dungeon/aberrationabilities.h"
+#include "dungeon/monstervariants.h"
 
 namespace
 {
+bool tarrasqueCarapaceEligible(const Entity& target, const Ability& ability)
+{
+    return target.monsterID == MONSTER_TARRASQUE &&
+        (ability.id == ABILITY_MAGIC_MISSILE ||
+         ability.delivery == DELIVERY_RANGED_TOUCH ||
+         ability.delivery == DELIVERY_LINE ||
+         ability.delivery == DELIVERY_CONE);
+}
+
+bool carapaceCanReflectDamage(const Ability& ability)
+{
+    for (uint8_t i = 0; i < ability.effectCount; ++i)
+        if (ability.effects[i].effect == EFFECT_DAMAGE)
+            return true;
+    return false;
+}
+
 void damageBarrelsInArea(
     const AreaFlashTile tiles[], uint8_t tileCount, int damage,
     DamageType damageType)
@@ -1139,6 +1157,16 @@ int getMonsterAbilitySaveDC(const Entity& caster, AbilityID abilityID)
         // Web is a natural spider ability: Constitution supplies the relevant
         // modifier and half HD provides its level component. Definitions may
         // add a compact bonus without coupling the resolver to MonsterIDs.
+        // Classic variants advance the fixed baseline by their signature
+        // tier. Their progressed Constitution and HD are already used for
+        // combat and must not raise this DC a second time.
+        if (isClassicVariantMonster(caster.monsterID) &&
+            caster.monsterVariant != MONSTER_STANDARD)
+            return 10 + getAbilityModifier(
+                caster.monster->abilities.constitution) +
+                caster.monster->hitDice / 2 +
+                caster.monster->abilitySaveDCBonus +
+                monsterVariantSpecialDCBonus(caster.monsterVariant);
         return 10 +
             getAbilityModifier(
                 caster.character, ABILITY_CONSTITUTION) +
@@ -1391,6 +1419,7 @@ AbilityResult validateAbility(
         getConditionEffect(*ability);
 
     if (conditionEffect != nullptr &&
+        !tarrasqueCarapaceEligible(*resolvedTarget,*ability) &&
         !canReceiveCondition(
             resolvedTarget->character,
             getGenericBuffCondition(*conditionEffect)))
@@ -1433,6 +1462,34 @@ AbilityResolution resolveAbility(
         isAbilityEffectHostileToTarget(*ability, resolvedTarget->character);
     if (hostileToTarget)
         removeCondition(caster.character, CONDITION_POTION_INVISIBLE);
+
+    if (hostileToTarget &&
+        tarrasqueCarapaceEligible(*resolvedTarget, *ability))
+    {
+        payAbilityCost(caster, *ability, source);
+        if (combat.active) caster.turn.standardActionUsed = true;
+        resolution.carapaceDeflected = true;
+        resolution.targetsImmune = 1;
+        if (carapaceCanReflectDamage(*ability) && rollDie(100) <= 30) {
+            resolution.carapaceReflected = true;
+            for (uint8_t i = 0; i < ability->effectCount; ++i)
+                if (ability->effects[i].effect == EFFECT_DAMAGE) {
+                    const int damage = getEffectDamage(
+                        ability->effects[i], caster);
+                    const CombatDamageResult applied = applyCombatDamage(
+                        caster, damage, ability->effects[i].damageType, true);
+                    resolution.damage += applied.damageApplied;
+                    resolution.targetDefeated |= applied.defeated;
+                }
+            playAbilityProjectile(ability->animation,
+                ability->effects[0].damageType,
+                resolvedTarget->x, resolvedTarget->y, caster.x, caster.y);
+        }
+        else
+            playAbilityImpactFlash(IMPACT_DAMAGE, DAMAGE_NONE,
+                resolvedTarget->x, resolvedTarget->y);
+        return resolution;
+    }
 
     const bool requiresRangedTouchAttack =
         ability->delivery == DELIVERY_RANGED_TOUCH;
@@ -1821,6 +1878,7 @@ AbilityResolution resolveAbilityAt(
                 !entityIsInRadiusArea(
                     caster, target, *ability, targetX, targetY))
                 continue;
+
             const int coverBonus = getCoverSavingThrowBonus(
                 getCoverFromEntityToTile(target, targetX, targetY),
                 ability->saveType);
@@ -2002,6 +2060,21 @@ AbilityResolution resolveAbilityInDirection(
                 getCoverBetween(caster, target) == COVER_TOTAL)
                 continue;
 
+            if (tarrasqueCarapaceEligible(target, *ability)) {
+                ++resolution.targetsImmune;
+                resolution.carapaceDeflected = true;
+                if (carapaceCanReflectDamage(*ability) &&
+                    rollDie(100) <= 30) {
+                    resolution.carapaceReflected = true;
+                    applyCombatDamage(caster, fullDamage,
+                        ability->effects[0].damageType, true);
+                    playAbilityProjectile(ability->animation,
+                        ability->effects[0].damageType,
+                        target.x,target.y,caster.x,caster.y);
+                }
+                continue;
+            }
+
             AbilitySavingThrow save = resolveAbilitySavingThrow(caster, target, *ability);
             resolution.savingThrow = save;
             int damage = fullDamage;
@@ -2100,6 +2173,12 @@ AbilityResolution resolveAbilityInDirection(
             !entityIsInDirectionalArea(
                 caster, target, *ability, direction))
         {
+            continue;
+        }
+
+        if (tarrasqueCarapaceEligible(target, *ability)) {
+            ++resolution.targetsImmune;
+            resolution.carapaceDeflected = true;
             continue;
         }
 

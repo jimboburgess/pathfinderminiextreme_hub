@@ -20,7 +20,7 @@ def issue(label):
         if User.objects.count()>=32:raise ValidationError('Account limit reached (32, including reserved invitations).')
         user=User(username='invite_'+secrets.token_hex(10));user.set_unusable_password();user.save()
         AccountProfile.objects.create(user=user)
-        invitation=Invitation.objects.create(user=user,label=label,token_digest=digest(token),expires_at=timezone.now()+timedelta(hours=48))
+        invitation=Invitation.objects.create(user=user,label=label,token_digest=digest(token),expires_at=timezone.now()+timedelta(days=30))
     return invitation,token
 
 

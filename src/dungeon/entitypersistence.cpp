@@ -4,6 +4,7 @@
 
 #include "data/entityspawn.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/hydra.h"
 #include "graphics/npcsprites.h"
 #include "graphics/tiles.h"
 
@@ -179,6 +180,8 @@ bool packMonster(const Entity& source, PersistentEntity& destination)
     result.maxHP = source.character.health.maxHP;
     result.currentMP = source.character.magic.currentMP;
     result.conditions = source.character.conditions;
+    if (source.monsterID == MONSTER_HYDRA)
+        packHydraHeads(source, result.hydraPacked);
     result.itemCount = source.character.inventory.itemCount;
     for (uint8_t i = 0; i < result.itemCount; ++i)
         result.items[i] = source.character.inventory.slots[i];
@@ -209,6 +212,8 @@ bool inflateMonster(const PersistentEntity& source, Entity& destination)
     destination.character.health.maxHP = state.maxHP;
     destination.character.magic.currentMP = state.currentMP;
     destination.character.conditions = state.conditions;
+    if (state.monsterID == MONSTER_HYDRA)
+        unpackHydraHeads(destination, state.hydraPacked);
     destination.character.inventory = InventoryData{};
     destination.character.inventory.itemCount = state.itemCount;
     for (uint8_t i = 0; i < state.itemCount; ++i)
@@ -255,6 +260,8 @@ bool packPersistentEntity(const Entity& source, PersistentEntity& destination)
             destination.payload.chest.loot = source.loot;
             destination.payload.chest.locked = source.locked;
             destination.payload.chest.opened = source.opened;
+            destination.payload.chest.mimicDisguised = source.mimicDisguised;
+            destination.payload.chest.mimicGuarded = source.mimicGuarded;
             packed = true;
             break;
         case ENTITY_NPC:
@@ -324,6 +331,8 @@ bool inflatePersistentEntity(const PersistentEntity& source,
             destination.loot = source.payload.chest.loot;
             destination.locked = source.payload.chest.locked;
             destination.opened = source.payload.chest.opened;
+            destination.mimicDisguised = source.payload.chest.mimicDisguised;
+            destination.mimicGuarded = source.payload.chest.mimicGuarded;
             destination.sprite = destination.opened
                 ? (destination.loot.itemCount > 0 || destination.loot.gold > 0
                     ? chestopenwith : chestopenwithout)

@@ -41,6 +41,11 @@ enum ChallengeRating
     CR_EIGHTEEN,
     CR_NINETEEN,
     CR_TWENTY,
+    CR_TWENTY_ONE,
+    CR_TWENTY_TWO,
+    CR_TWENTY_THREE,
+    CR_TWENTY_FOUR,
+    CR_TWENTY_FIVE,
 
     CR_COUNT
 };
@@ -168,6 +173,20 @@ enum MonsterID
     MONSTER_ANCIENT_ABOLETH,
     MONSTER_ELDRITCH_HORROR,
 
+    MONSTER_ETTERCAP,
+    MONSTER_OWLBEAR,
+    MONSTER_ANKHEG,
+    MONSTER_MIMIC,
+    MONSTER_BASILISK,
+    MONSTER_PHASE_SPIDER,
+    MONSTER_BULETTE,
+    MONSTER_DRIDER,
+    MONSTER_MANTICORE,
+    MONSTER_CHIMERA,
+    MONSTER_GORGON,
+    MONSTER_HYDRA,
+    MONSTER_TARRASQUE,
+
     MONSTER_COUNT
 };
 
@@ -218,6 +237,26 @@ static_assert(MONSTER_ELDER_BEHOLDER == 50,
 static_assert(MONSTER_ANCIENT_ABOLETH == 51 &&
               MONSTER_ELDRITCH_HORROR == 52,
               "High-level aberration IDs must remain appended.");
+static_assert(MONSTER_ETTERCAP == 53 && MONSTER_OWLBEAR == 54,
+              "Classic monster IDs must remain appended.");
+static_assert(MONSTER_ANKHEG == 55,
+              "Ankheg must append its serialized MonsterID.");
+static_assert(MONSTER_MIMIC == 56,
+              "Mimic must append its serialized MonsterID.");
+static_assert(MONSTER_BASILISK == 57,
+              "Basilisk must append its serialized MonsterID.");
+static_assert(MONSTER_PHASE_SPIDER == 58,
+              "Phase Spider must append its serialized MonsterID.");
+static_assert(MONSTER_BULETTE == 59,
+              "Bulette must append its serialized MonsterID.");
+static_assert(MONSTER_DRIDER == 60 && MONSTER_MANTICORE == 61,
+              "Classic monster IDs must remain appended.");
+static_assert(MONSTER_CHIMERA == 62 && MONSTER_GORGON == 63,
+              "Breath monster IDs must remain appended.");
+static_assert(MONSTER_HYDRA == 64,
+              "Hydra must append its serialized MonsterID.");
+static_assert(MONSTER_TARRASQUE == 65,
+              "Tarrasque must append its serialized MonsterID.");
 
 enum MonsterScript
 {
@@ -356,6 +395,9 @@ struct Monster
     uint8_t biteDamageSides;
     // Defaults to one die for all existing natural attacks.
     uint8_t primaryNaturalDamageDice;
+    uint8_t hitDieSides; // zero retains the existing d8 default
+    int8_t acrobaticsBonus;
+    ItemID rangedWeapon; // Optional secondary weapon; older definitions use none.
 };
 
 const Monster* getMonster(MonsterID id);

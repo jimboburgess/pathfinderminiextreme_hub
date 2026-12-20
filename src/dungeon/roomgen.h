@@ -130,5 +130,5 @@ uint8_t placeRubblePatch(
 uint8_t populateRubbleTerrain(DungeonRoom& room);
 uint8_t populateBossRubbleTerrain(DungeonRoom& room);
 
-void generateRoom(DungeonRoom& room);
+void generateRoom(DungeonRoom& room, uint8_t encounterLevel);
 #endif //PATHFINDERMINIEXTREME_025_ROOMGEN_H

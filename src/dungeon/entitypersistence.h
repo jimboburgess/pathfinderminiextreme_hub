@@ -28,6 +28,7 @@ struct PersistentMonsterState
     int maxHP = 0;
     int currentMP = 0;
     ConditionData conditions{};
+    uint8_t hydraPacked[9]{};
     InventorySlot items[MAX_PERSISTENT_MONSTER_ITEMS] = {};
     uint8_t itemCount = 0;
     LootData loot{};
@@ -43,6 +44,8 @@ struct PersistentChestState
     LootData loot{};
     bool locked = false;
     bool opened = false;
+    bool mimicDisguised = false;
+    bool mimicGuarded = false;
 };
 
 struct PersistentNPCState

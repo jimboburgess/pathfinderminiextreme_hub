@@ -38,17 +38,48 @@ constexpr DungeonMonsterEntry goblinCasters[] = {
     {MONSTER_GOBLIN_SHAMAN, 3, 0, 2, DUNGEON_MONSTER_SUPPORT},
     {MONSTER_GOBLIN_SORCERER, 5, 0, 1, DUNGEON_MONSTER_CASTER}};
 
-// The mixed large/medium spider room markers retain their authored layout.
+// Low-level mixed large/medium spider rooms retain their authored layout.
 // A zero-weight supporting entry records medium-spider theme membership.
 constexpr DungeonMonsterEntry spiderCommon[] = {
-    {MONSTER_GIANT_SPIDER, 1, 0, 1, DUNGEON_MONSTER_NORMAL}};
+    {MONSTER_GIANT_SPIDER, 1, 0, 3, DUNGEON_MONSTER_NORMAL},
+    {MONSTER_ETTERCAP, 3, 0, 2, DUNGEON_MONSTER_CONTROL}};
+// The second regular-room anchor cannot add another Web specialist.
+constexpr DungeonMonsterEntry spiderSecondCommon[] = {
+    {MONSTER_GIANT_SPIDER, 1, 0, 3, DUNGEON_MONSTER_NORMAL}};
 constexpr DungeonMonsterEntry spiderElite[] = {
-    {MONSTER_GIANT_SPIDER, 1, 0, 1, DUNGEON_MONSTER_ELITE}};
+    {MONSTER_GIANT_SPIDER, 1, 0, 1, DUNGEON_MONSTER_ELITE},
+    {MONSTER_OWLBEAR, 5, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_ANKHEG, 6, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_BASILISK, 7, 0, 1, DUNGEON_MONSTER_ELITE},
+    {MONSTER_PHASE_SPIDER, 9, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_BULETTE, 10, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_DRIDER, 11, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_MANTICORE, 12, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_CHIMERA, 13, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_GORGON, 14, 0, 2, DUNGEON_MONSTER_ELITE}};
+constexpr DungeonMonsterEntry spiderEscortElite[] = {
+    {MONSTER_GIANT_SPIDER, 1, 0, 1, DUNGEON_MONSTER_ELITE},
+    {MONSTER_OWLBEAR, 5, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_ANKHEG, 6, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_PHASE_SPIDER, 9, 0, 2, DUNGEON_MONSTER_ELITE},
+    {MONSTER_BULETTE, 10, 0, 1, DUNGEON_MONSTER_ELITE},
+    {MONSTER_MANTICORE, 12, 0, 1, DUNGEON_MONSTER_ELITE}};
 constexpr DungeonMonsterEntry spiderBoss[] = {
-    {MONSTER_GIANT_SPIDER_QUEEN, 1, 0, 1, DUNGEON_MONSTER_BOSS}};
+    {MONSTER_GIANT_SPIDER_QUEEN, 1, 8, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_OWLBEAR, 5, 11, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_ANKHEG, 6, 12, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_BASILISK, 7, 12, 1, DUNGEON_MONSTER_BOSS},
+    {MONSTER_BULETTE, 10, 16, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_DRIDER, 11, 17, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_CHIMERA, 13, 18, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_GORGON, 14, 0, 2, DUNGEON_MONSTER_BOSS},
+    {MONSTER_HYDRA, 15, 0, 2, DUNGEON_MONSTER_BOSS}};
 constexpr DungeonMonsterEntry spiderSupport[] = {
     {MONSTER_GIANT_SPIDER, 1, 0, 1, DUNGEON_MONSTER_SUPPORT},
-    {MONSTER_MEDIUM_SPIDER, 1, 0, 0, DUNGEON_MONSTER_SUPPORT}};
+    {MONSTER_MEDIUM_SPIDER, 1, 0, 0, DUNGEON_MONSTER_SUPPORT},
+    {MONSTER_ETTERCAP, 5, 0, 0, DUNGEON_MONSTER_SUPPORT},
+    // Mimics enter through furniture replacement, never ordinary encounter rolls.
+    {MONSTER_MIMIC, 6, 0, 0, DUNGEON_MONSTER_SUPPORT}};
 
 constexpr DungeonMonsterEntry undeadCommon[] = {
     {MONSTER_SKELETON, 1, 0, 3, DUNGEON_MONSTER_NORMAL},
@@ -149,7 +180,7 @@ constexpr DungeonThemeDefinition themes[] = {
     {ENCOUNTER_SPIDER, "Monster-Infested Caverns",
      pool(spiderCommon), pool(spiderElite), pool(spiderBoss),
      pool(spiderSupport), 1, 1, 0, 1, 2,
-     DUNGEON_ENCOUNTER_MIXED_SPIDERS, false},
+     DUNGEON_ENCOUNTER_MIXED_SPIDERS, true},
     {ENCOUNTER_UNDEAD, "Undead Crypts",
      pool(undeadCommon), pool(undeadElite), pool(undeadBoss),
      pool(undeadSupport), 2, 1, 0, 1, 1,
@@ -322,6 +353,12 @@ MonsterID getThemedMonster(EncounterTheme theme, uint8_t spawnIndex,
     if (definition == nullptr) return MONSTER_NONE;
     const ChallengeRating limit = definition->levelScaledEncounters
         ? encounterCRLimit(dungeonLevel, difficulty, false) : CR_TWENTY;
+    const DungeonMonsterPool elitePool =
+        theme == ENCOUNTER_SPIDER && spawnIndex > 0
+            ? pool(spiderEscortElite) : definition->elite;
+    const DungeonMonsterPool commonPool =
+        theme == ENCOUNTER_SPIDER && spawnIndex > 0
+            ? pool(spiderSecondCommon) : definition->common;
     // The first undead anchor is a common melee/ranged escort. A regular
     // room has two anchors, so at most one Ghast or Wraith can be selected.
     if (theme == ENCOUNTER_UNDEAD && spawnIndex == 0) {
@@ -359,22 +396,22 @@ MonsterID getThemedMonster(EncounterTheme theme, uint8_t spawnIndex,
                 1, limit);
     }
     if (!definition->levelScaledEncounters ||
-        poolWeight(definition->elite, dungeonLevel, 1, limit) == 0)
-        return cycleEligible(definition->common, dungeonLevel, spawnIndex,
+        poolWeight(elitePool, dungeonLevel, 1, limit) == 0)
+        return cycleEligible(commonPool, dungeonLevel, spawnIndex,
             limit);
 
     const uint8_t eliteMultiplier = theme == ENCOUNTER_UNDEAD &&
         dungeonLevel >= 10 ? 3 :
         difficulty == DUNGEON_ENCOUNTER_AMBUSH ? 2 : 1;
     const uint16_t commonWeight = poolWeight(
-        definition->common, dungeonLevel, 1, limit);
+        commonPool, dungeonLevel, 1, limit);
     const uint16_t total = commonWeight +
-        poolWeight(definition->elite, dungeonLevel, eliteMultiplier, limit);
+        poolWeight(elitePool, dungeonLevel, eliteMultiplier, limit);
     if (total == 0) return MONSTER_NONE;
     const uint16_t position = static_cast<uint16_t>(selectionRoll % total);
     return position < commonWeight
-        ? weightedEntry(definition->common, dungeonLevel, position, 1, limit)
-        : weightedEntry(definition->elite, dungeonLevel,
+        ? weightedEntry(commonPool, dungeonLevel, position, 1, limit)
+        : weightedEntry(elitePool, dungeonLevel,
                         position - commonWeight, eliteMultiplier, limit);
 }
 

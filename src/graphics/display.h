@@ -22,6 +22,7 @@ void drawForestScreen();
 void drawDungeonScreen();
 void updateAntimagicVisual();
 void drawEntity(const Entity& entity);
+uint16_t getMonsterVariantColor(uint16_t color, MonsterVariant variant);
 void drawForestTile(int x, int y);
 void redrawForestTile(int x, int y);
 
@@ -31,6 +32,7 @@ void markEntityFootprintDirtyAt(const Entity& entity, int x, int y);
 void redrawDirtyTiles();
 
 const uint8_t MAX_DIRTY_TILES = 32;
+const uint8_t MAX_BREATH_TILES = 64;
 
 struct DirtyTile
 {
@@ -76,14 +78,24 @@ void playAreaDamageFlash(
     DamageType damageType,
     const AreaFlashTile* tiles,
       uint8_t tileCount);
+void playMonsterBreathVisual(AbilityAnimation animation, int sourceX,
+    int sourceY, uint8_t direction, const AreaFlashTile* tiles,
+    uint8_t tileCount);
 void playAbilityImpactFlash(AbilityImpactVisual visual,
                             DamageType damageType,
                             int tileX, int tileY);
 void playAbilityProjectile(AbilityAnimation animation, DamageType damageType,
                            int sourceX, int sourceY, int targetX, int targetY);
+void playManticoreVolleyVisual(int sourceX,int sourceY,int targetX,
+    int targetY,const AreaFlashTile* hitTiles,uint8_t hitCount);
 inline uint8_t eyeRayAnimationPhase(uint32_t elapsedMs)
 {
     const uint32_t phase = elapsedMs / 90;
+    return static_cast<uint8_t>(phase < 3 ? phase : 3);
+}
+inline uint8_t buletteLeapAnimationPhase(uint32_t elapsedMs)
+{
+    const uint32_t phase = elapsedMs / 100;
     return static_cast<uint8_t>(phase < 3 ? phase : 3);
 }
 void playProtectiveSpellVisual(AbilityID abilityID, int tileX, int tileY);

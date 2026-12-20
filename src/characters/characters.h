@@ -123,7 +123,8 @@ enum CreatureType
     CREATURE_BEHOLDER,
     CREATURE_MONSTER,
     // Appended to preserve serialized creature type values.
-    CREATURE_OOZE
+    CREATURE_OOZE,
+    CREATURE_TARRASQUE
 };
 
 //==================================================

@@ -78,6 +78,9 @@ ConditionModifiers getLegacyModifiers(ConditionType type, int value)
             modifiers.attackBonus = -2;
             modifiers.saveBonus = -2;
             break;
+        case CONDITION_PARTIAL_PETRIFICATION:
+            modifiers.attackBonus = -2;
+            break;
         case CONDITION_BLINDED: modifiers.attackBonus = -2; modifiers.acBonus = -2; break;
         case CONDITION_GRAPPLED:
             modifiers.attackBonus = -2;
@@ -150,6 +153,17 @@ bool canReceiveCondition(
          type == CONDITION_BLINDED || type == CONDITION_BANE ||
          type == CONDITION_CONFUSED ||
          type == CONDITION_MENTAL_IMPAIRMENT))
+        return false;
+
+    if (character.creatureType == CREATURE_TARRASQUE &&
+        (type == CONDITION_SLEEPING || type == CONDITION_POISONED ||
+         type == CONDITION_SLOWING_VENOM || type == CONDITION_DISEASED ||
+         type == CONDITION_PARALYZED || type == CONDITION_STUNNED ||
+         type == CONDITION_FRIGHTENED || type == CONDITION_CONFUSED ||
+         type == CONDITION_MENTAL_IMPAIRMENT || type == CONDITION_BANE ||
+         type == CONDITION_ENFEEBLED ||
+         type == CONDITION_PARTIAL_PETRIFICATION ||
+         type == CONDITION_FULL_PETRIFICATION))
         return false;
 
     return true;
@@ -487,6 +501,9 @@ int applyEnergyMitigation(Character& character,
 {
     if (incomingDamage <= 0)
         return 0;
+    if (character.creatureType == CREATURE_TARRASQUE &&
+        (damageType == DAMAGE_FIRE || damageType == DAMAGE_ACID))
+        return 0;
 
     incomingDamage -= absorbEnergyProtection(
         character, damageType, incomingDamage);
@@ -510,6 +527,12 @@ void tickConditions(Character& character)
     for (uint8_t i = 0; i < character.conditions.count;)
     {
         Condition& condition = character.conditions.conditions[i];
+
+        if (condition.type == CONDITION_PARTIAL_PETRIFICATION ||
+            condition.type == CONDITION_FULL_PETRIFICATION) {
+            ++i;
+            continue;
+        }
 
         if (condition.roundsRemaining > 0)
         {
@@ -570,12 +593,46 @@ void tickConditions(Character& character)
     }
 }
 
+PetrificationTurnResult resolvePetrificationTurn(Character& character,
+                                                int saveRoll)
+{
+    PetrificationTurnResult result{};
+    Condition* full = getCondition(character, CONDITION_FULL_PETRIFICATION);
+    Condition* partial = getCondition(character,
+        CONDITION_PARTIAL_PETRIFICATION);
+    if (full == nullptr && partial == nullptr) return result;
+    result.wasFull = full != nullptr;
+    const int recoveryDC = (full != nullptr ? full->value : partial->value) > 0
+        ? (full != nullptr ? full->value : partial->value) : 17;
+    if (saveRoll + getFortitudeSave(character) +
+        getConditionSaveModifier(character) >= recoveryDC) {
+        removeCondition(character, CONDITION_FULL_PETRIFICATION);
+        removeCondition(character, CONDITION_PARTIAL_PETRIFICATION);
+        result.recovered = true;
+        return result;
+    }
+    result.actionPrevented = result.wasFull;
+    Condition* active = result.wasFull ? full : partial;
+    if (active->roundsRemaining > 0 && --active->roundsRemaining == 0) {
+        removeCondition(character, result.wasFull ?
+            CONDITION_FULL_PETRIFICATION : CONDITION_PARTIAL_PETRIFICATION);
+        result.recovered = true;
+    }
+    return result;
+}
+
 ConditionTurnResult processConditionsAtTurnStart(Character& character)
 {
     ConditionTurnResult result;
 
     if (character.state != STATE_ALIVE)
         return result;
+
+    const PetrificationTurnResult petrification =
+        resolvePetrificationTurn(character,
+            hasCondition(character, CONDITION_PARTIAL_PETRIFICATION) ||
+            hasCondition(character, CONDITION_FULL_PETRIFICATION)
+                ? rollDie(20) : 0);
 
     PoisonAffliction& poison = character.conditions.poison;
     if (poison.type == POISON_SLOWING_VENOM && poison.roundsUntilSave > 0 &&
@@ -605,7 +662,8 @@ ConditionTurnResult processConditionsAtTurnStart(Character& character)
     // Capture action eligibility before durations advance. A one-round
     // disabling condition therefore prevents exactly one turn even though it
     // expires during that turn's start processing.
-    result.actionPrevented = !canCharacterAct(character);
+    result.actionPrevented = petrification.actionPrevented ||
+        !canCharacterAct(character);
     // Confusion is brief and never authorizes inventory or travel actions.
     // A one-in-three hesitation consumes this turn; other rolls act normally.
     if (hasCondition(character, CONDITION_CONFUSED) && rollDie(3) == 1)
@@ -640,6 +698,9 @@ ConditionTurnResult processConditionsAtTurnStart(Character& character)
 
     bool wasPoisoned = hasCondition(character, CONDITION_POISONED);
     tickConditions(character);
+    result.petrificationRecovered = petrification.recovered;
+    if (petrification.wasFull && petrification.recovered)
+        addCondition(character, CONDITION_PETRIFICATION_IMMUNE, 0, 3);
     result.poisonExpired = wasPoisoned &&
                            !hasCondition(character, CONDITION_POISONED);
 
@@ -651,7 +712,8 @@ bool canCharacterAct(const Character& character)
     if (!isConscious(character))
         return false;
 
-    return !hasCondition(character, CONDITION_STUNNED) &&
+    return !hasCondition(character, CONDITION_FULL_PETRIFICATION) &&
+           !hasCondition(character, CONDITION_STUNNED) &&
            !hasCondition(character, CONDITION_PARALYZED) &&
            !hasCondition(character, CONDITION_SLEEPING) &&
            !hasCondition(character, CONDITION_FRIGHTENED);
@@ -753,6 +815,10 @@ int getConditionSaveModifier(const Character& character)
 
 const char* getActionAffectingConditionMessage(const Character& character)
 {
+    if (hasCondition(character, CONDITION_FULL_PETRIFICATION))
+        return "You are petrified.";
+    if (hasCondition(character, CONDITION_PARTIAL_PETRIFICATION))
+        return "Stone slows you (-2 attack/Reflex).";
     if (hasCondition(character, CONDITION_PARALYZED))
         return "You are paralyzed.";
     if (hasCondition(character, CONDITION_FRIGHTENED))

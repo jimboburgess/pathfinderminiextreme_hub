@@ -422,6 +422,14 @@ constexpr AudioCommand gameOverSound[] =
     audioEnd()
 };
 
+constexpr AudioCommand tarrasqueRoarSound[] =
+{
+    audioNoise(105, 520, 5, 110, AudioDuty::DUTY_75),
+    audioSweep(120, 46, 300, AudioDuty::DUTY_75),
+    audioVibrato(55, 18, 6, 160, AudioDuty::DUTY_75),
+    audioEnd()
+};
+
 const AudioCommand* getSoundSequence(SoundEffect sound)
 {
     switch (sound)
@@ -516,6 +524,8 @@ const AudioCommand* getSoundSequence(SoundEffect sound)
             return victorySound;
         case SoundEffect::GAME_OVER:
             return gameOverSound;
+        case SoundEffect::TARRASQUE_ROAR:
+            return tarrasqueRoarSound;
         case SoundEffect::COUNT:
             return nullptr;
     }

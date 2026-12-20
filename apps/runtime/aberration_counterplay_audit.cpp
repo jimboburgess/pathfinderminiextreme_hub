@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace {
 struct Profile { const char* name; CharacterClass role; ItemID weapon;
@@ -78,8 +79,11 @@ int main(int argc,char** argv) {
                "hit_percent,physical_dpr,physical_rounds,force_damage,"
                "force_casts,enemy_hit_percent,enemy_physical_dpr,"
                "player_survival_rounds,projected_blocker\n";
-        const auto* theme=getDungeonThemeDefinition(ENCOUNTER_ABERRATION);
-        if(!theme) throw std::runtime_error("aberration theme missing");
+        const EncounterTheme selectedTheme=argc>2 &&
+            std::string(argv[2])=="classic" ? ENCOUNTER_SPIDER :
+                ENCOUNTER_ABERRATION;
+        const auto* theme=getDungeonThemeDefinition(selectedTheme);
+        if(!theme) throw std::runtime_error("theme missing");
         for(int level=1;level<=20;++level) {
             const auto normalLimit=dungeonEncounterCRLimit(level,
                 DUNGEON_ENCOUNTER_NORMAL,false);
@@ -89,7 +93,7 @@ int main(int argc,char** argv) {
                 const MonsterID id=static_cast<MonsterID>(number);
                 const Monster* definition=getMonster(id);
                 if(!definition || !dungeonThemeContainsMonster(
-                    ENCOUNTER_ABERRATION,id)) continue;
+                    selectedTheme,id)) continue;
                 const bool regular=eligible(theme->common,id,level) ||
                     eligible(theme->elite,id,level) ||
                     eligible(theme->supporting,id,level);
@@ -185,7 +189,8 @@ int main(int argc,char** argv) {
                         (dpr<=0 || hp/dpr>60.0) &&
                         forceDamage*forceCasts<hp;
                     out << level << ',' << profile.name << ',' << number
-                        << ',' << definition->name << ',' << variant << ','
+                        << ',' << definition->name << ',' <<
+                        static_cast<unsigned>(variant) << ','
                         << cr << ',' << getExperienceAward(cr) << ',' << hp
                         << ',' << ac << ',' << actor.health.maxHP << ','
                         << getArmorClass(actor) << ',' << attack << ','
@@ -199,7 +204,9 @@ int main(int argc,char** argv) {
                 }
             }
         }
-        std::cout << "PASS deterministic aberration attack exchange audit\n";
+        std::cout << "PASS deterministic " <<
+            (selectedTheme==ENCOUNTER_SPIDER ? "classic" : "aberration") <<
+            " attack exchange audit\n";
     } catch(const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';
         return 1;

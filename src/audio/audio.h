@@ -75,6 +75,8 @@ enum class SoundEffect : uint8_t
     VICTORY,
     GAME_OVER,
 
+    TARRASQUE_ROAR,
+
     COUNT
 };
 

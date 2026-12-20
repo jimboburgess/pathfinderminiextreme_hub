@@ -9,6 +9,7 @@
 #include "graphics/sprites.h"
 #include "data/game.h"
 #include "data/entityspawn.h"
+#include "data/progression.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/combat.h"
 #include "dungeon/aberrationabilities.h"
@@ -475,7 +476,17 @@ void drawCharacterSheet()
 
     drawText(LEFT_X, y,
              getCharacterName(*currentCharacter));
+    char stoneStatus[24] = {};
+    const Condition* fullStone = getCondition(*currentCharacter,
+        CONDITION_FULL_PETRIFICATION);
+    const Condition* partialStone = getCondition(*currentCharacter,
+        CONDITION_PARTIAL_PETRIFICATION);
+    if (fullStone || partialStone)
+        snprintf(stoneStatus, sizeof(stoneStatus), "%s %d",
+            fullStone ? "Petrified" : "Partial",
+            (fullStone ? fullStone : partialStone)->roundsRemaining);
     const char* status =
+        stoneStatus[0] ? stoneStatus :
         isCharacterInBeholderAntimagic(*currentCharacter) ? "Antimagic" :
         hasCondition(*currentCharacter, CONDITION_PARALYZED) ? "Paralyzed" :
         hasCondition(*currentCharacter, CONDITION_ABERRATION_GRABBED) ? "Grabbed" :
@@ -498,14 +509,19 @@ void drawCharacterSheet()
     drawText(LEFT_X, y + 12, identityText);
 
     char xpText[32];
-    uint32_t nextLevelXP = currentCharacter->xp +
-                           getExperienceToNextLevel(*currentCharacter);
-
-    snprintf(xpText, sizeof(xpText), "XP %lu/%lu",
-             static_cast<unsigned long>(currentCharacter->xp),
-             static_cast<unsigned long>(nextLevelXP));
+    if (currentCharacter->level >= MAX_CHARACTER_LEVEL)
+        snprintf(xpText, sizeof(xpText), "XP %lu/MAX LEVEL",
+                 static_cast<unsigned long>(currentCharacter->xp));
+    else
+        snprintf(xpText, sizeof(xpText), "XP %lu/%lu",
+                 static_cast<unsigned long>(currentCharacter->xp),
+                 static_cast<unsigned long>(getExperienceForLevel(currentCharacter->level + 1)));
     drawText(90, y + 12, xpText);
-    y += 28;
+    char goldText[32];
+    snprintf(goldText, sizeof(goldText), "Gold: %lu GP",
+             static_cast<unsigned long>(currentCharacter->inventory.gold));
+    drawText(LEFT_X, y + 22, goldText);
+    y += 38;
 
     drawDivider(y);
     y += 8;

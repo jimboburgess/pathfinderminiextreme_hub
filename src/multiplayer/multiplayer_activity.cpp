@@ -13,6 +13,10 @@
 #include "dungeon/combatpolicy.h"
 #include "dungeon/supernaturalundead.h"
 #include "dungeon/aberrationabilities.h"
+#include "dungeon/classicabilities.h"
+#include "dungeon/hydra.h"
+#include "dungeon/tarrasque.h"
+#include "dungeon/mimic.h"
 #include "dungeon/corrosion.h"
 #include "dungeon/uniqueweaponeffects.h"
 #include "dungeon/actioneconomy.h"
@@ -21,6 +25,7 @@
 #include "dungeon/brazierpuzzle.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/furniture.h"
+#include "dungeon/loot.h"
 #include "dungeon/monsterscripts.h"
 #include "dungeon/monsterpresentation.h"
 #include "dungeon/numbertilepuzzle.h"
@@ -71,7 +76,7 @@ constexpr uint32_t READY_RETRY_MS = 500;
 constexpr uint32_t START_REPEAT_MS = 700;
 constexpr uint8_t START_REPEAT_COUNT = 4;
 constexpr uint32_t DEBUG_SUMMARY_INTERVAL_MS = 5000;
-constexpr uint8_t WORLD_SNAPSHOT_VERSION = 5;
+constexpr uint8_t WORLD_SNAPSHOT_VERSION = 6;
 constexpr uint8_t DUNGEON_GRAPH_VERSION = 2;
 constexpr uint8_t WORLD_ENTITY_RECORD_SIZE = 10;
 
@@ -229,6 +234,7 @@ struct MultiplayerCombatRuntime
     uint32_t lastSendAt = 0;
     uint16_t pendingSize = 0;
     uint8_t pendingBytes[NETWORK_MAX_PAYLOAD_SIZE] = {};
+    uint8_t pendingReinforcementRoom = NETWORK_NO_ROOM;
     ExplorationAbilityNetworkState explorationAbility{};
 #if MULTIPLAYER_DEBUG
     uint8_t snapshotRetries = 0;
@@ -1247,7 +1253,7 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
         uint8_t y = 0;
         uint16_t hp = 0;
         if (!reader.u8(type) || !reader.u8(x) || !reader.u8(y) ||
-            !reader.u16(hp) || type > FURNITURE_BARREL_DEBRIS) return false;
+            !reader.u16(hp) || type > FURNITURE_WOODEN_DRAWERS) return false;
         room.furniture[index].type = static_cast<DungeonFurnitureType>(type);
         room.furniture[index].x = static_cast<int8_t>(x);
         room.furniture[index].y = static_cast<int8_t>(y);
@@ -1517,6 +1523,12 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
                 CONDITION_BEHOLDER_ANTIMAGIC_FACING) : nullptr;
         if (!writer.u8(facing ? static_cast<uint8_t>(facing->value) : 255))
             return false;
+        if (entity.monsterID == MONSTER_HYDRA) {
+            uint8_t packed[9]{};
+            packHydraHeads(entity, packed);
+            for (uint8_t byte : packed)
+                if (!writer.u8(byte)) return false;
+        }
     }
     uint8_t effectCount = 0;
     for (const MapEffect& effect : activeMapEffects)
@@ -1552,7 +1564,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
     uint8_t height = 0;
     uint8_t entityCount = 0;
     if (!reader.u8(version) ||
-        (version != 3 && version != 4 &&
+        (version != 3 && version != 4 && version != 5 &&
          version != WORLD_SNAPSHOT_VERSION) ||
         !reader.u8(width) || !reader.u8(height) || !reader.u8(entityCount) ||
         entityCount > MAX_ENTITIES - 1)
@@ -1617,6 +1629,10 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
             return false;
         if (version >= 4 && !reader.u16(currentMP)) return false;
         if (version >= 5 && !reader.u8(antimagicFacing)) return false;
+        uint8_t hydraPacked[9]{};
+        if (version >= 6 && (subtype & 0xff) == MONSTER_HYDRA)
+            for (uint8_t& byte : hydraPacked)
+                if (!reader.u8(byte)) return false;
         const EntityType type = static_cast<EntityType>(typeValue);
         Entity* entity = spawnEntity(entities, activeCount, type, x, y);
         if (entity == nullptr) return false;
@@ -1626,6 +1642,9 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
                 version >= 4
                     ? static_cast<MonsterVariant>(subtype >> 8)
                     : MONSTER_STANDARD)) return false;
+        if (type == ENTITY_MONSTER && entity->monsterID == MONSTER_HYDRA &&
+            version >= 6)
+            unpackHydraHeads(*entity, hydraPacked);
         if (type == ENTITY_NPC &&
             !initializeNPCDefinitionState(*entity, static_cast<NPCID>(subtype)))
             return false;
@@ -1686,7 +1705,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         !reader.u8(sourceY) || !reader.u8(targetX) ||
         !reader.u8(targetY) || !reader.u8(visual.tileCount) ||
         visualType > SPELL_VISUAL_PROTECTION || damageType > DAMAGE_SLASHING ||
-        animation > ANIM_BREATH || abilityID >= ABILITY_MAX ||
+        animation > ANIM_GORGON_BREATH || abilityID >= ABILITY_MAX ||
         visual.tileCount > MAX_DIRTY_TILES) return false;
     visual.type = static_cast<SpellVisualType>(visualType);
     visual.damageType = static_cast<DamageType>(damageType);
@@ -4140,11 +4159,57 @@ void resetMultiplayerTurnState(MultiplayerCombatSlot& slot)
     }
 }
 
+void tickMultiplayerAnkhegPuddles(uint8_t roomID)
+{
+    if (!multiplayerSession.isHost() ||
+        runtime.type != MultiplayerActivityType::DUNGEON ||
+        multiplayerRoomEffects == nullptr ||
+        roomID >= NETWORK_MAX_DUNGEON_ROOMS) return;
+    bool changed = false;
+    MapEffect* stored = multiplayerRoomEffects[roomID].effects;
+    for (uint8_t i = 0; i < MAX_MAP_EFFECTS; ++i) {
+        MapEffect& puddle = stored[i];
+        if (!puddle.active || puddle.type != MAP_EFFECT_ACID_PUDDLE)
+            continue;
+        if (puddle.roundsRemaining > 0) --puddle.roundsRemaining;
+        if (dungeon.loadedRoom == roomID &&
+            activeMapEffects[i].type == MAP_EFFECT_ACID_PUDDLE) {
+            if (puddle.roundsRemaining == 0)
+                removeMapEffect(activeMapEffects[i]);
+            else
+                activeMapEffects[i].roundsRemaining = puddle.roundsRemaining;
+        }
+        if (puddle.roundsRemaining == 0) puddle = MapEffect{};
+        changed = true;
+    }
+    if (changed && ++runtime.roomRevisions[roomID] == 0)
+        runtime.roomRevisions[roomID] = 1;
+}
+
+void clearMultiplayerAnkhegPuddles()
+{
+    if (multiplayerRoomEffects == nullptr) return;
+    for (uint8_t room = 0; room < NETWORK_MAX_DUNGEON_ROOMS; ++room) {
+        bool changed = false;
+        for (MapEffect& effect : multiplayerRoomEffects[room].effects)
+            if (effect.active && effect.type == MAP_EFFECT_ACID_PUDDLE) {
+                effect = MapEffect{};
+                changed = true;
+            }
+        if (changed && multiplayerSession.isHost() &&
+            ++runtime.roomRevisions[room] == 0)
+            runtime.roomRevisions[room] = 1;
+    }
+}
+
 void advanceMultiplayerTurn()
 {
     if (multiplayerCombat == nullptr || multiplayerCombat->combatantCount == 0)
         return;
     multiplayerCombat->enemyTurnWatchdog.armed = false;
+    const MultiplayerCombatantRef* previous = currentCombatRef();
+    const uint8_t encounterRoom = previous != nullptr
+        ? previous->roomID : runtime.currentRoom;
     Entity* previousVisible = getVisibleMultiplayerCurrentCombatant();
     if (previousVisible != nullptr) markEntityFootprintDirty(*previousVisible);
     for (uint8_t attempts = 0; attempts < multiplayerCombat->combatantCount;
@@ -4156,6 +4221,7 @@ void advanceMultiplayerTurn()
         {
             multiplayerCombat->currentTurnIndex = 0;
             ++multiplayerCombat->round;
+            tickMultiplayerAnkhegPuddles(encounterRoom);
         }
         MultiplayerCombatSlot& slot = multiplayerCombat->slots[
             multiplayerCombat->currentTurnIndex];
@@ -4366,6 +4432,18 @@ void saveCombatRoomAndRestoreHost(uint8_t changedRoom)
 {
     pruneAbolethIllusions();
     if (runtime.type == MultiplayerActivityType::DUNGEON &&
+        dungeon.loadedRoom == changedRoom && dungeon.entities != nullptr)
+        for (uint8_t index = 0; index < dungeon.entityCount; ++index) {
+            Entity& entity = dungeon.entities[index];
+            if (entity.active && entity.monsterID == MONSTER_MIMIC &&
+                entity.character.state == STATE_DEAD) {
+                generateCorpseLoot(entity, dungeon.encounterLevel);
+                releaseMimicRewardChest(entity);
+                if (entity.loot.itemCount == 0 && entity.loot.gold == 0)
+                    entity.active = false;
+            }
+        }
+    if (runtime.type == MultiplayerActivityType::DUNGEON &&
         changedRoom < NETWORK_MAX_DUNGEON_ROOMS)
     {
         if (++runtime.roomRevisions[changedRoom] == 0)
@@ -4435,7 +4513,7 @@ bool multiplayerCombatantsAreHostile(
 
 bool resolveMultiplayerAttack(
     const MultiplayerCombatActionRequestPayload& request,
-    bool ranged)
+    bool ranged, bool buletteLeap = false)
 {
     if (!prepareCombatantRoom(request.actor)) return false;
     Entity* actor = resolveVisibleCombatant(request.actor);
@@ -4520,14 +4598,74 @@ bool resolveMultiplayerAttack(
     }
     const EquipmentSlot equipmentSlot =
         ranged ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON;
-    const ItemInstance& item =
-        actor->character.equipment.equipped[equipmentSlot];
+    ItemInstance item = actor->character.equipment.equipped[equipmentSlot];
+    const bool driderBite = actor->monsterID==MONSTER_DRIDER && !ranged &&
+        !hasCondition(target->character,CONDITION_POISONED);
+    const bool manticoreClaw = actor->monsterID==MONSTER_MANTICORE &&
+        !ranged && target->character.health.currentHP*2 >=
+            target->character.health.maxHP;
+    const bool classicNatural = !ranged &&
+        (actor->monsterID == MONSTER_CHIMERA ||
+         actor->monsterID == MONSTER_GORGON);
+    const bool tarrasqueNatural = !ranged &&
+        actor->monsterID == MONSTER_TARRASQUE;
+    const bool tarrasqueTailOnly = tarrasqueNatural &&
+        getEntityGridDistance(*actor,*target) > 2;
+    const TarrasqueAttackProfile tarrasqueFirst =
+        tarrasqueAttackProfile(tarrasqueTailOnly ? 5 : 0);
+    const ClassicNaturalAttackProfile classicProfile =
+        classicNaturalAttackProfile(actor->monsterID, 0);
+    if (driderBite) item.itemID=ITEM_BITE;
+    if (manticoreClaw) item.itemID=ITEM_CLAWS;
+    if (buletteLeap) item.itemID = ITEM_CLAWS;
+    if (tarrasqueNatural) item.itemID = tarrasqueFirst.weapon;
     const Weapon* weapon = getWeapon(item.itemID);
     if (weapon == nullptr)
     {
         restoreHostDungeonRoom();
         return false;
     }
+    const bool severHydraHead =
+        request.action == MultiplayerCombatActionType::SEVER_HYDRA_HEAD;
+    const bool cauterizeStump =
+        request.action == MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP;
+    if (severHydraHead &&
+        (actor->type != ENTITY_PLAYER || ranged ||
+         target->monsterID != MONSTER_HYDRA ||
+         weapon->damageType != DAMAGE_SLASHING ||
+         firstLivingHydraHead(*target) < 0)) {
+        restoreHostDungeonRoom();
+        return false;
+    }
+    if (cauterizeStump &&
+        (actor->type != ENTITY_PLAYER || ranged ||
+         target->monsterID != MONSTER_HYDRA ||
+         firstHydraStump(*target) < 0 ||
+         (!hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING) &&
+          !hasWeaponProperty(item, WEAPON_PROPERTY_FLAMING_BURST)))) {
+        restoreHostDungeonRoom();
+        return false;
+    }
+    if (driderBite)
+        publishSharedGameplayMessage("Drider uses Poisonous Bite!",
+            SharedMessageCategory::COMBAT);
+    if (classicNatural) {
+        char attackName[SHARED_MESSAGE_TEXT_SIZE];
+        snprintf(attackName, sizeof(attackName), "%s uses %s!",
+            getEntityName(actor), classicProfile.name);
+        publishSharedGameplayMessage(attackName,
+            SharedMessageCategory::COMBAT);
+    }
+    if (tarrasqueNatural)
+        publishSharedGameplayMessage(tarrasqueTailOnly ?
+            "Tarrasque uses Tail Slap!" : "Tarrasque uses Bite!",
+            SharedMessageCategory::COMBAT);
+    if (actor->monsterID == MONSTER_HYDRA && !ranged)
+        publishSharedGameplayMessage(
+            !multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex].moveActionUsed
+                ? "Hydra uses Multiheaded Attack!" : "Hydra bites!",
+            SharedMessageCategory::COMBAT);
     int rangePenalty = 0;
     if (ranged)
     {
@@ -4565,13 +4703,16 @@ bool resolveMultiplayerAttack(
           getEffectiveWeaponAttackBonus(actor->character, item) +
           getConditionAttackModifier(actor->character) + powerAttackPenalty
         : (ranged ? getRangedAttackBonus(actor->character)
-                  : getMeleeAttackBonus(actor->character))) + rangePenalty;
+                  : getMeleeAttackBonus(actor->character))) + rangePenalty -
+                  (tarrasqueTailOnly ? 5 : 0);
     const int armorClass = supernaturalAttackTargetAC(*actor, *target,
         target->turn.fullDefense ? 4 : 0);
     const bool automaticConfirmation = fighterAutomaticallyConfirmsCritical(
         actor->character, *weapon);
-    const uint8_t threatMinimum = getWeaponCriticalThreatMinimum(
-        actor->character, *weapon, &item);
+    const uint8_t threatMinimum = tarrasqueNatural ? tarrasqueFirst.threat :
+        actor->monsterID == MONSTER_BULETTE &&
+        !buletteLeap ? 19 : getWeaponCriticalThreatMinimum(
+            actor->character, *weapon, &item);
     AttackRollResult attack = resolveAttackRoll(roll, bonus, armorClass,
         threatMinimum, automaticConfirmation);
     if (attack.criticalThreat && !automaticConfirmation)
@@ -4602,19 +4743,26 @@ bool resolveMultiplayerAttack(
         !isImmuneToCriticalHits(*target);
     int damage = 0;
     WeaponEnergyResult energy{};
+    bool hydraStumpCauterized = false;
     UniqueWeaponHitResult unique{};
     UndeadEffectResult contact = UNDEAD_EFFECT_NONE;
     AberrationEffect aberrationContact = ABERRATION_NONE;
-    const bool aberrationBite = actor->monster != nullptr && !ranged &&
+    const bool aberrationBite = tarrasqueNatural ||
+        (actor->monster != nullptr && !ranged &&
         actor->monster->biteDamageSides > 0 &&
         getEntityGridDistance(*actor, *target) == 1 &&
         (hasCondition(target->character, CONDITION_PARALYZED) ||
          (actor->monsterID == MONSTER_OTYUGH &&
-          hasCondition(target->character, CONDITION_ABERRATION_GRABBED)));
+          hasCondition(target->character, CONDITION_ABERRATION_GRABBED))));
       VampireBloodDrainResult blood{};
     if (hit)
     {
-        damage = (aberrationBite
+        damage = (tarrasqueNatural ?
+            rollDice(tarrasqueFirst.dice, tarrasqueFirst.sides) :
+            classicNatural ?
+            rollDice(classicProfile.dice, classicProfile.sides) :
+            buletteLeap ? rollDice(2, 6) :
+            manticoreClaw ? rollDice(2,4) : aberrationBite
             ? rollDice(1, actor->monster->biteDamageSides)
             : actor->monster != nullptr &&
               actor->monster->primaryNaturalDamageSides > 0 &&
@@ -4624,15 +4772,24 @@ bool resolveMultiplayerAttack(
                     actor->monster->primaryNaturalDamageSides)
                 : rollDice(weapon->damageDice, weapon->damageSides)) +
             getEffectiveWeaponDamageBonus(actor->character, item) -
-            getEquipmentCorrosionPenalty(actor->character, equipmentSlot);
-        if (!ranged && !spectralTouch)
-            damage += getAbilityModifier(actor->character, ABILITY_STRENGTH);
+            ((driderBite || manticoreClaw || buletteLeap) ? 0 :
+            getEquipmentCorrosionPenalty(actor->character, equipmentSlot));
+        if (!ranged && !spectralTouch) {
+            const int strength = getAbilityModifier(actor->character,
+                ABILITY_STRENGTH);
+            damage += actor->monsterID == MONSTER_BULETTE && !buletteLeap
+                ? buletteSavageBiteDamage(0, strength) :
+                actor->monsterID == MONSTER_GORGON ?
+                gorgonGoreStrengthBonus(strength) : strength;
+            if (tarrasqueTailOnly) damage -= strength / 2 + 1;
+        }
         if (actor->monster != nullptr)
             damage += calculatePowerAttackDamageBonus(powerAttackPenalty,
                 weapon->type, weapon->properties) +
                 getConditionDamageModifier(actor->character);
         if (damage < 1) damage = 1;
-        if (critical) damage *= weapon->criticalMultiplier;
+        if (critical) damage *= tarrasqueNatural ?
+            tarrasqueFirst.multiplier : weapon->criticalMultiplier;
         if (target->character.creatureType == CREATURE_SKELETON &&
             (weapon->damageType == DAMAGE_SLASHING ||
              weapon->damageType == DAMAGE_PIERCING))
@@ -4641,10 +4798,80 @@ bool resolveMultiplayerAttack(
               weapon->damageType, damage, item.enhancementBonus > 0);
         damage = modifySupernaturalUndeadDamage(*target,
             weapon->damageType, damage, item.enhancementBonus > 0);
+        damage = mitigateTarrasquePhysicalDamage(*target,
+            weapon->damageType, damage);
+        if (severHydraHead) {
+            const HydraHeadHit head = damageHydraHead(*target,
+                static_cast<uint8_t>(firstLivingHydraHead(*target)), damage);
+            char headMessage[SHARED_MESSAGE_TEXT_SIZE];
+            if (head.severed)
+                snprintf(headMessage, sizeof(headMessage),
+                    "You sever a Hydra head! %u heads remain.",
+                    static_cast<unsigned>(head.livingHeads));
+            else
+                snprintf(headMessage, sizeof(headMessage),
+                    "Hydra head takes %d damage.", damage);
+            triggerEntityHitPose(*target);
+            if (head.severed)
+                playAbilityProjectile(ANIM_HYDRA_SEVER,DAMAGE_NONE,
+                    target->x,target->y,target->x,target->y);
+            markEntityFootprintDirty(*target);
+            MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex];
+            slot.standardActionUsed = true;
+            actor->turn.standardActionUsed = true;
+            const bool advance = shouldAdvanceAfterStandardAction(
+                slot.moveActionUsed);
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            scheduleRoomRefreshForClients(request.actor.roomID);
+            if (advance) advanceMultiplayerTurn();
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                request.target, headMessage, true);
+        }
+        if (cauterizeStump) {
+            const WeaponEnergyResult stumpFire = rollWeaponEnergyHit(item,
+                target->character, false, weapon->criticalMultiplier);
+            const bool cauterized = cauterizeHydraStump(*target,
+                static_cast<uint8_t>(firstHydraStump(*target)),
+                DAMAGE_FIRE, stumpFire.damage[0]);
+            if (cauterized && hydraDefeatedByHeads(*target)) {
+                target->character.health.currentHP = 0;
+                target->character.state = STATE_DEAD;
+            }
+            if (cauterized)
+                playAbilityProjectile(ANIM_HYDRA_CAUTERIZE,DAMAGE_FIRE,
+                    target->x,target->y,target->x,target->y);
+            markEntityFootprintDirty(*target);
+            MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex];
+            slot.standardActionUsed = true;
+            actor->turn.standardActionUsed = true;
+            const bool advance = shouldAdvanceAfterStandardAction(
+                slot.moveActionUsed);
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            scheduleRoomRefreshForClients(request.actor.roomID);
+            const bool removed = pruneDefeatedMultiplayerCombatants();
+            if (!hasLivingMultiplayerHostile()) {
+                multiplayerCombat->ending = true;
+                return emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED, request.actor,
+                    request.target, "Combat ends.", true);
+            }
+            if (removed && multiplayerCombat->combatantCount > 0)
+                resetMultiplayerTurnState(multiplayerCombat->slots[
+                    multiplayerCombat->currentTurnIndex]);
+            else if (advance) advanceMultiplayerTurn();
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                request.target, cauterized ? "Hydra stump cauterized!" :
+                "The fire fails to cauterize the stump.", true);
+        }
         energy = rollWeaponEnergyHit(item, target->character,
             critical, weapon->criticalMultiplier);
         if (energy.damage[0] > 0)
             suppressEldritchHealing(*target, DAMAGE_FIRE, energy.damage[0]);
+        suppressHydraHealing(*target, DAMAGE_FIRE, energy.damage[0]);
         const DamageType energyTypes[] = {
             DAMAGE_FIRE, DAMAGE_COLD, DAMAGE_ELECTRIC};
         energy.total = 0;
@@ -4660,12 +4887,55 @@ bool resolveMultiplayerAttack(
             energy.total += energy.acidDamage;
         }
         damage += energy.total;
+        if (energy.damage[0] > 0) {
+            const int stump = firstHydraStump(*target);
+            if (stump >= 0 && cauterizeHydraStump(*target,
+                    static_cast<uint8_t>(stump),DAMAGE_FIRE,
+                    energy.damage[0])) {
+                hydraStumpCauterized = true;
+                playAbilityProjectile(ANIM_HYDRA_CAUTERIZE,DAMAGE_FIRE,
+                    target->x,target->y,target->x,target->y);
+                if (hydraDefeatedByHeads(*target))
+                    target->character.health.currentHP = 0;
+            }
+        }
         unique = resolveUniqueWeaponHit(item, target->character, critical);
         unique.bonusDamage = modifySupernaturalUndeadDamage(*target,
             weapon->damageType, unique.bonusDamage, item.enhancementBonus > 0);
         damage += unique.bonusDamage;
         playWeaponEnergyVisual(energy, target->x, target->y);
         damageCharacter(target->character, damage);
+        if (driderBite && damage>0 &&
+            target->character.health.currentHP>0) {
+            const int save=rollDie(20)+getEntitySavingThrowBonus(*target,
+                SAVE_FORTITUDE);
+            if (save<monsterVariantPoisonDC(*actor->monster,
+                    actor->monsterVariant) && addCondition(target->character,
+                    CONDITION_POISONED,0,3))
+                publishSharedGameplayMessage("Drider bite poisons the target!",
+                    SharedMessageCategory::COMBAT);
+            else
+                publishSharedGameplayMessage("The target resists Drider poison.",
+                    SharedMessageCategory::COMBAT);
+        }
+        if (!ranged && actor->monsterID != MONSTER_DRIDER &&
+            actor->monster != nullptr &&
+            monsterHasSpecialAbility(*actor->monster, ABILITY_POISON) &&
+            actor->monster->poison.saveDC > 0 && damage > 0 &&
+            target->character.health.currentHP > 0) {
+            const MonsterPoisonData& poison = actor->monster->poison;
+            const int save = rollDie(20) + getEntitySavingThrowBonus(
+                *target, SAVE_FORTITUDE);
+            if (save < monsterVariantPoisonDC(*actor->monster,
+                    actor->monsterVariant) &&
+                addCondition(target->character, CONDITION_POISONED, 0,
+                    poison.rounds))
+                publishSharedGameplayMessage("The bite poisons its target!",
+                    SharedMessageCategory::COMBAT);
+            else
+                publishSharedGameplayMessage("The target resists poison.",
+                    SharedMessageCategory::COMBAT);
+        }
           if (!ranged && actor->monsterID == MONSTER_VAMPIRE &&
               item.itemID == ITEM_SLAM &&
               damage > 0 && target->character.health.currentHP > 0) {
@@ -4679,6 +4949,10 @@ bool resolveMultiplayerAttack(
             target->character.health.currentHP = 0;
             target->character.state = target->type == ENTITY_PLAYER
                 ? STATE_UNCONSCIOUS : STATE_DEAD;
+            if (target->monsterID == MONSTER_TARRASQUE)
+                publishSharedGameplayMessage(
+                    "The Tarrasque collapses into dormancy!",
+                    SharedMessageCategory::COMBAT);
         }
         else if (!ranged && damage > 0 && actor->type == ENTITY_MONSTER &&
                  (actor->monsterID == MONSTER_GHOUL ||
@@ -4703,29 +4977,116 @@ bool resolveMultiplayerAttack(
     // Each follow-up rolls separately at the existing iterative BAB penalty;
     // movement consumes the move action and permits only the first strike.
     bool anyHit = hit;
+    if (buletteLeap) {
+        char clawMessage[SHARED_MESSAGE_TEXT_SIZE];
+        if (hit)
+            snprintf(clawMessage, sizeof(clawMessage),
+                "Bulette claw 1 hits for %d%s", damage,
+                critical ? " (critical)." : ".");
+        else
+            snprintf(clawMessage, sizeof(clawMessage),
+                "Bulette claw 1 misses.");
+        publishSharedGameplayMessage(clawMessage,
+            SharedMessageCategory::COMBAT);
+    }
     if (!ranged && actor->monster != nullptr &&
-        (actor->monsterID == MONSTER_DEATH_KNIGHT ||
+        (buletteLeap || actor->monsterID == MONSTER_HYDRA ||
+         (tarrasqueNatural && !tarrasqueTailOnly) || classicNatural &&
+            actor->monsterID == MONSTER_CHIMERA ||
+         actor->monsterID == MONSTER_DEATH_KNIGHT ||
          actor->monsterID == MONSTER_LICH ||
          actor->monsterID == MONSTER_ANCIENT_LICH) &&
-        !multiplayerCombat->slots[multiplayerCombat->currentTurnIndex]
-            .moveActionUsed) {
-        const int strikes = calculateIterativeAttackCount(monsterBAB);
-        for (int index = 1; index < strikes &&
-             target->character.health.currentHP > 0; ++index) {
-            const int iterativeBAB = calculateSequenceAttackBAB(monsterBAB,
-                index, 0);
+        (buletteLeap || !multiplayerCombat->slots[
+            multiplayerCombat->currentTurnIndex].moveActionUsed)) {
+        const int strikes = tarrasqueNatural ? 6 :
+            actor->monsterID == MONSTER_HYDRA
+            ? hydraLivingHeads(*actor) :
+            buletteLeap || classicNatural ? 4 :
+            calculateIterativeAttackCount(monsterBAB);
+        Entity* nextTarget = target;
+        for (int index = 1; index < strikes; ++index) {
+            if ((buletteLeap || actor->monsterID == MONSTER_HYDRA ||
+                 tarrasqueNatural) &&
+                (nextTarget == nullptr ||
+                nextTarget->character.state != STATE_ALIVE)) {
+                nextTarget = nullptr;
+                uint8_t count = 0;
+                Entity* entities = getActiveMapEntities(count);
+                for (uint8_t i = 0; entities != nullptr && i < count; ++i)
+                    if (entities[i].active &&
+                        entities[i].character.state == STATE_ALIVE &&
+                        entities[i].character.team != actor->character.team &&
+                        (canMonsterReachTarget(*actor, entities[i]) ||
+                         (tarrasqueNatural && index == 5 &&
+                          getEntityGridDistance(*actor,entities[i]) <= 4 &&
+                          hasLineOfSightBetweenFootprintsAt(*actor,
+                              actor->x,actor->y,entities[i])))) {
+                        nextTarget = &entities[i];
+                        break;
+                    }
+            }
+            if (nextTarget == nullptr ||
+                nextTarget->character.state != STATE_ALIVE) break;
+            const ClassicNaturalAttackProfile nextProfile =
+                classicNaturalAttackProfile(actor->monsterID, index);
+            const TarrasqueAttackProfile tarrasqueNext =
+                tarrasqueAttackProfile(static_cast<uint8_t>(index));
+            const int iterativeBAB = buletteLeap ||
+                actor->monsterID == MONSTER_HYDRA || tarrasqueNatural
+                ? monsterBAB - (tarrasqueNatural && index == 5 ? 5 : 0) :
+                classicNatural ? monsterBAB - 5 :
+                calculateSequenceAttackBAB(monsterBAB, index, 0);
             const int iterativeBonus = bonus + iterativeBAB - monsterBAB;
+            const int strikeArmorClass =
+                buletteLeap || actor->monsterID == MONSTER_HYDRA ||
+                    tarrasqueNatural ?
+                supernaturalAttackTargetAC(*actor, *nextTarget,
+                    nextTarget->turn.fullDefense ? 4 : 0) : armorClass;
             const int nextRoll = rollDie(20);
             AttackRollResult next = resolveAttackRoll(nextRoll,
-                iterativeBonus, armorClass, threatMinimum,
+                iterativeBonus, strikeArmorClass,
+                tarrasqueNatural ? tarrasqueNext.threat : threatMinimum,
                 automaticConfirmation);
             if (next.criticalThreat && !automaticConfirmation)
                 next = resolveAttackRoll(nextRoll, iterativeBonus,
-                    armorClass, threatMinimum, false, rollDie(20));
-            if (!next.hit) continue;
+                    strikeArmorClass,
+                    tarrasqueNatural ? tarrasqueNext.threat : threatMinimum,
+                    false, rollDie(20));
+            if (!next.hit) {
+                if (actor->monsterID == MONSTER_HYDRA) {
+                    char miss[SHARED_MESSAGE_TEXT_SIZE];
+                    snprintf(miss,sizeof(miss),
+                        "Hydra bite %d misses.",index+1);
+                    publishSharedGameplayMessage(miss,
+                        SharedMessageCategory::COMBAT);
+                }
+                if (classicNatural) {
+                    char miss[SHARED_MESSAGE_TEXT_SIZE];
+                    snprintf(miss, sizeof(miss),
+                        "Chimera %s misses.", nextProfile.name);
+                    publishSharedGameplayMessage(miss,
+                        SharedMessageCategory::COMBAT);
+                }
+                if (buletteLeap) {
+                    char miss[SHARED_MESSAGE_TEXT_SIZE];
+                    snprintf(miss, sizeof(miss),
+                        "Bulette claw %d misses.", index + 1);
+                    publishSharedGameplayMessage(miss,
+                        SharedMessageCategory::COMBAT);
+                }
+                continue;
+            }
             anyHit = true;
-            int nextDamage = rollDice(weapon->damageDice,
-                weapon->damageSides) +
+            const Weapon* nextWeapon = tarrasqueNatural ?
+                getWeapon(tarrasqueNext.weapon) :
+                classicNatural && nextProfile.claws
+                ? getWeapon(ITEM_CLAWS) : weapon;
+            int nextDamage = (tarrasqueNatural ?
+                rollDice(tarrasqueNext.dice,tarrasqueNext.sides) :
+                classicNatural ?
+                rollDice(nextProfile.dice, nextProfile.sides) :
+                buletteLeap ? rollDice(2, 6) :
+                rollDice(weapon->damageDice, weapon->damageSides)) +
                 getEffectiveWeaponDamageBonus(actor->character, item) +
                 getConditionDamageModifier(actor->character) +
                 calculatePowerAttackDamageBonus(powerAttackPenalty,
@@ -4733,34 +5094,88 @@ bool resolveMultiplayerAttack(
             if (!spectralTouch)
                 nextDamage += getAbilityModifier(actor->character,
                     ABILITY_STRENGTH);
+            if (tarrasqueNatural && index == 5)
+                nextDamage -= getAbilityModifier(actor->character,
+                    ABILITY_STRENGTH) / 2 + 1;
             if (nextDamage < 1) nextDamage = 1;
             if (next.criticalConfirmed)
-                nextDamage *= weapon->criticalMultiplier;
-            if (target->character.creatureType == CREATURE_SKELETON &&
-                (weapon->damageType == DAMAGE_SLASHING ||
-                 weapon->damageType == DAMAGE_PIERCING))
+                nextDamage *= tarrasqueNatural ? tarrasqueNext.multiplier :
+                    nextWeapon->criticalMultiplier;
+            if (nextTarget->character.creatureType == CREATURE_SKELETON &&
+                (nextWeapon->damageType == DAMAGE_SLASHING ||
+                 nextWeapon->damageType == DAMAGE_PIERCING))
                 nextDamage = nextDamage > 5 ? nextDamage - 5 : 0;
-            nextDamage = mitigateUndeadBossPhysicalDamage(*target,
-                weapon->damageType,nextDamage,item.enhancementBonus > 0);
-            nextDamage = modifySupernaturalUndeadDamage(*target,
-                weapon->damageType,nextDamage,item.enhancementBonus > 0);
-            if (nextDamage <= 0) continue;
-            damageCharacter(target->character,nextDamage);
+            nextDamage = mitigateUndeadBossPhysicalDamage(*nextTarget,
+                nextWeapon->damageType,nextDamage,item.enhancementBonus > 0);
+            nextDamage = modifySupernaturalUndeadDamage(*nextTarget,
+                nextWeapon->damageType,nextDamage,item.enhancementBonus > 0);
+            nextDamage = mitigateTarrasquePhysicalDamage(*nextTarget,
+                nextWeapon->damageType,nextDamage);
+            if (nextDamage <= 0 && !buletteLeap) continue;
+            if (nextDamage < 0) nextDamage = 0;
+            damageCharacter(nextTarget->character,nextDamage);
             damage += nextDamage;
-            if (target->character.health.currentHP > 0) {
+            if (nextTarget->character.health.currentHP > 0) {
                 const UndeadEffectResult nextContact =
-                    resolveUndeadContact(*actor,*target,nextDamage,
+                    resolveUndeadContact(*actor,*nextTarget,nextDamage,
                         rollDie(20));
                 if (contact != UNDEAD_EFFECT_APPLIED)
                     contact = nextContact;
             }
-            triggerEntityHitPose(*target);
-            if (target->character.health.currentHP <= 0) {
-                target->character.health.currentHP = 0;
-                target->character.state = target->type == ENTITY_PLAYER
+            triggerEntityHitPose(*nextTarget);
+            if (nextTarget->character.health.currentHP <= 0) {
+                nextTarget->character.health.currentHP = 0;
+                nextTarget->character.state = nextTarget->type == ENTITY_PLAYER
                     ? STATE_UNCONSCIOUS : STATE_DEAD;
             }
-            markEntityFootprintDirty(*target);
+            markEntityFootprintDirty(*nextTarget);
+            if (buletteLeap) {
+                char clawMessage[SHARED_MESSAGE_TEXT_SIZE];
+                snprintf(clawMessage, sizeof(clawMessage),
+                    "Bulette claw %d hits for %d%s", index + 1,
+                    nextDamage, next.criticalConfirmed ?
+                        " (critical)." : ".");
+                publishSharedGameplayMessage(clawMessage,
+                    SharedMessageCategory::COMBAT);
+                if (nextTarget->type == ENTITY_PLAYER)
+                    copyCharacterToNetwork(nextTarget->ownerPlayerID,
+                        nextTarget->character,
+                        participantCharacter(nextTarget->ownerPlayerID));
+            }
+            if (classicNatural) {
+                char strikeMessage[SHARED_MESSAGE_TEXT_SIZE];
+                snprintf(strikeMessage, sizeof(strikeMessage),
+                    "Chimera %s hits for %d%s", nextProfile.name,
+                    nextDamage, next.criticalConfirmed ?
+                        " (critical)." : ".");
+                publishSharedGameplayMessage(strikeMessage,
+                    SharedMessageCategory::COMBAT);
+                if (nextTarget->type == ENTITY_PLAYER)
+                    copyCharacterToNetwork(nextTarget->ownerPlayerID,
+                        nextTarget->character,
+                        participantCharacter(nextTarget->ownerPlayerID));
+            }
+            if (actor->monsterID == MONSTER_HYDRA) {
+                char biteMessage[SHARED_MESSAGE_TEXT_SIZE];
+                snprintf(biteMessage,sizeof(biteMessage),
+                    "Hydra bite %d hits for %d%s",index+1,nextDamage,
+                    next.criticalConfirmed ? " (critical)." : ".");
+                publishSharedGameplayMessage(biteMessage,
+                    SharedMessageCategory::COMBAT);
+                if (nextTarget->type == ENTITY_PLAYER)
+                    copyCharacterToNetwork(nextTarget->ownerPlayerID,
+                        nextTarget->character,
+                        participantCharacter(nextTarget->ownerPlayerID));
+            }
+            if (tarrasqueNatural) {
+                char strikeMessage[SHARED_MESSAGE_TEXT_SIZE];
+                snprintf(strikeMessage,sizeof(strikeMessage),
+                    "Tarrasque %s %d hits for %d%s",tarrasqueNext.name,
+                    index+1,nextDamage,next.criticalConfirmed ?
+                    " (critical)." : ".");
+                publishSharedGameplayMessage(strikeMessage,
+                    SharedMessageCategory::COMBAT);
+            }
         }
     }
     if (request.actor.kind == MultiplayerCombatantKind::PLAYER)
@@ -4778,6 +5193,18 @@ bool resolveMultiplayerAttack(
         snprintf(message, sizeof(message), "%s misses %s.",
                  combatantDisplayName(request.actor, actor),
                  combatantDisplayName(request.target, target));
+    if (buletteLeap)
+        snprintf(message, sizeof(message),
+            "Bulette's Leap claws deal %d total damage.", damage);
+    else if (actor->monsterID == MONSTER_BULETTE) {
+        if (hit)
+            snprintf(message, sizeof(message),
+                "Bulette's Savage Bite deals %d damage%s", damage,
+                critical ? " (critical)." : ".");
+        else
+            snprintf(message, sizeof(message),
+                "Bulette's Savage Bite misses.");
+    }
     if (anyHit) {
         const char* aberrationStatus = aberrationContact ==
             ABERRATION_GRABBED_PARALYZED ? " Grabbed and paralyzed!" :
@@ -4822,6 +5249,12 @@ bool resolveMultiplayerAttack(
         const size_t used = strlen(message);
         if (used < sizeof(message) - 1)
             snprintf(message + used, sizeof(message) - used, "%s", energyText);
+        if (hydraStumpCauterized) {
+            const size_t at = strlen(message);
+            if (at < sizeof(message) - 1)
+                snprintf(message + at, sizeof(message) - at,
+                    " Stump cauterized!");
+        }
           if (blood.damage > 0) {
               const size_t afterEnergy = strlen(message);
               if (afterEnergy < sizeof(message) - 1)
@@ -4852,6 +5285,8 @@ bool resolveMultiplayerAttack(
         shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
     const uint8_t roomID = request.actor.roomID;
     saveCombatRoomAndRestoreHost(roomID);
+    if (hydraStumpCauterized)
+        scheduleRoomRefreshForClients(roomID);
     const bool currentRemoved = pruneDefeatedMultiplayerCombatants();
     if (Entity* visibleActor = resolveVisibleCombatant(request.actor))
         triggerEntityActionPose(*visibleActor);
@@ -4932,6 +5367,8 @@ bool resolveMultiplayerAbility(
         restoreHostDungeonRoom();
         return false;
     }
+    if (actor->monsterID==MONSTER_DRIDER && abilityID==ABILITY_WEB)
+        addCondition(actor->character,CONDITION_DRIDER_WEB_COOLDOWN,0,4);
     {
         uint8_t count = 0;
         Entity* entities = getActiveMapEntities(count);
@@ -5313,6 +5750,8 @@ bool processAuthoritativeCombatAction(
     const MultiplayerCombatSlot& currentSlot = multiplayerCombat->slots[
         multiplayerCombat->currentTurnIndex];
     if ((request.action == MultiplayerCombatActionType::MELEE_ATTACK ||
+         request.action == MultiplayerCombatActionType::SEVER_HYDRA_HEAD ||
+         request.action == MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP ||
          request.action == MultiplayerCombatActionType::RANGED_ATTACK ||
          request.action == MultiplayerCombatActionType::CAST_ABILITY ||
          request.action == MultiplayerCombatActionType::ESCAPE_GRAB ||
@@ -5395,6 +5834,10 @@ bool processAuthoritativeCombatAction(
                 request.actor, MultiplayerCombatantRef{}, message);
         }
         case MultiplayerCombatActionType::MELEE_ATTACK:
+            return resolveMultiplayerAttack(request, false);
+        case MultiplayerCombatActionType::SEVER_HYDRA_HEAD:
+            return resolveMultiplayerAttack(request, false);
+        case MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP:
             return resolveMultiplayerAttack(request, false);
         case MultiplayerCombatActionType::RANGED_ATTACK:
             return resolveMultiplayerAttack(request, true);
@@ -6140,7 +6583,10 @@ bool startMultiplayerCombatFromCurrentRoom()
         multiplayerCombat == nullptr) return false;
     if (multiplayerCombat->active)
     {
-        if (multiplayerCombat->pendingSize != 0) return true;
+        if (multiplayerCombat->pendingSize != 0) {
+            multiplayerCombat->pendingReinforcementRoom = getCombatRoomID();
+            return true;
+        }
         uint8_t entityCount = 0;
         Entity* entities = getActiveMapEntities(entityCount);
         const uint8_t roomID = getCombatRoomID();
@@ -6394,12 +6840,17 @@ bool submitMultiplayerCombatRequest(MultiplayerCombatActionRequestPayload reques
 }
 
 bool requestMultiplayerCombatAttack(
-    bool ranged, const Entity* target, int8_t targetX, int8_t targetY)
+    bool ranged, const Entity* target, int8_t targetX, int8_t targetY,
+    bool severHydraHead, bool cauterizeHydraStump)
 {
     if (target == nullptr && (targetX < 0 || targetY < 0)) return false;
     MultiplayerCombatActionRequestPayload request{};
-    request.action = ranged ? MultiplayerCombatActionType::RANGED_ATTACK
-                            : MultiplayerCombatActionType::MELEE_ATTACK;
+    request.action = cauterizeHydraStump
+        ? MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP
+        : severHydraHead
+        ? MultiplayerCombatActionType::SEVER_HYDRA_HEAD
+        : ranged ? MultiplayerCombatActionType::RANGED_ATTACK
+                 : MultiplayerCombatActionType::MELEE_ATTACK;
     if (target != nullptr) request.target = combatRefForEntity(*target);
     request.targetX = targetX;
     request.targetY = targetY;
@@ -6637,6 +7088,7 @@ void updateMultiplayerCombat(uint32_t now)
     if (multiplayerCombat->ending)
     {
         clearMultiplayerCombatTurnStates();
+        clearMultiplayerAnkhegPuddles();
         clearCombatMapEffects();
         resetCombatRuntimePreservingExplorationAbility();
         combat = Combat{};
@@ -6644,6 +7096,17 @@ void updateMultiplayerCombat(uint32_t now)
         return;
     }
     if (!multiplayerSession.isHost()) return;
+    if (multiplayerCombat->pendingReinforcementRoom != NETWORK_NO_ROOM) {
+        const uint8_t roomID = multiplayerCombat->pendingReinforcementRoom;
+        multiplayerCombat->pendingReinforcementRoom = NETWORK_NO_ROOM;
+        const uint8_t hostRoom = runtime.currentRoom;
+        if (runtime.type == MultiplayerActivityType::DUNGEON &&
+            activateAuthoritativeDungeonRoom(roomID, ENTRY_START)) {
+            startMultiplayerCombatFromCurrentRoom();
+            if (roomID != hostRoom) restoreHostDungeonRoom();
+        }
+        return;
+    }
     if (multiplayerCombat->openingAbilityPending)
     {
         const PlayerID sender = multiplayerCombat->openingAbilitySender;
@@ -6713,8 +7176,26 @@ void updateMultiplayerCombat(uint32_t now)
                             MONSTER_ELDRITCH_HORROR)
                         resolveGibbering(auraEntities[i], *actor,
                             i, rollDie(20));
+                const bool wasPetrified = hasCondition(actor->character,
+                    CONDITION_PARTIAL_PETRIFICATION) ||
+                    hasCondition(actor->character,
+                        CONDITION_FULL_PETRIFICATION);
                 const bool prevented =
                     advanceSupernaturalConditionsAtTurnStart(actor->character);
+                const bool stoneRecovered = wasPetrified &&
+                    !hasCondition(actor->character,
+                        CONDITION_PARTIAL_PETRIFICATION) &&
+                    !hasCondition(actor->character,
+                        CONDITION_FULL_PETRIFICATION);
+                if (stoneRecovered) {
+                    playAbilityProjectile(ANIM_STONE_CRACK, DAMAGE_NONE,
+                        actor->x, actor->y, actor->x, actor->y);
+                    markEntityFootprintDirty(*actor);
+                    synchronizeCurrentMultiplayerDungeonRoom();
+                    publishSharedGameplayMessage(
+                        "Petrification crumbles away.",
+                        SharedMessageCategory::COMBAT);
+                }
                 const bool dominated = resolveAbolethDominatedTurn(*actor);
                 if (dominated) {
                     slot.moveActionUsed=true;
@@ -6782,6 +7263,77 @@ void updateMultiplayerCombat(uint32_t now)
     Entity* monster = resolveVisibleCombatant(*current);
     if (monster != nullptr && !currentSlot.supernaturalProcessed) {
         currentSlot.supernaturalProcessed = true;
+        if (monster->monsterID == MONSTER_BASILISK) {
+            Condition* cooldown = getCondition(monster->character,
+                CONDITION_BASILISK_GAZE_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining > 0 &&
+                --cooldown->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_BASILISK_GAZE_COOLDOWN);
+        }
+        if (monster->monsterID == MONSTER_PHASE_SPIDER) {
+            Condition* cooldown = getCondition(monster->character,
+                CONDITION_PHASE_SHIFT_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining > 0 &&
+                --cooldown->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_PHASE_SHIFT_COOLDOWN);
+        }
+        if (monster->monsterID == MONSTER_BULETTE) {
+            Condition* cooldown = getCondition(monster->character,
+                CONDITION_BULETTE_LEAP_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining > 0 &&
+                --cooldown->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_BULETTE_LEAP_COOLDOWN);
+            removeCondition(monster->character,
+                CONDITION_BULETTE_CHARGING);
+        }
+        if (monster->monsterID == MONSTER_MANTICORE) {
+            Condition* cooldown = getCondition(monster->character,
+                CONDITION_MANTICORE_VOLLEY_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining > 0 &&
+                --cooldown->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_MANTICORE_VOLLEY_COOLDOWN);
+        }
+        if (monster->monsterID == MONSTER_TARRASQUE) {
+            const int healed = beginTarrasqueTurn(*monster);
+            if (healed > 0)
+                publishSharedGameplayMessage(
+                    "Tarrasque regenerates 40 HP.",
+                    SharedMessageCategory::COMBAT);
+            Condition* rush = getCondition(monster->character,
+                CONDITION_TARRASQUE_RUSH_COOLDOWN);
+            if (rush && rush->roundsRemaining > 0 &&
+                --rush->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_TARRASQUE_RUSH_COOLDOWN);
+            Condition* leap = getCondition(monster->character,
+                CONDITION_BULETTE_LEAP_COOLDOWN);
+            if (leap && leap->roundsRemaining > 0 &&
+                --leap->roundsRemaining == 0)
+                removeCondition(monster->character,
+                    CONDITION_BULETTE_LEAP_COOLDOWN);
+        }
+        if (monster->monsterID == MONSTER_DRIDER) {
+            Condition* cooldown=getCondition(monster->character,
+                CONDITION_DRIDER_WEB_COOLDOWN);
+            if (cooldown && cooldown->roundsRemaining>0 &&
+                --cooldown->roundsRemaining==0)
+                removeCondition(monster->character,
+                    CONDITION_DRIDER_WEB_COOLDOWN);
+        }
+        if (monster->monsterID == MONSTER_CHIMERA ||
+            monster->monsterID == MONSTER_GORGON) {
+            const ConditionType type = monster->monsterID == MONSTER_CHIMERA
+                ? CONDITION_CHIMERA_BREATH_COOLDOWN
+                : CONDITION_GORGON_BREATH_COOLDOWN;
+            Condition* cooldown = getCondition(monster->character, type);
+            if (cooldown && cooldown->roundsRemaining > 0 &&
+                --cooldown->roundsRemaining == 0)
+                removeCondition(monster->character, type);
+        }
         if (monster->monsterID==MONSTER_ABOLETH ||
             monster->monsterID==MONSTER_ANCIENT_ABOLETH)
             ageAbolethIllusions(*monster);
@@ -6843,6 +7395,7 @@ void updateMultiplayerCombat(uint32_t now)
         const bool suppressed = hasCondition(monster->character,
             CONDITION_VAMPIRE_HEAL_SUPPRESSED);
         const int healed = beginVampireTurn(*monster);
+        const HydraTurnResult hydraTurn = beginHydraTurn(*monster);
         const int horrorHealed=beginEldritchHorrorTurn(*monster);
         if (healed > 0)
             publishSharedGameplayMessage("Vampire fast healing restores HP.");
@@ -6852,6 +7405,28 @@ void updateMultiplayerCombat(uint32_t now)
             publishSharedGameplayMessage("Eldritch Horror regenerates HP.");
         else if(suppressed && monster->monsterID==MONSTER_ELDRITCH_HORROR)
             publishSharedGameplayMessage("Fire or acid suppresses Horror healing.");
+        if (hydraTurn.healing > 0)
+            publishSharedGameplayMessage("Hydra fast healing restores HP.");
+        else if (hydraTurn.healingSuppressed)
+            publishSharedGameplayMessage("Fire or acid suppresses Hydra healing.");
+        if (hydraTurn.newHeads > 0)
+        {
+            publishSharedGameplayMessage("Hydra regrows two heads!");
+            playAbilityProjectile(ANIM_HYDRA_REGROW,DAMAGE_NONE,
+                monster->x,monster->y,monster->x,monster->y);
+            markEntityFootprintDirty(*monster);
+            scheduleRoomRefreshForClients(current->roomID);
+        }
+    }
+    if (monster != nullptr && monster->monsterID == MONSTER_HYDRA &&
+        hydraLivingHeads(*monster) == 0) {
+        const MultiplayerCombatantRef actor = *current;
+        saveCombatRoomAndRestoreHost(actor.roomID);
+        advanceMultiplayerTurn();
+        emitCombatEvent(NetworkPacketType::COMBAT_TURN,
+            MultiplayerCombatEventType::TURN_ADVANCE,actor,
+            MultiplayerCombatantRef{},"Hydra has no heads to bite.");
+        return;
     }
     Entity* target = nullptr;
     MultiplayerCombatantRef targetRef{};
@@ -6875,6 +7450,27 @@ void updateMultiplayerCombat(uint32_t now)
             bestDistance = distance;
             target = candidate;
             targetRef = combatRefForEntity(*candidate);
+        }
+    }
+    if (monster != nullptr && monster->monsterID == MONSTER_TARRASQUE) {
+        uint8_t entityCount = 0;
+        Entity* entities = getActiveMapEntities(entityCount);
+        uint8_t sourceSlot = entityCount;
+        for (uint8_t i = 0; entities && i < entityCount; ++i)
+            if (&entities[i] == monster) sourceSlot = i;
+        for (uint8_t i = 0; entities && sourceSlot < entityCount &&
+            i < entityCount; ++i) {
+            Entity& victim = entities[i];
+            if (victim.type != ENTITY_PLAYER || !victim.active ||
+                victim.character.state != STATE_ALIVE) continue;
+            const bool frightened = resolveTarrasquePresence(*monster,
+                victim,sourceSlot,rollDie(20));
+            if (frightened)
+                publishSharedGameplayMessage(
+                    "Tarrasque's frightful presence causes fear!",
+                    SharedMessageCategory::COMBAT);
+            copyCharacterToNetwork(victim.ownerPlayerID,
+                victim.character,participantCharacter(victim.ownerPlayerID));
         }
     }
     MultiplayerCombatActionRequestPayload request{};
@@ -6913,6 +7509,73 @@ void updateMultiplayerCombat(uint32_t now)
             emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
                 MultiplayerCombatEventType::ACTION_RESULT,
                 actor, targetRef, message, true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_BASILISK) {
+        const BasiliskGazeResult gaze = tryBasiliskGaze(*monster, *target,
+            rollDie(20));
+        if (gaze.attempted) {
+            currentSlot.standardActionUsed = true;
+            if (targetRef.kind == MultiplayerCombatantKind::PLAYER)
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character, participantCharacter(targetRef.playerID));
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT,
+                actor, targetRef,
+                gaze.full ? "Basilisk gaze petrifies its target!" :
+                gaze.partial ? "Basilisk gaze starts turning its target to stone!" :
+                "The target resists the Basilisk's gaze.", true);
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_ANKHEG) {
+        const AnkhegSprayResult spray = tryAnkhegAcidSpray(
+            *monster, *target, rollDie(20),
+            rollClassicVariantDamage(*monster, 2, 6));
+        if (spray.attempted) {
+            currentSlot.standardActionUsed = true;
+            if (spray.damage > 0) triggerEntityHitPose(*target);
+            if (targetRef.kind == MultiplayerCombatantKind::PLAYER) {
+                if (target->character.health.currentHP <= 0) {
+                    target->character.health.currentHP = 0;
+                    target->character.state = STATE_UNCONSCIOUS;
+                }
+                copyCharacterToNetwork(targetRef.playerID,
+                    target->character, participantCharacter(targetRef.playerID));
+            }
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed = pruneDefeatedMultiplayerCombatants();
+            char message[SHARED_MESSAGE_TEXT_SIZE];
+            if (!spray.hit)
+                snprintf(message, sizeof(message),
+                    "Ankheg's acid spray misses!");
+            else
+                snprintf(message, sizeof(message),
+                    "Ankheg sprays acid for %d damage%s",
+                    spray.damage,
+                    spray.puddleCreated ? "; acid puddle remains!" : "!");
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending = true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    actor, targetRef, "Combat ends.", true);
+            } else {
+                if (removed && multiplayerCombat->combatantCount > 0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,
+                    actor, targetRef, message, true);
+            }
             return;
         }
     }
@@ -7329,11 +7992,324 @@ void updateMultiplayerCombat(uint32_t now)
                  cast(target, ABILITY_INFLICT_SERIOUS_WOUNDS))) return;
         }
     }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        monster->monsterID == MONSTER_DRIDER) {
+        auto cast = [&](Entity* chosen,AbilityID id) {
+            const Ability* spell=getAbility(id);
+            if (chosen==nullptr || spell==nullptr ||
+                monster->character.magic.currentMP<spell->mpCost ||
+                validateAbility(*monster,chosen,id)!=
+                    ABILITY_RESULT_SUCCESS) return false;
+            MultiplayerCombatActionRequestPayload castRequest=request;
+            castRequest.target=combatRefForEntity(*chosen);
+            castRequest.abilityID=id;
+            return resolveMultiplayerAbility(castRequest);
+        };
+        if (!hasCondition(monster->character,CONDITION_MAGE_ARMOR) &&
+            cast(monster,ABILITY_MAGE_ARMOR)) return;
+        const Ability* web=getAbility(ABILITY_WEB);
+        int webX=0,webY=0;
+        if (web!=nullptr &&
+            !hasCondition(monster->character,CONDITION_DRIDER_WEB_COOLDOWN) &&
+            canMonsterUseWeb(monster->turn) &&
+            monster->character.magic.currentMP>=web->mpCost &&
+            getEntityGridDistance(*monster,*target)>=2 &&
+            findUsefulMonsterWebTarget(*monster,*target,webX,webY)) {
+            MultiplayerCombatActionRequestPayload webRequest=request;
+            webRequest.abilityID=ABILITY_WEB;
+            webRequest.targetX=webX;
+            webRequest.targetY=webY;
+            if (resolveMultiplayerAbility(webRequest)) {
+                return;
+            }
+        }
+        if (!hasCondition(target->character,CONDITION_SLOWED) &&
+            cast(target,ABILITY_SLOW)) return;
+        const Ability* lightning=getAbility(ABILITY_LIGHTNING_BOLT);
+        if (lightning && monster->character.magic.currentMP>=
+                lightning->mpCost && validateDirectionalAbility(*monster,
+                ABILITY_LIGHTNING_BOLT)==ABILITY_RESULT_SUCCESS) {
+            uint8_t count=0;
+            Entity* actors=getActiveMapEntities(count);
+            for (int direction=DIR_NORTH;direction<=DIR_NORTHWEST;++direction) {
+                bool hitsPlayer=false,hitsAlly=false;
+                for (uint8_t i=0;actors!=nullptr && i<count;++i) {
+                    Entity& participant=actors[i];
+                    if (!participant.active || participant.character.state!=
+                        STATE_ALIVE || &participant==monster ||
+                        !isEntityInSpatialAbilityArea(*monster,participant,
+                            ABILITY_LIGHTNING_BOLT,0,0,
+                            static_cast<Direction>(direction))) continue;
+                    if (participant.character.team==TEAM_PLAYER)
+                        hitsPlayer=true;
+                    else if (participant.character.team==TEAM_MONSTER)
+                        hitsAlly=true;
+                }
+                if (hitsPlayer && !hitsAlly) {
+                    MultiplayerCombatActionRequestPayload boltRequest=request;
+                    boltRequest.abilityID=ABILITY_LIGHTNING_BOLT;
+                    boltRequest.direction=direction;
+                    if (resolveMultiplayerAbility(boltRequest)) return;
+                }
+            }
+        }
+        if (cast(target,ABILITY_MAGIC_MISSILE)) return;
+        if (getEntityGridDistance(*monster,*target)>=2 &&
+            resolveMultiplayerAttack(request,true)) return;
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_CHIMERA ||
+         monster->monsterID == MONSTER_GORGON)) {
+        monster->turn.standardActionUsed = currentSlot.standardActionUsed;
+        uint8_t count = 0;
+        Entity* actors = getActiveMapEntities(count);
+        const int direction = selectMonsterBreathDirection(*monster,
+            actors, count);
+        if (direction >= 0 &&
+            beginMonsterBreath(*monster, static_cast<uint8_t>(direction))) {
+            currentSlot.standardActionUsed = true;
+            multiplayerCombat->enemyTurnWatchdog.noteProgress(now);
+            const bool fire = monster->monsterID == MONSTER_CHIMERA;
+            publishSharedGameplayMessage(fire ?
+                "Chimera uses Fire Breath!" :
+                "Gorgon uses Petrifying Breath!",
+                SharedMessageCategory::COMBAT);
+            const int rolledDamage = fire ?
+                rollClassicVariantDamage(*monster, 6, 8) : 0;
+            for (uint8_t i = 0; actors != nullptr && i < count; ++i) {
+                Entity& victim = actors[i];
+                const BreathTargetResult result = resolveMonsterBreathTarget(
+                    *monster, victim, static_cast<uint8_t>(direction),
+                    rollDie(20), rolledDamage);
+                if (!result.affected) continue;
+                if (victim.character.health.currentHP <= 0) {
+                    victim.character.health.currentHP = 0;
+                    victim.character.state = victim.type == ENTITY_PLAYER
+                        ? STATE_UNCONSCIOUS : STATE_DEAD;
+                }
+                char message[SHARED_MESSAGE_TEXT_SIZE];
+                if (fire) snprintf(message, sizeof(message),
+                    "%s takes %d fire damage%s", getEntityName(&victim),
+                    result.damage, result.saved ? " (Reflex half)." : ".");
+                else snprintf(message, sizeof(message), "%s %s",
+                    getEntityName(&victim), result.saved ?
+                        "resists petrifying breath." : result.full ?
+                        "is fully petrified!" : result.partial ?
+                        "is partially petrified!" :
+                        "is temporarily immune to petrification.");
+                publishSharedGameplayMessage(message,
+                    SharedMessageCategory::COMBAT);
+                if (victim.type == ENTITY_PLAYER)
+                    copyCharacterToNetwork(victim.ownerPlayerID,
+                        victim.character,
+                        participantCharacter(victim.ownerPlayerID));
+            }
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed = pruneDefeatedMultiplayerCombatants();
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending = true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,
+                    actor, MultiplayerCombatantRef{}, "Combat ends.", true);
+            } else {
+                if (removed && multiplayerCombat->combatantCount > 0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,
+                    actor, MultiplayerCombatantRef{},
+                    fire ? "Chimera uses Fire Breath!" :
+                        "Gorgon uses Petrifying Breath!", true);
+            }
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
+        (monster->monsterID == MONSTER_MANTICORE ||
+         monster->monsterID == MONSTER_TARRASQUE) &&
+        !canMonsterReachTarget(*monster,*target)) {
+        monster->turn.standardActionUsed=currentSlot.standardActionUsed;
+        const uint8_t count=beginManticoreVolley(*monster,*target);
+        if (count>0) {
+            currentSlot.standardActionUsed=true;
+            multiplayerCombat->enemyTurnWatchdog.noteProgress(now);
+            publishSharedGameplayMessage(
+                monster->monsterID == MONSTER_TARRASQUE ?
+                    "Tarrasque uses Spines!" :
+                    "Manticore uses Tail Spike Volley!",
+                SharedMessageCategory::COMBAT);
+            AreaFlashTile hitTiles[6] = {};
+            uint8_t hitCount=0;
+            uint8_t entityCount=0;
+            Entity* entities=getActiveMapEntities(entityCount);
+            for (uint8_t index=0;index<count;++index) {
+                uint8_t eligible=0;
+                for (uint8_t i=0;entities!=nullptr && i<entityCount;++i)
+                    if (canManticoreSpikeTarget(*monster,entities[i]))
+                        ++eligible;
+                if (eligible==0) break;
+                uint8_t wanted=index%eligible;
+                Entity* victim=nullptr;
+                for (uint8_t i=0;i<entityCount;++i)
+                    if (canManticoreSpikeTarget(*monster,entities[i]) &&
+                        wanted--==0) {victim=&entities[i];break;}
+                if (victim==nullptr) break;
+                const ManticoreSpikeResult spike=resolveManticoreSpike(
+                    *monster,*victim,rollDie(20),rollDie(20),
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                        rollDice(2,10) : rollDice(1,6));
+                char message[SHARED_MESSAGE_TEXT_SIZE];
+                if (spike.hit)
+                    snprintf(message,sizeof(message),
+                        "%s spike %u hits %s for %d%s",
+                        monster->monsterID == MONSTER_TARRASQUE ?
+                            "Tarrasque" : "Manticore",
+                        static_cast<unsigned>(index+1),getEntityName(victim),
+                        spike.damage,spike.critical?" (critical)!":"!");
+                else
+                    snprintf(message,sizeof(message),
+                        "%s spike %u misses %s!",
+                        monster->monsterID == MONSTER_TARRASQUE ?
+                            "Tarrasque" : "Manticore",
+                        static_cast<unsigned>(index+1),getEntityName(victim));
+                publishSharedGameplayMessage(message,
+                    SharedMessageCategory::COMBAT);
+                if (spike.hit && hitCount<6)
+                    hitTiles[hitCount++]={static_cast<int8_t>(victim->x),
+                        static_cast<int8_t>(victim->y)};
+                if (victim->type==ENTITY_PLAYER)
+                    copyCharacterToNetwork(victim->ownerPlayerID,
+                        victim->character,
+                        participantCharacter(victim->ownerPlayerID));
+            }
+            playManticoreVolleyVisual(monster->x,monster->y,
+                target->x,target->y,hitTiles,hitCount);
+            synchronizeCurrentMultiplayerDungeonRoom();
+            if (monster->monsterID == MONSTER_MANTICORE &&
+                manticoreSpikesRemaining(*monster)==0)
+                publishSharedGameplayMessage(
+                    "The Manticore has exhausted its tail spikes!",
+                    SharedMessageCategory::COMBAT);
+            const MultiplayerCombatantRef actor=*current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            const bool removed=pruneDefeatedMultiplayerCombatants();
+            if (!hasLivingMultiplayerHostile() ||
+                !hasLivingMultiplayerPlayer()) {
+                multiplayerCombat->ending=true;
+                emitCombatEvent(NetworkPacketType::COMBAT_END,
+                    MultiplayerCombatEventType::COMBAT_ENDED,actor,
+                    MultiplayerCombatantRef{},"Combat ends.",true);
+            } else {
+                if (removed && multiplayerCombat->combatantCount>0)
+                    resetMultiplayerTurnState(multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex]);
+                else advanceMultiplayerTurn();
+                emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT,actor,
+                    MultiplayerCombatantRef{},
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                        "Spines end." : "Tail Spike Volley ends.",true);
+            }
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr &&
+        (monster->monsterID == MONSTER_BULETTE ||
+         monster->monsterID == MONSTER_TARRASQUE) && !moveOnlyTurn &&
+        !currentSlot.moveActionUsed && currentSlot.movementRemaining >= 2 &&
+        getEntityGridDistance(*monster, *target) > 1 &&
+        !hasCondition(monster->character,
+            CONDITION_BULETTE_LEAP_COOLDOWN)) {
+        monster->turn.moveActionUsed = currentSlot.moveActionUsed;
+        monster->turn.standardActionUsed = currentSlot.standardActionUsed;
+        monster->turn.movementRemaining = currentSlot.movementRemaining;
+        const BuletteLeapResult leap = tryBuletteLeap(*monster, *target,
+            rollDie(20));
+        if (leap.outcome != BULETTE_LEAP_UNAVAILABLE) {
+            currentSlot.moveActionUsed = monster->turn.moveActionUsed;
+            currentSlot.standardActionUsed = monster->turn.standardActionUsed;
+            currentSlot.movementRemaining = monster->turn.movementRemaining;
+            multiplayerCombat->enemyTurnWatchdog.noteProgress(now);
+            if (leap.outcome == BULETTE_LEAP_LANDED) {
+                publishSharedGameplayMessage(
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                    "Tarrasque uses Powerful Leaper!" :
+                    "Bulette uses Leap!",
+                    SharedMessageCategory::COMBAT);
+                synchronizeCurrentMultiplayerDungeonRoom();
+                publishSharedGameplayMessage(
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                    "Tarrasque lands with a tremendous impact!" :
+                    "Bulette lands with a tremendous impact!",
+                    SharedMessageCategory::COMBAT);
+                if (resolveMultiplayerAttack(request, false,
+                    monster->monsterID == MONSTER_BULETTE)) return;
+            } else if (leap.outcome == BULETTE_LEAP_CHARGED) {
+                publishSharedGameplayMessage(
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                    "Tarrasque fails its Leap and charges instead!" :
+                    "Bulette fails its Leap and charges instead!",
+                    SharedMessageCategory::COMBAT);
+                if (resolveMultiplayerAttack(request, false)) return;
+            } else
+                publishSharedGameplayMessage(
+                    monster->monsterID == MONSTER_TARRASQUE ?
+                    "Tarrasque fails its Leap!" : "Bulette fails its Leap!",
+                    SharedMessageCategory::COMBAT);
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_TURN,
+                MultiplayerCombatEventType::TURN_ADVANCE, actor,
+                MultiplayerCombatantRef{}, "Bulette ends its turn.");
+            return;
+        }
+    }
+    if (target != nullptr && monster != nullptr &&
+        monster->monsterID == MONSTER_PHASE_SPIDER &&
+        !currentSlot.moveActionUsed && currentSlot.movementRemaining > 0) {
+        monster->turn.moveActionUsed = currentSlot.moveActionUsed;
+        monster->turn.movementRemaining = currentSlot.movementRemaining;
+        const PhaseShiftResult shift = tryPhaseSpiderShift(*monster, *target,
+            static_cast<uint32_t>(esp_random()));
+        if (shift.shifted) {
+            currentSlot.moveActionUsed = true;
+            currentSlot.movementRemaining = 0;
+            multiplayerCombat->enemyTurnWatchdog.noteProgress(now);
+            // Snapshot the phase visual before a follow-up bite can replace it.
+            synchronizeCurrentMultiplayerDungeonRoom();
+            publishSharedGameplayMessage("Phase Spider slips through reality!",
+                SharedMessageCategory::COMBAT);
+            if (!moveOnlyTurn && canMonsterReachTarget(*monster, *target) &&
+                resolveMultiplayerAttack(request, false)) return;
+            const MultiplayerCombatantRef actor = *current;
+            saveCombatRoomAndRestoreHost(actor.roomID);
+            advanceMultiplayerTurn();
+            emitCombatEvent(NetworkPacketType::COMBAT_TURN,
+                MultiplayerCombatEventType::TURN_ADVANCE,
+                actor, MultiplayerCombatantRef{},
+                "Phase Spider finishes shifting.");
+            return;
+        }
+    }
     if (target != nullptr && monster != nullptr)
     {
         bool moved = false;
+        monster->turn.moveActionUsed=currentSlot.moveActionUsed;
+        monster->turn.standardActionUsed=currentSlot.standardActionUsed;
+        monster->turn.movementRemaining=currentSlot.movementRemaining;
+        if (monster->monsterID == MONSTER_TARRASQUE &&
+            beginTarrasqueRush(*monster,
+                getEntityGridDistance(*monster,*target))) {
+            currentSlot.movementRemaining=monster->turn.movementRemaining;
+            publishSharedGameplayMessage("Tarrasque uses Rush!",
+                SharedMessageCategory::COMBAT);
+        }
         uint8_t steps = static_cast<uint8_t>(
-            max(1, static_cast<int>(monster->character.speed)));
+            max(1, static_cast<int>(currentSlot.movementRemaining)));
         while (steps-- > 0 && !canMonsterReachTarget(*monster, *target))
         {
             const int dx = target->x == monster->x ? 0

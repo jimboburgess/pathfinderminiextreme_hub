@@ -17,6 +17,7 @@ bool publishSharedGameplayMessage(const char*, SharedMessageCategory)
     return false;
 }
 bool isMultiplayerActivityLoading() { return false; }
+bool canAuthoritativelyChangeMultiplayerRoom() { return true; }
 void synchronizeCurrentMultiplayerDungeonRoom() {}
 void playSound(SoundEffect) {}
 bool validateRoomConnectivity(const DungeonRoom&) { return true; }

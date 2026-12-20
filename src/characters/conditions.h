@@ -110,6 +110,22 @@ enum ConditionType
     CONDITION_POTION_INVISIBLE,
     CONDITION_WATER_BREATHING,
 
+    CONDITION_PARTIAL_PETRIFICATION,
+    CONDITION_FULL_PETRIFICATION,
+    CONDITION_PETRIFICATION_IMMUNE,
+    CONDITION_BASILISK_GAZE_COOLDOWN,
+    CONDITION_PHASE_SHIFT_COOLDOWN,
+    CONDITION_BULETTE_LEAP_COOLDOWN,
+    CONDITION_BULETTE_CHARGING,
+    CONDITION_MANTICORE_SPIKES,
+    CONDITION_MANTICORE_VOLLEY_COOLDOWN,
+    CONDITION_DRIDER_WEB_COOLDOWN,
+    CONDITION_CHIMERA_BREATH_COOLDOWN,
+    CONDITION_GORGON_BREATH_COOLDOWN,
+    CONDITION_TARRASQUE_FEAR_RESOLVED,
+    CONDITION_TARRASQUE_RUSH_COOLDOWN,
+    CONDITION_TARRASQUE_ROARED,
+
     CONDITION_MAX
 };
 
@@ -208,9 +224,21 @@ struct ConditionTurnResult
     uint8_t poisonStageAdvanced = 0;
     bool poisonRecovered = false;
     bool actionPrevented = false;
+    bool petrificationRecovered = false;
     TimedDamageEffect timedDamage[MAX_TIMED_DAMAGE_EFFECTS];
     uint8_t timedDamageCount = 0;
 };
+
+struct PetrificationTurnResult {
+    bool wasFull = false;
+    bool recovered = false;
+    bool actionPrevented = false;
+};
+
+// Shared deterministic start-of-turn save and expiration rule. The caller
+// grants post-full-petrification immunity after ticking other conditions.
+PetrificationTurnResult resolvePetrificationTurn(Character& character,
+                                                int saveRoll);
 
 bool hasCondition(const Character& character, ConditionType type);
 

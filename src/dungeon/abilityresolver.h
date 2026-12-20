@@ -80,6 +80,8 @@ struct AbilityResolution
     uint8_t targetsAffected = 0;
     uint8_t targetsResisted = 0;
     uint8_t targetsImmune = 0;
+    bool carapaceDeflected = false;
+    bool carapaceReflected = false;
     DamageType resistanceType = DAMAGE_NONE;
     int resistanceAmount = 0;
     DamageType protectionType = DAMAGE_NONE;
