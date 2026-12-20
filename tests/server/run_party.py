@@ -56,6 +56,8 @@ def same_environment_frame(first,second):
     # Torches, lit stone, and entrance decorations animate independently of
     # WebSocket sampling. Keep the scene comparison strict outside the dungeon
     # viewport and bound the small fraction of pixels allowed to change there.
+    # A walking monster can change pose across two adjacent 16x16 tiles while
+    # torch flames animate; this is still the same authoritative room state.
     changed_tiles={}
     changed_count=0
     high_contrast_count=0
@@ -73,7 +75,7 @@ def same_environment_frame(first,second):
                abs((before>>5&63)-(after>>5&63)),
                abs((before&31)-(after&31)))>8:
             high_contrast_count+=1
-        if changed_count>5000 or high_contrast_count>150 or changed_tiles[tile]>200:return False
+        if changed_count>5000 or high_contrast_count>400 or changed_tiles[tile]>200:return False
     return changed_count>0
 
 _party_heartbeats=[]
