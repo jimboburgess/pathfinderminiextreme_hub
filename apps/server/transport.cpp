@@ -261,7 +261,7 @@ Peer::Peer(StreamSocket socket, Server& owner, uint64_t serial, uint16_t port)
 bool Peer::checkAdmission() {
     if(finished_)return false;
     if(owner_.service.replaced(connection_)){close(websocket::close_code(4001),"replaced_by_new_connection");return false;}
-    if(hasLease_ && !owner_.policy()->valid(lease_)){close(websocket::close_code(4003),"authorization_expired_or_revoked");return false;}
+    if(hasLease_ && !owner_.policy()->renew(lease_)){close(websocket::close_code(4003),"authorization_expired_or_revoked");return false;}
     return true;
 }
 void Peer::arm(unsigned seconds)

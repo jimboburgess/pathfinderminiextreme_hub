@@ -20,6 +20,8 @@ struct ServeLease {
 bool parseServePolicy(std::string_view,ServeSnapshot&);
 void retainUnchangedServeAuthorizations(const ServeSnapshot& previous,ServeSnapshot& next);
 bool serveLeaseValid(const ServeSnapshot&,const ServeLease&,ServeClock::time_point);
+// Renew only an unexpired, still-authorized lease; keep its authorization generation.
+bool renewServeLease(const ServeSnapshot&,ServeLease&,ServeClock::time_point,std::chrono::seconds);
 bool validServeOrigin(std::string_view);
 bool validCloudflareOrigin(std::string_view);
 class ServePolicy {
@@ -28,6 +30,7 @@ public:
     void refresh();
     bool admit(std::string_view login,ServeLease&);
     bool valid(const ServeLease&) const;
+    bool renew(ServeLease&);
 private:
     std::string path_,lastText_;ServeSnapshot snapshot_;
     ServeClock::time_point nextRead_{};bool healthy_=false;
