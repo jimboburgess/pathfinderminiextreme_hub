@@ -98,6 +98,10 @@ bool requestMultiplayerCombatMove(uint8_t direction);
 bool requestMultiplayerDoubleMove();
 bool requestMultiplayerEscapeGrab();
 bool requestMultiplayerDismissIllusions();
+bool requestMultiplayerCombatSearch(int8_t x, int8_t y);
+bool requestMultiplayerExplorationSearch(int8_t x, int8_t y);
+bool requestMultiplayerCombatDisable(int8_t x, int8_t y);
+bool requestMultiplayerExplorationDisable(int8_t x, int8_t y);
 bool requestMultiplayerCombatAttack(
     bool ranged, const Entity* target, int8_t targetX = -1,
     int8_t targetY = -1, bool severHydraHead = false,

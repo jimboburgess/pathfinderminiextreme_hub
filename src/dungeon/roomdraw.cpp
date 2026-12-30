@@ -188,6 +188,7 @@ constexpr uint16_t COLOR_TRAP_METAL_LIGHT = 0xD69A;
 constexpr uint16_t COLOR_TRAP_BRASS = 0xC5A0;
 constexpr uint16_t COLOR_TRAP_RUST = 0x7800;
 constexpr uint16_t COLOR_TRAP_DEBRIS = 0x5AEB;
+constexpr uint16_t COLOR_MIMIC_DISCOVERED = 0xF4A5;
 constexpr uint16_t COLOR_PIT_RIM = 0x6B4D;
 constexpr uint16_t COLOR_PIT_EDGE = 0x3186;
 constexpr uint16_t COLOR_PIT_DEPTH = 0x0841;
@@ -1163,7 +1164,9 @@ void drawBertramStudyTile(
       (coordinates.tangent == 3 || coordinates.tangent == 4))
     drawBertramDesk(x, y, palette, coordinates.tangent);
 
-  if (tile == TILE_FLOOR && coordinates.farDepth == 3)
+  if (tile == TILE_FLOOR && coordinates.farDepth == 3 &&
+      (coordinates.tangent == 2 ||
+       coordinates.tangent == bertramTangentSpan(direction) - 3))
     drawBertramClutter(
         x, y, palette, theme,
         coordinates.tangent, bertramTangentSpan(direction));
@@ -1174,6 +1177,43 @@ void drawBertramStudyTile(
   drawBertramRoomThemeDetail(
       x, y, theme, palette,
       coordinates.tangent, coordinates.farDepth);
+}
+
+BertramSearchVisual bertramSearchVisualAtInternal(
+    const DungeonRoom& room, int tileX, int tileY)
+{
+  if (!isRiddlemanPuzzleRoom(room) || tileX < 0 || tileY < 0 ||
+      tileX >= ROOM_WIDTH || tileY >= ROOM_HEIGHT)
+    return BertramSearchVisual::NONE;
+  const Direction direction = static_cast<Direction>(
+      room.npcSpawn.lockedExitDirection);
+  BertramStudyCoordinates coordinates;
+  if (!getBertramStudyCoordinates(direction, tileX, tileY, coordinates))
+    return BertramSearchVisual::NONE;
+  if (isRiddlemanBossDoorTile(room, tileX, tileY))
+    return BertramSearchVisual::BOSS_DOOR;
+  const TileType tile = room.map.tiles[tileY][tileX];
+  const int fireplaceCenter = getBertramFireplaceCenter(room, direction);
+  if (tile == TILE_FLOOR && coordinates.farDepth == 3)
+    return BertramSearchVisual::CLUTTER;
+  if (tile == TILE_FLOOR && coordinates.farDepth == 2 &&
+      (coordinates.tangent == 3 || coordinates.tangent == 4))
+    return BertramSearchVisual::DESK;
+  if (tile == TILE_FLOOR && fireplaceCenter >= 0 &&
+      coordinates.farDepth == 1 &&
+      abs(coordinates.tangent - fireplaceCenter) <= 1)
+    return BertramSearchVisual::HEARTH;
+  if (tile == TILE_WALL && fireplaceCenter >= 0 &&
+      coordinates.farDepth == 0 &&
+      abs(coordinates.tangent - fireplaceCenter) <= 1)
+    return BertramSearchVisual::FIREPLACE;
+  if (tile == TILE_WALL && coordinates.farDepth == 0 &&
+      coordinates.tangent >= 2 && coordinates.tangent <= 6)
+    return BertramSearchVisual::BOOKSHELF;
+  if (tile == TILE_FLOOR &&
+      isBertramRugCoordinate(coordinates.tangent, coordinates.farDepth))
+    return BertramSearchVisual::RUG;
+  return BertramSearchVisual::NONE;
 }
 
 // Draw one rectangle from the shared 32x48 fountain canvas, clipped to the
@@ -1315,6 +1355,27 @@ void drawTrapStateArt(int tileX, int tileY, TrapID trapID, TrapVisualState state
   switch (state)
   {
     case TRAP_VISUAL_ARMED:
+      if (trapID == TRAP_ARROW || trapID == TRAP_POISON_DART) {
+        // Exposed launcher holes at the linked trigger tile.
+        for (int hole = 0; hole < 3; ++hole) {
+          tft.drawPixel(x + 3, y + 4 + hole * 3, COLOR_TRAP_METAL_DARK);
+          tft.drawPixel(x + 4, y + 4 + hole * 3, COLOR_TRAP_METAL_LIGHT);
+        }
+        return;
+      }
+      if (trapID == TRAP_GREASE || trapID == TRAP_WEB ||
+          trapID == TRAP_SLEEP || trapID == TRAP_COLOR_SPRAY ||
+          trapID == TRAP_FIRE || trapID == TRAP_FROST ||
+          trapID == TRAP_ELECTRIC || trapID == TRAP_ACID) {
+        const uint16_t rune = trapID == TRAP_FIRE ? 0xFBE0 :
+            trapID == TRAP_FROST ? 0x5DDF :
+            trapID == TRAP_ELECTRIC ? 0xFFE0 :
+            trapID == TRAP_ACID ? 0x07E0 : 0xAC1F;
+        tft.drawCircle(x + 8, y + 8, 4, rune);
+        tft.drawLine(x + 8, y + 3, x + 8, y + 12, rune);
+        tft.drawPixel(x + 5, y + 8, COLOR_TRAP_METAL_LIGHT);
+        return;
+      }
       // Intact pressure plate and exposed seam: ready to fire.
       tft.drawRect(x + 3, y + 5, 10, 7, COLOR_TRAP_METAL_DARK);
       tft.drawRect(x + 4, y + 6, 8, 5, COLOR_TRAP_METAL);
@@ -1421,6 +1482,12 @@ void drawCollapsingPitTile(
 }
 }
 
+BertramSearchVisual bertramSearchVisualAt(
+    const DungeonRoom& room, int tileX, int tileY)
+{
+  return bertramSearchVisualAtInternal(room, tileX, tileY);
+}
+
 void drawRoom(const DungeonRoom &room) {
   for (int y = 0; y < ROOM_HEIGHT; y++) {
     for (int x = 0; x < ROOM_WIDTH; x++) {
@@ -1490,7 +1557,7 @@ bool isBertramStudyAnimatedTile(
       tileDistance(tileX, tileY, secondX, secondY) <= 1;
 }
 
-static bool isEntranceDecorFloorTile(const DungeonRoom& room, int x, int y)
+bool isEntranceDecorFloorTile(const DungeonRoom& room, int x, int y)
 {
   if (room.type != ROOM_ENTRANCE || x < 1 || y < 1 ||
       x >= ROOM_WIDTH - 1 || y >= ROOM_HEIGHT - 1 ||
@@ -1673,7 +1740,14 @@ void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
       // The supplied rubble art is transparent, so retain the regular floor
       // beneath its broken-stone overlay rather than drawing magenta pixels.
       drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
-      drawLitSprite(room, tileX, tileY, dungeonRubble16x16);
+      {
+        const uint8_t variant = dungeonFloorStoneVariant(
+            dungeonStoneSeed(dungeon) ^ 0x53656172u,
+            dungeonStoneRoomKey(room), uint8_t(tileX), uint8_t(tileY)) % 3;
+        const uint16_t* rubble = variant == 0 ? dungeonRubble16x16 :
+            dungeonRubbleVariation16x16[variant - 1];
+        drawLitSprite(room, tileX, tileY, rubble);
+      }
       return;
 
     case TILE_BARREL_DEBRIS:
@@ -1905,4 +1979,13 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
     drawDungeonWallTorch(room, tileX, tileY);
   drawEnvironmentalAccent(room, tileX, tileY);
   drawElementalVisualOverlay(tileX, tileY);
+  const DungeonFurnitureInstance* furniture =
+      getDungeonFurnitureAt(room, tileX, tileY);
+  if (furniture && furniture->mimicDetected) {
+    const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+    tft.drawLine(x + 2, y + 2, x + 5, y + 2, COLOR_MIMIC_DISCOVERED);
+    tft.drawLine(x + 2, y + 2, x + 2, y + 5, COLOR_MIMIC_DISCOVERED);
+    tft.drawLine(x + 10, y + 13, x + 13, y + 13, COLOR_MIMIC_DISCOVERED);
+    tft.drawLine(x + 13, y + 10, x + 13, y + 13, COLOR_MIMIC_DISCOVERED);
+  }
 }

@@ -4,11 +4,12 @@
 #include <stdint.h>
 
 #include "characters/items.h"
+#include "merchant_demand.h"
 
 struct Character;
 struct Menu;
 
-constexpr uint8_t MAX_SHOP_ITEMS = 13;
+constexpr uint8_t MAX_SHOP_ITEMS = 41;
 
 struct Shop
 {
@@ -33,6 +34,10 @@ ShopPurchaseResult purchaseShopItem(Character& character,
 void openTownShop();
 void openShopBuyMenu();
 void openShopSellMenu();
+void openMerchantSellMenu(MerchantKind merchant);
+void reviewShopSale(uint8_t menuIndex);
+void confirmShopSale(bool wholeStack);
+void cancelShopSale();
 
 void buyShopItem(uint8_t menuIndex);
 void sellShopItem(uint8_t menuIndex);

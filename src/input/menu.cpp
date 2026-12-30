@@ -19,6 +19,7 @@
 #include "map/activemap.h"
 #include "map/interaction.h"
 #include "map/skillactions.h"
+#include "map/search.h"
 #include "dungeon/abilityresolver.h"
 #include "dungeon/aberrationabilities.h"
 #include "dungeon/actioneconomy.h"
@@ -991,6 +992,19 @@ const Menu dungeonEntryMenu =
     sizeof(dungeonEntryMenuItems) / sizeof(MenuItem)
 };
 
+const MenuItem discoveredTrapMenuItems[] = {
+    { "Attempt to Disarm", "Uses a separate Disable Device action.",
+      MENU_SEARCH_DISARM_NOW, nullptr, MENU_CLASS_ALL },
+    { "Leave Alone", "Leave the trap as it is.",
+      MENU_SEARCH_LEAVE, nullptr, MENU_CLASS_ALL }
+};
+const Menu discoveredTrapMenu = {
+    "Trap discovered", discoveredTrapMenuItems,
+    sizeof(discoveredTrapMenuItems) / sizeof(MenuItem)
+};
+
+void openDiscoveredTrapMenu() { openMenu(&discoveredTrapMenu); }
+
 //
 //--------------------------------------------------
 // Combat Menu
@@ -1018,6 +1032,20 @@ const MenuItem combatMenuItems[] =
         "Use an active character skill.",
         MENU_USE_SKILL,
         &useSkillMenu,
+        MENU_CLASS_ALL
+    },
+    {
+        "Search",
+        "Search one adjacent tile for overlooked supplies.",
+        MENU_SEARCH,
+        nullptr,
+        MENU_CLASS_ALL
+    },
+    {
+        "Disable Device",
+        "Disarm a discovered adjacent trap.",
+        MENU_DISABLE_DEVICE_TARGET,
+        nullptr,
         MENU_CLASS_ALL
     },
     {
@@ -1446,6 +1474,25 @@ void menuActivate()
             beginInspection();
             break;
 
+        case MENU_SEARCH:
+            closeMenu();
+            beginSearchTargeting();
+            break;
+
+        case MENU_DISABLE_DEVICE_TARGET:
+            closeMenu();
+            beginDisableDeviceTargeting();
+            break;
+
+        case MENU_SEARCH_DISARM_NOW:
+            closeMenu();
+            beginOfferedDisarm();
+            break;
+
+        case MENU_SEARCH_LEAVE:
+            closeMenu();
+            break;
+
         case MENU_POWER_ATTACK:
         {
             closeMenu();
@@ -1497,7 +1544,10 @@ void menuActivate()
                 skill = SKILL_CLIMB;
 
             closeMenu();
-            useSkill(skill);
+            if (skill == SKILL_DISABLE_DEVICE)
+                beginDisableDeviceTargeting();
+            else
+                useSkill(skill);
             break;
         }
 
@@ -1749,6 +1799,7 @@ void menuActivate()
             break;
 
         case MENU_SHADY_BUY: shadyBuyMenu(); break;
+        case MENU_SHADY_SELL: openMerchantSellMenu(MERCHANT_SHADY); break;
         case MENU_SHADY_WEAPON: shadySelectMenu(0); break;
         case MENU_SHADY_ARMOR: shadySelectMenu(1); break;
         case MENU_SHADY_SHIELD: shadySelectMenu(2); break;
@@ -1775,7 +1826,19 @@ void menuActivate()
             break;
 
         case MENU_SHOP_SELL_ITEM:
-            sellShopItem(menuState.cursorIndex);
+            reviewShopSale(menuState.cursorIndex);
+            break;
+
+        case MENU_SHOP_CONFIRM_ONE:
+            confirmShopSale(false);
+            break;
+
+        case MENU_SHOP_CONFIRM_ALL:
+            confirmShopSale(true);
+            break;
+
+        case MENU_SHOP_CONFIRM_CANCEL:
+            cancelShopSale();
             break;
 
         case MENU_SHOP_EQUIP_YES:
@@ -2356,6 +2419,10 @@ bool isMenuItemVisible(MenuAction action)
             case MENU_QUESTS:
             case MENU_CAST_SPELL:
             case MENU_CAST_ABILITY:
+            case MENU_SEARCH:
+            case MENU_DISABLE_DEVICE_TARGET:
+            case MENU_SEARCH_DISARM_NOW:
+            case MENU_SEARCH_LEAVE:
             case MENU_RESIST_FIRE:
             case MENU_RESIST_COLD:
             case MENU_RESIST_ELECTRICITY:
@@ -2544,6 +2611,19 @@ bool isMenuItemVisible(MenuAction action)
                    !cleric->turn.standardActionUsed;
         }
 
+        case MENU_SEARCH:
+            return (gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
+                   (!combat.active ||
+                    (isPlayerCombatTurn() && canCharacterAct(*character) &&
+                     !getCurrentCombatant()->turn.standardActionUsed));
+        case MENU_DISABLE_DEVICE_TARGET:
+            return gameState == GAME_DUNGEON &&
+                   (!combat.active ||
+                    (isPlayerCombatTurn() && canCharacterAct(*character) &&
+                     !getCurrentCombatant()->turn.standardActionUsed));
+        case MENU_SEARCH_DISARM_NOW:
+        case MENU_SEARCH_LEAVE:
+            return true;
         case MENU_USE_SKILL:
             return (gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
                    (!combat.active ||

@@ -103,6 +103,9 @@ struct DungeonRoom {
     TrapInstance traps[MAX_TRAPS_PER_ROOM] = {};
     SuspicionInstance suspicions[MAX_SUSPICIONS_PER_ROOM] = {};
     DungeonFurnitureInstance furniture[MAX_FURNITURE_PER_ROOM] = {};
+    // One collected flag per tile. Contents are derived once from immutable
+    // dungeon geometry and need no per-tile ItemInstance allocation.
+    uint8_t searchedLoot[(ROOM_WIDTH * ROOM_HEIGHT + 7) / 8] = {};
     HealingFountain fountain;
     DungeonNPCSpawn npcSpawn;
     BellPuzzleState bellPuzzle;
@@ -207,6 +210,8 @@ struct Dungeon {
     bool finalEncounterCleared = false;
     bool finalTreasureLooted = false;
     bool completed = false;
+    // One completed-expedition credit per participating character in this run.
+    uint32_t merchantCreditedControllers = 0;
     };
 
 struct DungeonRubblePlan

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "progression.h"
+#include "town/merchant_demand.h"
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
 #include "character_saves.h"
 #endif
@@ -12,7 +13,10 @@
 namespace
 {
 constexpr uint32_t SAVE_MAGIC = 0x50464D45; // PFME
-constexpr uint8_t SAVE_VERSION = 10;
+constexpr uint8_t SAVE_VERSION = 11;
+constexpr uint8_t PREVIOUS_NAMED_SAVE_VERSION = 10;
+constexpr uint8_t NATIVE_SAVE_VERSION = 12;
+constexpr uint8_t PREVIOUS_NATIVE_SAVE_VERSION = 11;
 constexpr uint8_t PREVIOUS_SAVE_WITHOUT_NAME_VERSION = 9;
 constexpr uint8_t PREVIOUS_ITEM_PROPERTY_SAVE_VERSION = 8;
 constexpr uint8_t FIGHTER_WEAPON_GROUP_SAVE_VERSION = 7;
@@ -40,6 +44,27 @@ struct SavedCharacter
     AbilityID knownAbilities[MAX_KNOWN_ABILITIES];
     SpellLearningData learning;
     uint32_t trainedWeaponGroup;
+    MerchantDemandData merchantDemand;
+};
+
+// Version 10 is the same named character layout without merchant demand.
+struct PreviousNamedSavedCharacter
+{
+    uint32_t magic;
+    uint8_t version;
+    char characterName[CHARACTER_NAME_SIZE];
+    CharacterClass characterClass;
+    uint8_t level;
+    uint32_t xp;
+    AbilityScores abilities;
+    HealthData health;
+    EquipmentData equipment;
+    InventoryData inventory;
+    int16_t currentMP;
+    uint8_t knownAbilityCount;
+    AbilityID knownAbilities[MAX_KNOWN_ABILITIES];
+    SpellLearningData learning;
+    uint32_t trainedWeaponGroup;
 };
 
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
@@ -47,6 +72,11 @@ struct SavedCharacter
 // version-10 layout and migration remain byte-for-byte unchanged.
 struct NativeSavedCharacter {
     SavedCharacter base;
+    ConditionData conditions;
+    ClassAbilityData classAbilities;
+};
+struct PreviousNativeSavedCharacter {
+    PreviousNamedSavedCharacter base;
     ConditionData conditions;
     ClassAbilityData classAbilities;
 };
@@ -138,6 +168,7 @@ struct PreviousSavedCharacter
 };
 
 static_assert(
+    sizeof(SavedCharacter) != sizeof(PreviousNamedSavedCharacter) &&
     sizeof(SavedCharacter) != sizeof(UnnamedSavedCharacter) &&
     sizeof(UnnamedSavedCharacter) != sizeof(FighterDefaultSavedCharacter) &&
     sizeof(FighterDefaultSavedCharacter) != sizeof(CurrentMPSavedCharacter) &&
@@ -518,7 +549,8 @@ bool restoreCharacter(Character& character,
                        const SpellLearningData* savedLearning = nullptr,
                        bool hasSavedWeaponGroup = false,
                        WeaponGroup savedWeaponGroup = WEAPON_GROUP_NONE,
-                       const char* savedName = nullptr)
+                       const char* savedName = nullptr,
+                       const MerchantDemandData* savedDemand = nullptr)
 {
     if (!isValidCharacterData(characterClass, level, health) ||
         !isValidEquipment(equipment) ||
@@ -585,6 +617,15 @@ bool restoreCharacter(Character& character,
             loaded.magic.learning.restsRemaining = 1;
     }
 
+    if (savedDemand != nullptr)
+    {
+        loaded.merchantDemand = *savedDemand;
+        for (uint8_t merchant = 0; merchant < MERCHANT_COUNT; ++merchant)
+            if (!isMerchantDemandOfferValid(static_cast<MerchantKind>(merchant),
+                                            loaded.merchantDemand.offers[merchant]))
+                loaded.merchantDemand.offers[merchant] = MerchantDemandOffer{};
+    }
+
     character = loaded;
     return true;
 }
@@ -612,6 +653,7 @@ bool saveGameWithKey(const Character& character, const char* key)
     saved.trainedWeaponGroup = character.characterClass == CLASS_FIGHTER
         ? static_cast<uint32_t>(getFighterTrainedWeaponGroup(character))
         : static_cast<uint32_t>(WEAPON_GROUP_NONE);
+    saved.merchantDemand = character.merchantDemand;
 
     Preferences preferences;
 
@@ -620,7 +662,7 @@ bool saveGameWithKey(const Character& character, const char* key)
 
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     if(pfme::runtime::accountCharactersEnabled()){
-        NativeSavedCharacter native{};native.base=saved;native.base.version=11;
+        NativeSavedCharacter native{};native.base=saved;native.base.version=NATIVE_SAVE_VERSION;
         native.conditions=character.conditions;native.classAbilities=character.classAbilities;
         const auto bytes=preferences.putBytes(key,&native,sizeof(native));preferences.end();
         return bytes==sizeof(native);
@@ -646,7 +688,7 @@ bool loadGameWithKey(Character& character, const char* key)
     if(savedSize==sizeof(NativeSavedCharacter)){
         NativeSavedCharacter native{};const auto bytes=preferences.getBytes(key,&native,sizeof(native));preferences.end();
         const auto& s=native.base;const auto& c=native.conditions;
-        if(bytes!=sizeof(native)||s.magic!=SAVE_MAGIC||s.version!=11||s.characterName[CHARACTER_NAME_SIZE-1]!='\0'||
+        if(bytes!=sizeof(native)||s.magic!=SAVE_MAGIC||s.version!=NATIVE_SAVE_VERSION||s.characterName[CHARACTER_NAME_SIZE-1]!='\0'||
            !isValidSavedWeaponGroup(s.characterClass,s.trainedWeaponGroup)||
            c.count>MAX_CONDITIONS_PER_CHARACTER||c.timedDamageCount>MAX_TIMED_DAMAGE_EFFECTS||
            c.energyResistanceCount>MAX_ENERGY_RESISTANCES||c.energyProtectionCount>MAX_ENERGY_PROTECTIONS||
@@ -654,9 +696,35 @@ bool loadGameWithKey(Character& character, const char* key)
         for(unsigned i=0;i<c.count;++i)if(!isValidConditionType(c.conditions[i].type))return false;
         Character loaded{};
         if(!restoreCharacter(loaded,s.characterClass,s.level,s.xp,s.abilities,s.health,s.equipment,s.inventory,true,
-            s.currentMP,s.knownAbilities,s.knownAbilityCount,&s.learning,true,static_cast<WeaponGroup>(s.trainedWeaponGroup),s.characterName))return false;
+            s.currentMP,s.knownAbilities,s.knownAbilityCount,&s.learning,true,static_cast<WeaponGroup>(s.trainedWeaponGroup),s.characterName,&s.merchantDemand))return false;
         loaded.conditions=c;
         loaded.classAbilities.channelEnergyCurrent=native.classAbilities.channelEnergyCurrent>loaded.classAbilities.channelEnergyMax?
+            loaded.classAbilities.channelEnergyMax:native.classAbilities.channelEnergyCurrent;
+        character=loaded;return true;
+    }
+    if(savedSize==sizeof(PreviousNativeSavedCharacter)){
+        PreviousNativeSavedCharacter native{};
+        const auto bytes=preferences.getBytes(key,&native,sizeof(native));preferences.end();
+        const auto& s=native.base;const auto& c=native.conditions;
+        if(bytes!=sizeof(native)||s.magic!=SAVE_MAGIC||
+           s.version!=PREVIOUS_NATIVE_SAVE_VERSION||
+           s.characterName[CHARACTER_NAME_SIZE-1]!='\0'||
+           !isValidSavedWeaponGroup(s.characterClass,s.trainedWeaponGroup)||
+           c.count>MAX_CONDITIONS_PER_CHARACTER||
+           c.timedDamageCount>MAX_TIMED_DAMAGE_EFFECTS||
+           c.energyResistanceCount>MAX_ENERGY_RESISTANCES||
+           c.energyProtectionCount>MAX_ENERGY_PROTECTIONS||
+           c.poison.type>POISON_SLOWING_VENOM)return false;
+        for(unsigned i=0;i<c.count;++i)
+            if(!isValidConditionType(c.conditions[i].type))return false;
+        Character loaded{};
+        if(!restoreCharacter(loaded,s.characterClass,s.level,s.xp,s.abilities,
+            s.health,s.equipment,s.inventory,true,s.currentMP,
+            s.knownAbilities,s.knownAbilityCount,&s.learning,true,
+            static_cast<WeaponGroup>(s.trainedWeaponGroup),s.characterName))return false;
+        loaded.conditions=c;
+        loaded.classAbilities.channelEnergyCurrent=
+            native.classAbilities.channelEnergyCurrent>loaded.classAbilities.channelEnergyMax?
             loaded.classAbilities.channelEnergyMax:native.classAbilities.channelEnergyCurrent;
         character=loaded;return true;
     }
@@ -693,6 +761,25 @@ bool loadGameWithKey(Character& character, const char* key)
             saved.knownAbilityCount,
             &saved.learning,
             true,
+            static_cast<WeaponGroup>(saved.trainedWeaponGroup),
+            saved.characterName,
+            &saved.merchantDemand);
+    }
+
+    if (savedSize == sizeof(PreviousNamedSavedCharacter))
+    {
+        PreviousNamedSavedCharacter saved = {};
+        const size_t bytesRead = preferences.getBytes(key, &saved, sizeof(saved));
+        preferences.end();
+        if (bytesRead != sizeof(saved) || saved.magic != SAVE_MAGIC ||
+            saved.version != PREVIOUS_NAMED_SAVE_VERSION ||
+            saved.characterName[CHARACTER_NAME_SIZE - 1] != '\0' ||
+            !isValidSavedWeaponGroup(saved.characterClass,
+                                     saved.trainedWeaponGroup)) return false;
+        return restoreCharacter(character, saved.characterClass, saved.level,
+            saved.xp, saved.abilities, saved.health, saved.equipment,
+            saved.inventory, true, saved.currentMP, saved.knownAbilities,
+            saved.knownAbilityCount, &saved.learning, true,
             static_cast<WeaponGroup>(saved.trainedWeaponGroup),
             saved.characterName);
     }

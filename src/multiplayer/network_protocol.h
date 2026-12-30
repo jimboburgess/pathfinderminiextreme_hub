@@ -25,7 +25,7 @@ constexpr size_t PLAYER_MOVE_REQUEST_PAYLOAD_SIZE = 7;
 constexpr size_t PLAYER_POSITION_PAYLOAD_SIZE = 11;
 constexpr size_t PLAYER_ROOM_CHANGE_PAYLOAD_SIZE = 11;
 constexpr size_t EXPLORATION_ABILITY_COMMAND_PAYLOAD_SIZE = 16;
-constexpr size_t EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE = 7;
+constexpr size_t EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE = 8;
 constexpr size_t EXPLORATION_ACTION_EVENT_PAYLOAD_SIZE = 10;
 constexpr size_t SNAPSHOT_CHUNK_DATA_SIZE = 200;
 constexpr size_t ACTIVITY_ACK_PAYLOAD_SIZE = 11;
@@ -195,18 +195,24 @@ enum class MultiplayerCombatActionType : uint8_t
     ESCAPE_GRAB,
     DISMISS_ILLUSIONS,
     SEVER_HYDRA_HEAD,
-    CAUTERIZE_HYDRA_STUMP
+    CAUTERIZE_HYDRA_STUMP,
+    SEARCH,
+    DISABLE_DEVICE
 };
 
 constexpr uint8_t MULTIPLAYER_COMBAT_MOVE_ACTION_USED = 0x01;
 constexpr uint8_t MULTIPLAYER_COMBAT_STANDARD_ACTION_USED = 0x02;
 constexpr uint8_t MULTIPLAYER_COMBAT_FULL_DEFENSE = 0x04;
 constexpr uint8_t MULTIPLAYER_COMBAT_ACTION_POSE = 0x08;
+constexpr uint8_t MULTIPLAYER_COMBAT_SEARCH_TRAP_FOUND = 0x10;
+constexpr uint8_t MULTIPLAYER_COMBAT_SEARCH_IMPORTANT = 0x20;
 constexpr uint8_t MULTIPLAYER_COMBAT_ACTION_FLAGS_MASK =
     MULTIPLAYER_COMBAT_MOVE_ACTION_USED |
     MULTIPLAYER_COMBAT_STANDARD_ACTION_USED |
     MULTIPLAYER_COMBAT_FULL_DEFENSE |
-    MULTIPLAYER_COMBAT_ACTION_POSE;
+    MULTIPLAYER_COMBAT_ACTION_POSE |
+    MULTIPLAYER_COMBAT_SEARCH_TRAP_FOUND |
+    MULTIPLAYER_COMBAT_SEARCH_IMPORTANT;
 
 enum class MultiplayerCombatEventType : uint8_t
 {
@@ -542,6 +548,9 @@ struct ExplorationAbilityResultPayload
     uint32_t activityID = 0;
     uint16_t actionSequence = 0;
     uint8_t result = 0;
+    // Zero for ordinary abilities and older seven-byte packets. Search uses
+    // one to offer its actor the separate Disable Device action.
+    uint8_t detail = 0;
 };
 
 struct ExplorationActionEventPayload

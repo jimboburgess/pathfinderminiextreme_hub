@@ -157,17 +157,17 @@ const Item itemDatabase[] =
 	// ======================================================
 
 	{ "Torch",             ITEMTYPE_ADVENTURING_GEAR, 0,   1,    1, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Lights dark areas." },
-	{ "Rope (50 ft)",      ITEMTYPE_ADVENTURING_GEAR, 1,  10,   10, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Useful for climbing." },
+	{ "Hemp Rope (50 ft)", ITEMTYPE_ADVENTURING_GEAR, 1,  10,   10, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "A sturdy 50-foot length of hemp rope." },
 	{ "Bedroll",           ITEMTYPE_ADVENTURING_GEAR, 2,   1,    5, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "A comfortable night's sleep." },
-	{ "Rations",           ITEMTYPE_ADVENTURING_GEAR, 3,   5,    2, ICON_MISC, true,  true,  RARITY_COMMON,   THEME_ANY, "Food for adventuring." },
-	{ "Waterskin",         ITEMTYPE_ADVENTURING_GEAR, 4,   1,    4, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Fresh drinking water." },
+	{ "Trail Rations",     ITEMTYPE_ADVENTURING_GEAR, 3,   5,    2, ICON_MISC, true,  true,  RARITY_COMMON,   THEME_ANY, "A day's food for the road." },
+	{ "Waterskin",         ITEMTYPE_ADVENTURING_GEAR, 4,   2,    4, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "A skin filled with drinking water." },
 	{ "Crowbar",           ITEMTYPE_ADVENTURING_GEAR, 5,   2,    5, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Helps pry open objects." },
-	{ "Flint & Steel",     ITEMTYPE_ADVENTURING_GEAR, 6,   1,    0, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Starts fires." },
-	{ "Grappling Hook",    ITEMTYPE_ADVENTURING_GEAR, 7,   1,    4, ICON_MISC, false, false, RARITY_UNCOMMON, THEME_ANY, "Useful with rope." },
+	{ "Flint & Steel",     ITEMTYPE_ADVENTURING_GEAR, 6,   2,    0, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "A striker and flint for starting fires." },
+	{ "Grappling Hook",    ITEMTYPE_ADVENTURING_GEAR, 7,   2,    4, ICON_MISC, false, false, RARITY_UNCOMMON, THEME_ANY, "An iron hook for climbing with rope." },
 	{ "Thieves' Tools",    ITEMTYPE_ADVENTURING_GEAR, 8, 100,    1, ICON_TOOLS, false, false, RARITY_UNCOMMON, THEME_ANY, "Tools for Disable Device checks." },
 	{ "Shovel",            ITEMTYPE_ADVENTURING_GEAR, 9,   2,    8, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "Useful for digging." },
 	{ "Hammer",            ITEMTYPE_ADVENTURING_GEAR,10,   5,    2, ICON_MISC, false, false, RARITY_COMMON,   THEME_ANY, "General-purpose hammer." },
-	{ "Iron Spikes (10)",  ITEMTYPE_ADVENTURING_GEAR,11,   1,    5, ICON_MISC, true,  false, RARITY_COMMON,   THEME_ANY, "Secure doors or climb." },
+	{ "Iron Spikes (10)",  ITEMTYPE_ADVENTURING_GEAR,11,   2,    5, ICON_MISC, true,  false, RARITY_COMMON,   THEME_ANY, "Ten iron spikes for climbing or bracing." },
 
 	// ======================================================
 	// Treasure
@@ -218,6 +218,29 @@ const Item itemDatabase[] =
     { "Widow's Kiss", ITEMTYPE_WEAPON, SHORTSWORD_WEAPON_EFFECT_INDEX, 10, 2, ICON_SWORD, false, false, RARITY_LEGENDARY, THEME_ANY, "A +1 shortsword; criticals may inflict venom (Fort DC 15)." },
     { "Dawnbringer", ITEMTYPE_WEAPON, 21, 12, 5, ICON_HAMMER, false, false, RARITY_LEGENDARY, THEME_ANY, "A +3 warhammer; +2d6 against undead." },
     { "Spectral Touch", ITEMTYPE_WEAPON, SPECTRAL_TOUCH_WEAPON_EFFECT_INDEX, 0, 0, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "An incorporeal touch." },
+
+    // Whole-gp pricing keeps low-cost gear sellable with the existing
+    // half-value merchant rule. No new inventory or currency representation.
+    { "Silk Rope (50 ft)", ITEMTYPE_ADVENTURING_GEAR, 12, 10, 5, ICON_MISC, false, false, RARITY_UNCOMMON, THEME_ANY, "A light, strong 50-foot silk rope." },
+    { "Flask of Oil", ITEMTYPE_ADVENTURING_GEAR, 13, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "Lamp oil in a sealed flask." },
+    { "Candle", ITEMTYPE_ADVENTURING_GEAR, 14, 2, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A short wax candle." },
+    { "Chalk", ITEMTYPE_ADVENTURING_GEAR, 15, 2, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A piece of white marking chalk." },
+    { "Sack", ITEMTYPE_ADVENTURING_GEAR, 16, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "An empty coarse-cloth sack." },
+    { "Bell", ITEMTYPE_ADVENTURING_GEAR, 17, 2, 0, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "A small hand bell with a clear ring." },
+    { "Small Mirror", ITEMTYPE_ADVENTURING_GEAR, 18, 10, 1, ICON_MISC, false, false, RARITY_UNCOMMON, THEME_ANY, "A polished pocket-sized steel mirror." },
+    { "Whetstone", ITEMTYPE_ADVENTURING_GEAR, 19, 2, 1, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "A stone for sharpening metal edges." },
+    { "Ball of Wax", ITEMTYPE_TRADE_GOOD, 0, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A small ball of soft sealing wax." },
+    { "Jar of Honey", ITEMTYPE_TRADE_GOOD, 1, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A stoppered jar of golden honey." },
+    { "Soap", ITEMTYPE_TRADE_GOOD, 2, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A plain bar of washing soap." },
+    { "Twine (50 ft)", ITEMTYPE_TRADE_GOOD, 3, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "Fifty feet of thin utility twine." },
+    { "Needle & Thread", ITEMTYPE_TRADE_GOOD, 4, 2, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A sewing needle with a spool of thread." },
+    { "Flask of Ink", ITEMTYPE_TRADE_GOOD, 5, 8, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A small flask of black writing ink." },
+    { "Garlic", ITEMTYPE_TRADE_GOOD, 6, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A bundle of pungent garlic bulbs." },
+    { "Incense", ITEMTYPE_TRADE_GOOD, 7, 5, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A packet of fragrant incense sticks." },
+    { "Parchment", ITEMTYPE_TRADE_GOOD, 8, 2, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A blank sheet of writing parchment." },
+    { "Empty Glass Flask", ITEMTYPE_TRADE_GOOD, 9, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A clear, stoppered empty glass flask." },
+    { "Fishing Pole", ITEMTYPE_ADVENTURING_GEAR, 20, 2, 2, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "A simple wooden pole for fishing." },
+    { "Fishing Tackle", ITEMTYPE_ADVENTURING_GEAR, 21, 2, 1, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "Hooks, line, floats, and sinkers in a box." },
 
 };
 

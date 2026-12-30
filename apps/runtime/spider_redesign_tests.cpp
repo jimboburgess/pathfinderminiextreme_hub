@@ -36,7 +36,8 @@ void resetRoom(TileType interior = TILE_FLOOR)
     dungeon.roomCount = 1;
     dungeon.entities = dungeon.activeDungeonEntities;
     dungeon.entityCount = 0;
-    dungeon.rooms[0] = DungeonRoom{};
+    const DungeonRoom emptyRoom{};
+    dungeon.rooms[0] = emptyRoom;
     for (int y = 0; y < ROOM_HEIGHT; y++)
         for (int x = 0; x < ROOM_WIDTH; x++)
             dungeon.rooms[0].map.tiles[y][x] =

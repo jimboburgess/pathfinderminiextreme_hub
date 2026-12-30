@@ -24,6 +24,7 @@
 #include "combat.h"
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
+#include "town/merchant_demand.h"
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 #include "map/interaction.h"
@@ -1229,6 +1230,7 @@ void resetDungeonRun(Dungeon& dungeon)
     dungeon.finalEncounterCleared = false;
     dungeon.finalTreasureLooted = false;
     dungeon.completed = false;
+    dungeon.merchantCreditedControllers = 0;
 
     clearActiveDungeonEntities(dungeon);
 
@@ -1261,6 +1263,8 @@ void resetDungeonRun(Dungeon& dungeon)
         dungeon.rooms[roomIndex].bellPuzzle = BellPuzzleState{};
         dungeon.rooms[roomIndex].numberPuzzle = NumberTilePuzzleState{};
         dungeon.rooms[roomIndex].brazierPuzzle = BrazierPuzzleState{};
+        for (uint8_t& collected : dungeon.rooms[roomIndex].searchedLoot)
+            collected = 0;
         dungeon.rooms[roomIndex].north = NO_ROOM;
         dungeon.rooms[roomIndex].east = NO_ROOM;
         dungeon.rooms[roomIndex].south = NO_ROOM;
@@ -1300,7 +1304,19 @@ bool hasResumableDungeon(const Dungeon& dungeon)
 void markDungeonCompletedOnTownReturn(Dungeon& dungeon)
 {
     if (isDungeonRunComplete(dungeon))
+    {
+        uint32_t participant = 1;
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+        if (pfme::runtime::nativeRoomsActive())
+            participant = uint32_t(1) << pfme::runtime::selectedController();
+#endif
+        if ((dungeon.merchantCreditedControllers & participant) == 0) {
+            advanceMerchantDemandsAfterExpedition(player);
+            dungeon.merchantCreditedControllers |= participant;
+            persistMerchantDemandState();
+        }
         dungeon.completed = true;
+    }
 }
 
 

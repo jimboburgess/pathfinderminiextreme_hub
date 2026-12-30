@@ -7,6 +7,11 @@
 
 Dungeon dungeon{};
 
+// Searchable-container loot is exercised in the native Search suite. This
+// isolated furniture fixture has no world-drop pool to release into.
+bool releaseSearchLootOnFurnitureDestruction(
+    DungeonRoom&, DungeonFurnitureInstance&, int, int) { return true; }
+
 void markTileDirty(int, int)
 {
 }

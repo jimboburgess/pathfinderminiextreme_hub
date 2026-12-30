@@ -91,6 +91,48 @@ bool selectDungeonMimicDisguise(Dungeon& dungeon, uint8_t chancePercent)
     return false;
 }
 
+bool isDungeonMimicDisguisedAt(const Dungeon& world, int x, int y)
+{
+    if (world.currentRoom >= world.roomCount || x < 0 || y < 0 ||
+        x >= ROOM_WIDTH || y >= ROOM_HEIGHT) return false;
+    const DungeonFurnitureInstance* furniture =
+        getDungeonFurnitureAt(world.rooms[world.currentRoom], x, y);
+    if (furniture && furniture->mimicDisguised) return true;
+    for (uint8_t i = 0; world.entities && i < world.entityCount; ++i) {
+        const Entity& chest = world.entities[i];
+        if (chest.active && chest.type == ENTITY_CHEST &&
+            chest.mimicDisguised && chest.x == x && chest.y == y)
+            return true;
+    }
+    return false;
+}
+
+bool detectDungeonMimicAt(Dungeon& world, int x, int y,
+                          int perceptionTotal)
+{
+    if (perceptionTotal < MIMIC_SEARCH_DC ||
+        !isDungeonMimicDisguisedAt(world, x, y)) return false;
+    DungeonFurnitureInstance* furniture =
+        getDungeonFurnitureAt(world.rooms[world.currentRoom], x, y);
+    if (furniture && furniture->mimicDisguised) {
+        if (furniture->mimicDetected) return false;
+        furniture->mimicDetected = true;
+    } else {
+        Entity* chest = nullptr;
+        for (uint8_t i = 0; i < world.entityCount; ++i)
+            if (world.entities[i].active &&
+                world.entities[i].type == ENTITY_CHEST &&
+                world.entities[i].mimicDisguised &&
+                world.entities[i].x == x && world.entities[i].y == y) {
+                chest = &world.entities[i]; break;
+            }
+        if (!chest || chest->mimicDetected) return false;
+        chest->mimicDetected = true;
+    }
+    markTileDirty(x, y);
+    return true;
+}
+
 MimicSurpriseResult resolveMimicSurprise(Entity& mimic, Entity& victim,
     int attackRoll, int damageRoll, int grabRoll)
 {
@@ -148,6 +190,8 @@ bool revealDungeonMimicAt(Dungeon& dungeon, Entity& actor, int x, int y)
         return false;
     const DungeonFurnitureType disguise = furniture != nullptr
         ? furniture->type : FURNITURE_NONE;
+    const bool wasDetected = chest != nullptr
+        ? chest->mimicDetected : furniture->mimicDetected;
     const char* object = chest != nullptr ? "treasure chest" :
         getDungeonFurnitureDefinition(disguise)->name;
     const bool combatWasActive = combat.active || isMultiplayerCombatActive();
@@ -190,9 +234,12 @@ bool revealDungeonMimicAt(Dungeon& dungeon, Entity& actor, int x, int y)
         return true;
     }
     startCombat();
-    const MimicSurpriseResult surprise = resolveMimicSurprise(*mimic, actor,
-        rollDie(20), rollDie(8), rollDie(20));
+    const MimicSurpriseResult surprise = wasDetected ? MimicSurpriseResult{} :
+        resolveMimicSurprise(*mimic, actor,
+            rollDie(20), rollDie(8), rollDie(20));
     announceReveal(object);
+    if (wasDetected)
+        setSharedGameMessage("You spot the Mimic before it can surprise you!");
     if (surprise.attempted) {
         char message[80];
         snprintf(message, sizeof(message),

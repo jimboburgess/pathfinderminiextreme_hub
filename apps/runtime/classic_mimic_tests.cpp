@@ -42,9 +42,10 @@ void resetRoom(RoomType type = ROOM_EMPTY) {
     dungeon.encounterTheme = ENCOUNTER_SPIDER;
     dungeon.encounterLevel = 6;
     dungeon.treasureRoom = type == ROOM_TREASURE ? 1 : NO_ROOM;
-    dungeon.rooms[0] = DungeonRoom{};
+    const DungeonRoom emptyRoom{};
+    dungeon.rooms[0] = emptyRoom;
     dungeon.rooms[0].type = ROOM_ENTRANCE;
-    dungeon.rooms[1] = DungeonRoom{};
+    dungeon.rooms[1] = emptyRoom;
     dungeon.roomRuntime[1].initialized = true;
     dungeon.roomRuntime[1].persistenceReady = false;
     dungeon.rooms[1].type = type;

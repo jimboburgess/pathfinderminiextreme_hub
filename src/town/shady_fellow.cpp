@@ -4,6 +4,9 @@
 #include "input/menu.h"
 #include "input/buttons.h"
 #include "audio/audio.h"
+#include "graphics/messagelog.h"
+#include "merchant_demand.h"
+#include "shop.h"
 #include <cstdio>
 
 ShadyResult buyShadyMasterwork(Character& buyer, ItemID id) {
@@ -53,6 +56,7 @@ const MenuItem rootRows[] = {
     {"Enhance Weapon", "Choose one weapon.", MENU_SHADY_WEAPON, nullptr, MENU_CLASS_ALL},
     {"Enhance Armor", "Choose one suit of armor.", MENU_SHADY_ARMOR, nullptr, MENU_CLASS_ALL},
     {"Enhance Shield", "Choose one shield.", MENU_SHADY_SHIELD, nullptr, MENU_CLASS_ALL},
+    {"Sell", "Sell carried items, including requested equipment.", MENU_SHADY_SELL, nullptr, MENU_CLASS_ALL},
     {"Leave", "Return to town.", MENU_SHADY_LEAVE, nullptr, MENU_CLASS_ALL}
 };
 const MenuItem confirmRows[] = {
@@ -71,7 +75,10 @@ void say(ShadyResult result) {
     snprintf(status, sizeof(status), "%s", words); refresh();
     playSound(result == ShadyResult::SUCCESS ? SoundEffect::ITEM_PICKUP : SoundEffect::ERROR);
 }
-void returnRoot() { openShadyFellow(); }
+void returnRoot() {
+    root = {"Shady Fellow", rootRows, 6, gold, status};
+    refresh(); openMenu(&root);
+}
 bool eligible(ItemInstance item) {
     if (!isValidItemInstance(item) || !isMasterworkEquipment(item)) return false;
     const Item* data = getItem(item.itemID);
@@ -96,8 +103,17 @@ void addUpgrade(const ItemInstance& candidate) {
 bool isShadyFellowRootMenu(const Menu* menu) { return menu == &root; }
 
 void openShadyFellow() {
-    root = {"Shady Fellow", rootRows, 5, gold, status};
-    snprintf(status, sizeof(status), "Quiet work. Fair prices."); refresh(); openMenu(&root);
+    const bool initialized = ensureMerchantDemands(player);
+    if (initialized && !persistMerchantDemandState())
+        snprintf(status, sizeof(status), "Offer could not be saved.");
+    else
+        snprintf(status, sizeof(status), "Quiet work. Fair prices.");
+    returnRoot();
+    char dialogue[128];
+    formatMerchantDemandDialogue(player, MERCHANT_SHADY,
+                                 static_cast<uint8_t>(random(3)),
+                                 dialogue, sizeof(dialogue));
+    setGameMessage(dialogue);
 }
 void shadyBuyMenu() {
     buys = {"Masterwork", buyRows, 0, gold, status};

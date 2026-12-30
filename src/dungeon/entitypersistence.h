@@ -16,7 +16,8 @@ enum PersistentEntityFlag : uint8_t
     PERSISTENT_MONSTER_AWARE = 1 << 1,
     PERSISTENT_MONSTER_REVEALED = 1 << 2,
     PERSISTENT_MONSTER_HAS_LAST_KNOWN = 1 << 3,
-    PERSISTENT_ITEM_DROP = 1 << 4
+    PERSISTENT_ITEM_DROP = 1 << 4,
+    PERSISTENT_CHEST_MIMIC_DETECTED = 1 << 6
 };
 
 struct PersistentMonsterState

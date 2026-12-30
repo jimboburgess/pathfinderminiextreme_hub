@@ -88,6 +88,13 @@ void setGameMessage(const char* message)
 {
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     if(pfme::runtime::nativeRoomsActive() && pfme::runtime::broadcastNativeMessage(message))return;
+#endif
+    setLocalGameMessage(message);
+}
+
+void setLocalGameMessage(const char* message)
+{
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     if(pfme::runtime::nativeRoomsActive())pfme::runtime::recordBrowserMessage(
         pfme::runtime::selectedController(),message);
 #endif

@@ -83,6 +83,7 @@ extern const uint16_t treeTile[16 * 16];
 extern const uint16_t dungeonWallTiles[4][3][16 * 16];
 extern const uint16_t dungeonFloorTiles[4][6][16 * 16];
 extern const uint16_t dungeonRubble16x16[16 * 16];
+extern const uint16_t dungeonRubbleVariation16x16[2][16 * 16];
 extern const uint16_t dungeonSpikes16x16[16 * 16];
 extern const uint16_t dungeonPillar16x16[16 * 16];
 extern const uint16_t dungeonStatue16x16[16 * 16];

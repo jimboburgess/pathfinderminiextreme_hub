@@ -41,6 +41,27 @@ struct LootQualityWeights
     uint8_t weights[LOOT_QUALITY_COUNT];
 };
 
+// Shared ordinary-goods pools can also supply future environmental loot.
+enum MundaneLootPool : uint8_t {
+    MUNDANE_LOOT_NONE,
+    MUNDANE_LOOT_GOBLINOID,
+    MUNDANE_LOOT_CRYPT,
+    MUNDANE_LOOT_ABERRATION_VICTIMS,
+    MUNDANE_LOOT_CAVERN_REMAINS,
+    MUNDANE_LOOT_CRATE,
+    MUNDANE_LOOT_BARREL,
+    MUNDANE_LOOT_RUBBLE,
+    MUNDANE_LOOT_LOST_SUPPLIES
+};
+
+MundaneLootPool mundaneLootPoolForMonster(const Monster& monster, MonsterID id);
+ItemID rollMundaneLoot(MundaneLootPool pool);
+// Stable selection for hidden environmental contents. The caller supplies a
+// run/room/tile-derived roll rather than advancing the global RNG on search.
+ItemID selectMundaneLoot(MundaneLootPool pool, uint32_t roll);
+// Environmental containers roll occupancy separately from the item mix.
+ItemID selectMundaneLootAvailable(MundaneLootPool pool, uint32_t roll);
+
 // Deterministic/tunable quality API. Each returned row totals 100.
 const LootQualityWeights& getLootQualityWeights(uint8_t characterLevel,
                                                 LootSource source);

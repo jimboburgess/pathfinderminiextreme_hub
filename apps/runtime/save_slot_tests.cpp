@@ -260,7 +260,7 @@ int main()
               "explicit yes overwrites occupied slot");
 
         closeMenu();
-        player = {};
+        player = Character{};
         gameState = GAME_START;
         needsRedraw = true;
         pfme::runtime::releaseInputs();

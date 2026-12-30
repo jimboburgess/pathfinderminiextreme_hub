@@ -1,4 +1,5 @@
 #include "display.h"
+#include "map/search.h"
 
 #include <Arduino.h>
 #include <Adafruit_GFX.h>
@@ -479,7 +480,7 @@ static void drawMoveCursor()
         cursorY * TILE_SIZE,
         TILE_SIZE,
         TILE_SIZE,
-        ST77XX_WHITE);
+        isTileActionTargeting() ? ST77XX_YELLOW : ST77XX_WHITE);
 }
 
 void drawMapCursor()
@@ -788,7 +789,7 @@ void redrawDungeonTile(int x, int y)
                 y * TILE_SIZE,
                 TILE_SIZE,
                 TILE_SIZE,
-                ST77XX_WHITE);
+                isTileActionTargeting() ? ST77XX_YELLOW : ST77XX_WHITE);
         }
     }
 }
@@ -1035,7 +1036,8 @@ void redrawForestTile(int x, int y)
         if (cursorX == x && cursorY == y)
         {
             tft.drawRect(x * TILE_SIZE, y * TILE_SIZE,
-                         TILE_SIZE, TILE_SIZE, ST77XX_WHITE);
+                         TILE_SIZE, TILE_SIZE,
+                         isTileActionTargeting() ? ST77XX_YELLOW : ST77XX_WHITE);
         }
     }
 }
@@ -1340,6 +1342,15 @@ void drawEntity(const Entity& entity)
         }
     }
     drawActiveTurnOutline(entity);
+
+    if (entity.type == ENTITY_CHEST && entity.mimicDetected) {
+        const int x = entity.x * TILE_SIZE, y = entityDrawY;
+        constexpr uint16_t marker = 0xF4A5;
+        tft.drawLine(x + 2, y + 2, x + 5, y + 2, marker);
+        tft.drawLine(x + 2, y + 2, x + 2, y + 5, marker);
+        tft.drawLine(x + 10, y + 13, x + 13, y + 13, marker);
+        tft.drawLine(x + 13, y + 10, x + 13, y + 13, marker);
+    }
 
     if (isAbolethImage(entity)) {
         const uint16_t shimmer = ((millis()/300)&1) ? 0xB0BF : 0x787F;

@@ -12,8 +12,8 @@ const TrapDefinition SPIKE_PLATE_DEFINITION = {
     TRAP_SPIKE_PLATE,
     "pressure plate",
     1,  // minimumLevel
-    12, // basePerceptionDC
-    14, // baseDisableDC
+    19, // basePerceptionDC: 20 at introductory trap level
+    19, // baseDisableDC
     8,  // baseHP
     2,  // hardness
     DAMAGE_PIERCING,
@@ -23,11 +23,11 @@ const TrapDefinition SPIKE_PLATE_DEFINITION = {
     ABILITY_NONE
 };
 const TrapDefinition ARROW_DEFINITION = {
-    TRAP_ARROW, "arrow trap", 1, 13, 15, 10, 2,
+    TRAP_ARROW, "arrow trap", 1, 20, 20, 10, 2,
     DAMAGE_PIERCING, 1, 8, SAVE_REFLEX, ABILITY_NONE
 };
 const TrapDefinition POISON_DART_DEFINITION = {
-    TRAP_POISON_DART, "dart trap", 1, 14, 16, 8, 2,
+    TRAP_POISON_DART, "dart trap", 1, 21, 21, 8, 2,
     DAMAGE_PIERCING, 1, 1, SAVE_REFLEX, ABILITY_NONE
 };
 const TrapDefinition FIRE_DEFINITION = {TRAP_FIRE, "fire trap", 3, 14, 16, 12, 3, DAMAGE_FIRE, 2, 6, SAVE_REFLEX, ABILITY_NONE};
@@ -39,7 +39,7 @@ const TrapDefinition WEB_DEFINITION = {TRAP_WEB, "web trap", 3, 15, 17, 10, 2, D
 const TrapDefinition SLEEP_DEFINITION = {TRAP_SLEEP, "sleep trap", 1, 14, 16, 8, 2, DAMAGE_NONE, 0, 0, SAVE_WILL, ABILITY_SLEEP};
 const TrapDefinition COLOR_SPRAY_DEFINITION = {TRAP_COLOR_SPRAY, "color spray trap", 2, 14, 16, 8, 2, DAMAGE_NONE, 0, 0, SAVE_WILL, ABILITY_COLOR_SPRAY};
 const TrapDefinition COLLAPSING_PIT_DEFINITION = {
-    TRAP_COLLAPSING_PIT, "collapsing pit", 1, 13, 15, 12, 3,
+    TRAP_COLLAPSING_PIT, "collapsing pit", 1, 20, 20, 12, 3,
     DAMAGE_BLUDGEONING, 1, 6, SAVE_REFLEX, ABILITY_NONE};
 
 uint8_t clampTrapLevel(int level)
@@ -54,6 +54,14 @@ uint8_t clampTrapLevel(int level)
 uint8_t effectiveTrapLevel(const TrapInstance& trap)
 {
     return clampTrapLevel(trap.level);
+}
+
+uint8_t magicalTrapSpellLevel(const TrapInstance& trap)
+{
+    const Ability* ability = getAbility(getTrapAbilityID(trap));
+    if (ability != nullptr) return ability->level;
+    // Elemental emitters have no AbilityID; use their existing difficulty tier.
+    return trap.id == TRAP_ELECTRIC || trap.id == TRAP_ACID ? 3 : 2;
 }
 
 uint8_t clampToByte(unsigned value)
@@ -169,6 +177,11 @@ bool isSpellTrap(const TrapInstance& trap)
     return getTrapAbilityID(trap) != ABILITY_NONE;
 }
 
+bool isMagicalTrap(const TrapInstance& trap)
+{
+    return isSpellTrap(trap) || isElementalTrap(trap);
+}
+
 bool buildEnvironmentalAbilityContext(
     const TrapInstance& trap,
     EnvironmentalAbilityContext& context)
@@ -250,6 +263,8 @@ uint8_t getTrapPerceptionDC(const TrapInstance& trap)
     const TrapDefinition* definition = getTrapDefinition(trap.id);
     if (definition == nullptr)
         return 0;
+    if (isMagicalTrap(trap))
+        return static_cast<uint8_t>(25u + magicalTrapSpellLevel(trap));
 
     return clampToByte(
         static_cast<unsigned>(definition->basePerceptionDC) +
@@ -261,6 +276,8 @@ uint8_t getTrapDisableDC(const TrapInstance& trap)
     const TrapDefinition* definition = getTrapDefinition(trap.id);
     if (definition == nullptr)
         return 0;
+    if (isMagicalTrap(trap))
+        return static_cast<uint8_t>(25u + magicalTrapSpellLevel(trap));
 
     return clampToByte(
         static_cast<unsigned>(definition->baseDisableDC) +
@@ -574,12 +591,26 @@ TrapVisualState getTrapVisualState(const TrapInstance& trap)
     return TRAP_VISUAL_HIDDEN;
 }
 
+bool isTrapVisibleToParty(const TrapInstance& trap)
+{
+    return trap.id != TRAP_NONE &&
+        getTrapVisualState(trap) != TRAP_VISUAL_HIDDEN;
+}
+
 TrapDiscoveryResult attemptManualTrapDiscovery(
     TrapInstance& trap,
     int perceptionTotal)
 {
     return attemptTrapDiscovery(
         trap, perceptionTotal, trap.manualPerceptionAttempted);
+}
+
+TrapDiscoveryResult attemptTargetedTrapDiscovery(
+    TrapInstance& trap,
+    int perceptionTotal)
+{
+    bool attemptedThisSearch = false;
+    return attemptTrapDiscovery(trap, perceptionTotal, attemptedThisSearch);
 }
 
 TrapDiscoveryResult attemptRogueTrapDiscovery(

@@ -429,7 +429,7 @@ void testShadyFellow() {
     tap(0, "a");
     if (!menuState.isOpen) tap(0, "a");
     check(menuState.isOpen && std::string(menuState.menuStack[0]->title) == "Shady Fellow" &&
-          menuState.menuStack[0]->itemCount == 5, "merchant dialogue root");
+          menuState.menuStack[0]->itemCount == 6, "merchant dialogue root");
     shadySelectMenu(0);
     check(std::string(menuState.menuStack[menuState.depth - 1]->title) == "Choose Item",
           "weapon selection menu");

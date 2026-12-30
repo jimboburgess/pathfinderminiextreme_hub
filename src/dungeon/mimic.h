@@ -6,6 +6,9 @@ struct Dungeon;
 struct Entity;
 
 constexpr uint8_t DUNGEON_MIMIC_REPLACEMENT_CHANCE_PERCENT = 5;
+// Close inspection uses a fixed DC adapted from the PF1e Mimic's +30
+// Disguise bonus while imitating an object.
+constexpr uint8_t MIMIC_SEARCH_DC = 30;
 
 // Called once after all room furniture and puzzle rewards are generated.
 bool selectDungeonMimicDisguise(Dungeon& dungeon,
@@ -24,6 +27,9 @@ MimicSurpriseResult resolveMimicSurprise(Entity& mimic, Entity& victim,
 // Resolves a single adjacent disguised object on the authoritative host.
 bool revealDungeonMimicAt(Dungeon& dungeon, Entity& actor, int x, int y);
 bool revealNearbyDungeonMimic(Dungeon& dungeon, Entity& actor);
+bool isDungeonMimicDisguisedAt(const Dungeon& dungeon, int x, int y);
+bool detectDungeonMimicAt(Dungeon& dungeon, int x, int y,
+                          int perceptionTotal);
 
 // Transfers a guarded chest's original reward back into the ordinary chest
 // once its Mimic dies. Called from the one-time defeat transition.

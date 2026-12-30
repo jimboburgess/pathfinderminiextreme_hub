@@ -48,6 +48,7 @@
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 #include "map/playermovement.h"
+#include "map/search.h"
 #include "multiplayer_session.h"
 
 #ifndef MULTIPLAYER_DEBUG
@@ -64,6 +65,10 @@
 
 namespace
 {
+// Reuse the reliable exploration command envelope for a non-spell Search.
+// This value is outside the AbilityID registry and is intercepted by the host.
+constexpr uint16_t EXPLORATION_SEARCH_ACTION_ID = 0xfffeu;
+constexpr uint16_t EXPLORATION_DISABLE_ACTION_ID = 0xfffdu;
 constexpr uint32_t INVITE_RETRY_MS = 750;
 constexpr uint32_t INVITE_TIMEOUT_MS = 8000;
 constexpr uint32_t TRAVEL_RESPONSE_RETRY_MS = 750;
@@ -196,6 +201,7 @@ struct ExplorationAbilityNetworkState
     uint8_t hasSequenceMask = 0;
     uint8_t resultReadyMask = 0;
     uint8_t lastResult[MAX_MULTIPLAYER_PLAYERS] = {};
+    uint8_t lastDetail[MAX_MULTIPLAYER_PLAYERS] = {};
     uint16_t lastActionEvent[MAX_MULTIPLAYER_PLAYERS] = {};
     uint8_t hasActionEventMask = 0;
     uint8_t retryCount = 0;
@@ -1048,15 +1054,15 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     BufferWriter writer(destination, capacity);
-    if (!writer.u8(2)) return false;
+    if (!writer.u8(3)) return false;
 
     uint8_t trapCount = 0;
     for (const TrapInstance& trap : room.traps)
-        if (trap.id != TRAP_NONE) ++trapCount;
+        if (isTrapVisibleToParty(trap)) ++trapCount;
     if (!writer.u8(trapCount)) return false;
     for (const TrapInstance& trap : room.traps)
     {
-        if (trap.id == TRAP_NONE) continue;
+        if (!isTrapVisibleToParty(trap)) continue;
         const uint8_t flags =
             (trap.discovered ? 1 : 0) | (trap.disabled ? 2 : 0) |
             (trap.triggered ? 4 : 0) | (trap.charging ? 8 : 0) |
@@ -1098,7 +1104,8 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
         if (!writer.u8(static_cast<uint8_t>(furniture.type)) ||
             !writer.u8(static_cast<uint8_t>(furniture.x)) ||
             !writer.u8(static_cast<uint8_t>(furniture.y)) ||
-            !writer.u16(static_cast<uint16_t>(furniture.hp))) return false;
+            !writer.u16(static_cast<uint16_t>(furniture.hp)) ||
+            !writer.u8(furniture.mimicDetected ? 1 : 0)) return false;
     }
 
     if (!writer.u8(static_cast<uint8_t>(room.fountain.x)) ||
@@ -1179,7 +1186,8 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
     BufferReader reader(source, size);
     uint8_t version = 0;
     uint8_t count = 0;
-    if (!reader.u8(version) || version != 2 || !reader.u8(count) ||
+    if (!reader.u8(version) || (version != 2 && version != 3) ||
+        !reader.u8(count) ||
         count > MAX_TRAPS_PER_ROOM) return false;
     for (TrapInstance& trap : room.traps) trap = TrapInstance{};
     for (uint8_t index = 0; index < count; ++index)
@@ -1252,12 +1260,16 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
         uint8_t x = 0;
         uint8_t y = 0;
         uint16_t hp = 0;
+        uint8_t furnitureFlags = 0;
         if (!reader.u8(type) || !reader.u8(x) || !reader.u8(y) ||
-            !reader.u16(hp) || type > FURNITURE_WOODEN_DRAWERS) return false;
+            !reader.u16(hp) ||
+            (version >= 3 && !reader.u8(furnitureFlags)) ||
+            type > FURNITURE_WOODEN_DRAWERS || furnitureFlags > 1) return false;
         room.furniture[index].type = static_cast<DungeonFurnitureType>(type);
         room.furniture[index].x = static_cast<int8_t>(x);
         room.furniture[index].y = static_cast<int8_t>(y);
         room.furniture[index].hp = static_cast<int16_t>(hp);
+        room.furniture[index].mimicDetected = (furnitureFlags & 1) != 0;
         const DungeonFurnitureDefinition* definition =
             getDungeonFurnitureDefinition(room.furniture[index].type);
         if (definition == nullptr || x >= ROOM_WIDTH || y >= ROOM_HEIGHT)
@@ -1507,7 +1519,8 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
             subtype = static_cast<uint16_t>(entity.npcID);
         else if (entity.type == ENTITY_CHEST)
             flags = (entity.locked ? 1 : 0) | (entity.opened ? 2 : 0) |
-                ((entity.loot.itemCount > 0 || entity.loot.gold > 0) ? 4 : 0);
+                ((entity.loot.itemCount > 0 || entity.loot.gold > 0) ? 4 : 0) |
+                ((entity.mimicDisguised && entity.mimicDetected) ? 16 : 0);
         if (isAbolethImage(entity)) flags |= 8;
         if (!writer.u8(static_cast<uint8_t>(entity.type)) ||
             !writer.u8(entity.x) || !writer.u8(entity.y) ||
@@ -1652,6 +1665,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         {
             entity->locked = (flags & 1) != 0;
             entity->opened = (flags & 2) != 0;
+            entity->mimicDetected = (flags & 16) != 0;
             entity->sprite = entity->opened
                 ? ((flags & 4) != 0 ? chestopenwith : chestopenwithout)
                 : chestclosed;
@@ -3826,8 +3840,22 @@ void processCombatEvent(
     }
     multiplayerCombat->lastEventSequence = event.eventSequence;
     multiplayerCombat->hasEventSequence = true;
+    MultiplayerCombatActionRequestPayload pendingAction{};
+    const bool pendingSearch = multiplayerCombat->pendingPacketType ==
+            NetworkPacketType::COMBAT_ACTION_REQUEST &&
+        multiplayerCombat->pendingSize != 0 &&
+        decodeMultiplayerCombatActionRequest(multiplayerCombat->pendingBytes,
+            multiplayerCombat->pendingSize, pendingAction) &&
+        pendingAction.action == MultiplayerCombatActionType::SEARCH;
+    // Unrelated events must not discard the selected Search tile before its
+    // authoritative result can offer a separate disarm action.
+    const bool ownActionResult =
+        event.eventType == MultiplayerCombatEventType::ACTION_RESULT &&
+        event.actor.kind == MultiplayerCombatantKind::PLAYER &&
+        event.actor.playerID == runtime.localPlayerID;
     if (multiplayerCombat->pendingPacketType ==
-        NetworkPacketType::COMBAT_ACTION_REQUEST)
+            NetworkPacketType::COMBAT_ACTION_REQUEST &&
+        (!pendingSearch || ownActionResult))
     {
         multiplayerCombat->pendingSize = 0;
         multiplayerCombat->retryCount = 0;
@@ -3854,6 +3882,16 @@ void processCombatEvent(
         event.actor.roomID < NETWORK_MAX_DUNGEON_ROOMS)
         runtime.roomRevisions[event.actor.roomID] = event.roomRevision;
     if (event.textLength > 0) setGameMessage(event.text);
+    if (pendingSearch && event.actor.kind == MultiplayerCombatantKind::PLAYER &&
+        event.actor.playerID == runtime.localPlayerID &&
+        (event.actionFlags & MULTIPLAYER_COMBAT_SEARCH_TRAP_FOUND))
+        offerDisarmForTile(pendingAction.targetX, pendingAction.targetY);
+    else if (pendingSearch &&
+        event.actor.kind == MultiplayerCombatantKind::PLAYER &&
+        event.actor.playerID == runtime.localPlayerID &&
+        (event.actionFlags & MULTIPLAYER_COMBAT_SEARCH_IMPORTANT) == 0)
+        presentLocalSearchObservationAt(
+            pendingAction.targetX, pendingAction.targetY);
     if (packetType == NetworkPacketType::COMBAT_END ||
         event.eventType == MultiplayerCombatEventType::COMBAT_ENDED)
     {
@@ -4308,7 +4346,8 @@ bool emitCombatEvent(
     const MultiplayerCombatantRef& actor,
     const MultiplayerCombatantRef& target,
     const char* message,
-    bool actionPose = false)
+    bool actionPose = false,
+    uint8_t additionalFlags = 0)
 {
     MultiplayerCombatEventPayload event{};
     event.activityID = runtime.activityID;
@@ -4331,6 +4370,7 @@ bool emitCombatEvent(
         event.actionFlags |= MULTIPLAYER_COMBAT_FULL_DEFENSE;
     if (actionPose)
         event.actionFlags |= MULTIPLAYER_COMBAT_ACTION_POSE;
+    event.actionFlags |= additionalFlags;
     fillCombatEventState(event, actor, true);
     fillCombatEventState(event, target, false);
     if (runtime.type == MultiplayerActivityType::DUNGEON &&
@@ -5449,12 +5489,14 @@ bool resolveMultiplayerAbility(
 void completeExplorationAbility(
     PlayerID sender,
     uint16_t actionSequence,
-    AbilityResult result)
+    AbilityResult result,
+    uint8_t detail = 0)
 {
     if (!isValidPlayerID(sender) || multiplayerCombat == nullptr) return;
     ExplorationAbilityNetworkState& state =
         multiplayerCombat->explorationAbility;
     state.lastResult[sender] = static_cast<uint8_t>(result);
+    state.lastDetail[sender] = detail;
     state.resultReadyMask |= playerBit(sender);
     if (sender == HOST_PLAYER_ID)
     {
@@ -5466,6 +5508,7 @@ void completeExplorationAbility(
     payload.activityID = runtime.activityID;
     payload.actionSequence = actionSequence;
     payload.result = static_cast<uint8_t>(result);
+    payload.detail = detail;
     uint8_t bytes[EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE] = {};
     size_t size = 0;
     if (encodeExplorationAbilityResult(
@@ -5530,6 +5573,53 @@ void resolveAuthoritativeExplorationAbility(
         restoreHostDungeonRoom();
         completeExplorationAbility(
             sender, command.actionSequence, ABILITY_RESULT_INVALID_CASTER);
+        return;
+    }
+    if (command.abilityID == EXPLORATION_SEARCH_ACTION_ID ||
+        command.abilityID == EXPLORATION_DISABLE_ACTION_ID)
+    {
+        // The unused damage-type byte carries the room selected by the
+        // requester. A delayed command must not search a newer room.
+        if (command.damageType != actorRef.roomID) {
+            restoreHostDungeonRoom();
+            completeExplorationAbility(
+                sender, command.actionSequence, ABILITY_RESULT_INVALID_TARGET);
+            return;
+        }
+        const bool searching = command.abilityID == EXPLORATION_SEARCH_ACTION_ID;
+        const SearchOutcome found = searching ? resolveAuthoritativeSearchTile(
+            *actor, command.targetX, command.targetY,
+            SearchRolls{rollDie(20), rollDie(20), rollDie(20)}) :
+            SearchOutcome{};
+        const DisableResult disabled = !searching ?
+            resolveAuthoritativeDisableDeviceTile(
+                *actor, command.targetX, command.targetY, rollDie(20)) :
+            DisableResult::INVALID;
+        if ((searching && found.result == SearchResult::INVALID) ||
+            (!searching && (disabled == DisableResult::INVALID ||
+                            disabled == DisableResult::INACTIVE))) {
+            restoreHostDungeonRoom();
+            completeExplorationAbility(
+                sender, command.actionSequence, ABILITY_RESULT_INVALID_TARGET);
+            return;
+        }
+        if (!searching && disabled == DisableResult::RESTRICTED) {
+            restoreHostDungeonRoom();
+            completeExplorationAbility(
+                sender, command.actionSequence, ABILITY_RESULT_SUCCESS);
+            return;
+        }
+        refreshHostParticipantCharacters();
+        const uint8_t roomID = actorRef.roomID;
+        saveCombatRoomAndRestoreHost(roomID);
+        scheduleRoomRefreshForClients(roomID);
+        publishExplorationActionEvent(actorRef, command.actionSequence);
+        completeExplorationAbility(
+            sender, command.actionSequence, ABILITY_RESULT_SUCCESS,
+            uint8_t((found.discoveredTrap != TRAP_NONE ? 1 : 0) |
+                (searchHasImportantResult(found) ? 2 : 0)));
+        if (sender == HOST_PLAYER_ID && found.discoveredTrap != TRAP_NONE)
+            offerDisarmForTile(command.targetX, command.targetY);
         return;
     }
     if (ability == nullptr || !isAbilitySupported(abilityID) ||
@@ -5679,7 +5769,8 @@ void processExplorationAbilityCommand(
             if ((state.resultReadyMask & playerBit(sender)) != 0)
                 completeExplorationAbility(
                     sender, command.actionSequence,
-                    static_cast<AbilityResult>(state.lastResult[sender]));
+                    static_cast<AbilityResult>(state.lastResult[sender]),
+                    state.lastDetail[sender]);
             return;
         }
         if (!isNewerMovementSequence(
@@ -5707,12 +5798,23 @@ void processExplorationAbilityResult(
         result.activityID != runtime.activityID ||
         result.actionSequence != state.pendingSequence ||
         result.result > ABILITY_RESULT_MAP_EFFECT_LIMIT) return;
+    ExplorationAbilityCommandPayload requested{};
+    const bool wasSearch = decodeExplorationAbilityCommand(
+        state.pendingBytes, state.pendingSize, requested) &&
+        requested.abilityID == EXPLORATION_SEARCH_ACTION_ID;
     state.pendingSize = 0;
     state.retryCount = 0;
     const AbilityResult abilityResult =
         static_cast<AbilityResult>(result.result);
     if (abilityResult != ABILITY_RESULT_SUCCESS)
         setGameMessage(getAbilityResultMessage(abilityResult));
+    else if (wasSearch) {
+        if (result.detail & 1)
+            offerDisarmForTile(requested.targetX, requested.targetY);
+        else if ((result.detail & 2) == 0)
+            presentLocalSearchObservationAt(
+                requested.targetX, requested.targetY);
+    }
 }
 
 void processExplorationActionEvent(
@@ -5755,7 +5857,9 @@ bool processAuthoritativeCombatAction(
          request.action == MultiplayerCombatActionType::RANGED_ATTACK ||
          request.action == MultiplayerCombatActionType::CAST_ABILITY ||
          request.action == MultiplayerCombatActionType::ESCAPE_GRAB ||
-         request.action == MultiplayerCombatActionType::DISMISS_ILLUSIONS) &&
+         request.action == MultiplayerCombatActionType::DISMISS_ILLUSIONS ||
+         request.action == MultiplayerCombatActionType::SEARCH ||
+         request.action == MultiplayerCombatActionType::DISABLE_DEVICE) &&
         currentSlot.standardActionUsed)
         return false;
     if (request.action == MultiplayerCombatActionType::FULL_DEFENSE &&
@@ -5868,6 +5972,91 @@ bool processAuthoritativeCombatAction(
                 MultiplayerCombatantRef{},result>0
                     ? "Aboleth illusions are dispelled!"
                     : "The Aboleth illusions remain.",true);
+        }
+        case MultiplayerCombatActionType::SEARCH:
+        {
+            if (!prepareCombatantRoom(request.actor)) return false;
+            Entity* actor = resolveVisibleCombatant(request.actor);
+            if (!actor || !canCharacterAct(actor->character)) {
+                restoreHostDungeonRoom();
+                return false;
+            }
+            const SearchOutcome found = resolveAuthoritativeSearchTile(
+                *actor, request.targetX, request.targetY,
+                SearchRolls{rollDie(20), rollDie(20), rollDie(20)});
+            if (found.result == SearchResult::INVALID) {
+                restoreHostDungeonRoom();
+                return false;
+            }
+            MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+                multiplayerCombat->currentTurnIndex];
+            slot.standardActionUsed = true;
+            actor->turn.standardActionUsed = true;
+            copyCharacterToNetwork(sender, actor->character,
+                                   participantCharacter(sender));
+            char message[SHARED_MESSAGE_TEXT_SIZE] = {};
+            if (searchHasImportantResult(found))
+                formatSearchOutcomeMessage(found, message, sizeof(message));
+            else snprintf(message, sizeof(message), "%s searches nearby.",
+                          combatantDisplayName(request.actor, actor));
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            scheduleRoomRefreshForClients(request.actor.roomID);
+            if (shouldAdvanceAfterStandardAction(slot.moveActionUsed))
+                advanceMultiplayerTurn();
+            const bool emitted = emitCombatEvent(
+                NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                MultiplayerCombatantRef{}, message, true,
+                uint8_t((found.discoveredTrap != TRAP_NONE
+                    ? MULTIPLAYER_COMBAT_SEARCH_TRAP_FOUND : 0) |
+                    (searchHasImportantResult(found)
+                    ? MULTIPLAYER_COMBAT_SEARCH_IMPORTANT : 0)));
+            if (sender == HOST_PLAYER_ID &&
+                !searchHasImportantResult(found))
+                presentLocalSearchObservationAt(
+                    request.targetX, request.targetY);
+            if (sender == HOST_PLAYER_ID && found.discoveredTrap != TRAP_NONE)
+                offerDisarmForTile(request.targetX, request.targetY);
+            return emitted;
+        }
+        case MultiplayerCombatActionType::DISABLE_DEVICE:
+        {
+            if (!prepareCombatantRoom(request.actor)) return false;
+            Entity* actor = resolveVisibleCombatant(request.actor);
+            if (!actor || !canCharacterAct(actor->character)) {
+                restoreHostDungeonRoom();
+                return false;
+            }
+            const DisableResult result = resolveAuthoritativeDisableDeviceTile(
+                *actor, request.targetX, request.targetY, rollDie(20));
+            const bool spent = result == DisableResult::SUCCESS ||
+                result == DisableResult::FAILED ||
+                result == DisableResult::TRIGGERED;
+            if (spent) {
+                MultiplayerCombatSlot& slot = multiplayerCombat->slots[
+                    multiplayerCombat->currentTurnIndex];
+                slot.standardActionUsed = true;
+                actor->turn.standardActionUsed = true;
+            }
+            copyCharacterToNetwork(sender, actor->character,
+                                   participantCharacter(sender));
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            if (spent) scheduleRoomRefreshForClients(request.actor.roomID);
+            if (spent && shouldAdvanceAfterStandardAction(
+                    multiplayerCombat->slots[
+                        multiplayerCombat->currentTurnIndex].moveActionUsed))
+                advanceMultiplayerTurn();
+            const char* message = result == DisableResult::SUCCESS
+                ? "Trap disabled." : result == DisableResult::TRIGGERED
+                ? "A trap springs during disarming!" :
+                result == DisableResult::FAILED
+                ? "The trap remains active." :
+                result == DisableResult::RESTRICTED
+                ? "Only a Rogue can disable this magical trap." :
+                "No discovered active trap is there.";
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                MultiplayerCombatantRef{}, message, spent);
         }
         case MultiplayerCombatActionType::ESCAPE_GRAB:
         {
@@ -6891,6 +7080,26 @@ bool requestMultiplayerDismissIllusions()
     return submitMultiplayerCombatRequest(request);
 }
 
+bool requestMultiplayerCombatSearch(int8_t x, int8_t y)
+{
+    MultiplayerCombatActionRequestPayload request{};
+    request.action = MultiplayerCombatActionType::SEARCH;
+    request.targetX = x;
+    request.targetY = y;
+    request.direction = static_cast<uint8_t>(moveDirection);
+    return submitMultiplayerCombatRequest(request);
+}
+
+bool requestMultiplayerCombatDisable(int8_t x, int8_t y)
+{
+    MultiplayerCombatActionRequestPayload request{};
+    request.action = MultiplayerCombatActionType::DISABLE_DEVICE;
+    request.targetX = x;
+    request.targetY = y;
+    request.direction = static_cast<uint8_t>(moveDirection);
+    return submitMultiplayerCombatRequest(request);
+}
+
 bool requestMultiplayerCombatAbility(
     uint16_t abilityID,
     const Entity* target,
@@ -6973,6 +7182,26 @@ bool requestMultiplayerExplorationAbility(
         return false;
     }
     return true;
+}
+
+bool requestMultiplayerExplorationSearch(int8_t x, int8_t y)
+{
+    const uint8_t roomID = getMultiplayerActivityType() ==
+        MultiplayerActivityType::FOREST ? 0 :
+        getMultiplayerPlayerRoom(multiplayerSession.getLocalPlayerID());
+    return requestMultiplayerExplorationAbility(
+        EXPLORATION_SEARCH_ACTION_ID, nullptr, x, y,
+        static_cast<uint8_t>(moveDirection), roomID);
+}
+
+bool requestMultiplayerExplorationDisable(int8_t x, int8_t y)
+{
+    const uint8_t roomID = getMultiplayerActivityType() ==
+        MultiplayerActivityType::FOREST ? 0 :
+        getMultiplayerPlayerRoom(multiplayerSession.getLocalPlayerID());
+    return requestMultiplayerExplorationAbility(
+        EXPLORATION_DISABLE_ACTION_ID, nullptr, x, y,
+        static_cast<uint8_t>(moveDirection), roomID);
 }
 
 void synchronizeCurrentMultiplayerDungeonRoom()

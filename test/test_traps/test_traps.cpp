@@ -1,5 +1,17 @@
 #include <Arduino.h>
 #include <unity.h>
+#include "characters/abilities.h"
+
+// This isolated trap fixture supplies only the spell levels consulted by the
+// trap DC resolver; the complete ability registry is tested elsewhere.
+const Ability* getAbility(AbilityID id)
+{
+    static Ability spell{};
+    if (id != ABILITY_GREASE && id != ABILITY_SLEEP &&
+        id != ABILITY_COLOR_SPRAY && id != ABILITY_WEB) return nullptr;
+    spell.level = id == ABILITY_WEB ? 2 : 1;
+    return &spell;
+}
 
 #include "../../src/dungeon/traps.cpp"
 

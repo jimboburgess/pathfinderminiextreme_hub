@@ -22,6 +22,7 @@
 #include "map/dungeontools.h"
 #include "map/awareness.h"
 #include "map/mapeffects.h"
+#include "map/search.h"
 
 namespace
 {
@@ -161,89 +162,10 @@ bool usePerception(Entity& player)
     return true;
 }
 
-TrapInstance* getAdjacentDiscoveredTrap(Entity& player)
-{
-    if (gameState != GAME_DUNGEON ||
-        dungeon.currentRoom >= MAX_ROOMS)
-    {
-        return nullptr;
-    }
-
-    DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
-
-    // Prefer the square the player is facing, then check every adjacent tile.
-    const int facingX =
-        player.x + directionOffsets[moveDirection].dx;
-    const int facingY =
-        player.y + directionOffsets[moveDirection].dy;
-    TrapInstance* trap = getTrapAt(room, facingX, facingY);
-    if (trap != nullptr && trap->discovered && isTrapActive(*trap))
-        return trap;
-
-    for (uint8_t direction = 0; direction < 8; direction++)
-    {
-        if (direction == static_cast<uint8_t>(moveDirection))
-            continue;
-
-        const int x = player.x + directionOffsets[direction].dx;
-        const int y = player.y + directionOffsets[direction].dy;
-        trap = getTrapAt(room, x, y);
-        if (trap != nullptr && trap->discovered && isTrapActive(*trap))
-            return trap;
-    }
-
-    return nullptr;
-}
-
 bool useDisableDevice(Entity& player)
 {
-    if (!canUseStandardSkillAction(player))
-        return false;
-
-    TrapInstance* trap = getAdjacentDiscoveredTrap(player);
-    if (trap == nullptr)
-    {
-        setGameMessage("No active trap is within reach.");
-        playSound(SoundEffect::ERROR);
-        return false;
-    }
-
-    const DisableDeviceToolType tool =
-        getDisableDeviceTool(player.character);
-    const int naturalRoll = rollDie(20);
-
-    if (isDisableDeviceAutomaticFailure(naturalRoll))
-    {
-        handleDisableDeviceToolBreak(player.character, tool, naturalRoll);
-
-        if (tool == DISABLE_TOOL_MASTERWORK)
-            setGameMessage("Your masterwork tools broke!");
-        else if (tool == DISABLE_TOOL_STANDARD)
-            setGameMessage("Your thieves' tools broke!");
-        else
-            setGameMessage("You fail to disable it.");
-
-        spendStandardSkillAction(player);
-        return true;
-    }
-
-    const int total = naturalRoll +
-        getSkillBonus(player.character, SKILL_DISABLE_DEVICE) +
-        getDisableDeviceToolModifier(tool);
-    const TrapDisableResult result = attemptDisableTrap(*trap, total);
-
-    if (result == TRAP_DISABLE_SUCCESS)
-    {
-        setGameMessage("Pressure plate disabled.");
-        markTileDirty(trap->x, trap->y);
-    }
-    else
-    {
-        setGameMessage("You fail to disable it.");
-    }
-
-    spendStandardSkillAction(player);
-    return true;
+    return &player == getActiveMapPlayer() &&
+        beginDisableDeviceTargeting();
 }
 
 bool useStealth(Entity& player)

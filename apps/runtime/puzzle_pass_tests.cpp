@@ -37,7 +37,7 @@ namespace {
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 void wait(unsigned ms){while(ms){unsigned step=std::min(ms,10u);advance(step);ms-=step;}}
 void roomGeometry(DungeonRoom& room){
- room= DungeonRoom{};room.type=ROOM_PUZZLE;
+ const DungeonRoom emptyRoom{};room=emptyRoom;room.type=ROOM_PUZZLE;
  for(int y=0;y<ROOM_HEIGHT;++y)for(int x=0;x<ROOM_WIDTH;++x)room.map.tiles[y][x]=(x==0||y==0||x==ROOM_WIDTH-1||y==ROOM_HEIGHT-1)?TILE_WALL:TILE_FLOOR;
  room.connectionCount=2;room.connections[0].direction=DIR_WEST;room.connections[0].x=0;room.connections[0].y=6;
  room.connections[1].direction=DIR_EAST;room.connections[1].x=ROOM_WIDTH-1;room.connections[1].y=6;
@@ -108,7 +108,7 @@ void bypass(){
   check(tryUnlockCurrentBellExit(DIR_EAST)&&tryUnlockCurrentNumberPuzzleExit(DIR_EAST)&&tryUnlockCurrentBrazierPuzzleExit(DIR_EAST)&&tryUnlockCurrentRiddleExit(DIR_EAST),"all passage gates honor bypass");
   if(type==PUZZLE_BRAZIERS)check(isCurrentBrazierPuzzleRewardSealed(),"optional brazier chest still requires actual solution");
   check(dungeon.entityCount==1,"bypass creates no bonus key/reward");
-  auto persisted=room;room= DungeonRoom{};room=persisted;check(room.puzzleBypassed&&isDungeonPuzzleComplete(room),"room persistence retains bypass");
+  auto persisted=room;const DungeonRoom emptyRoom{};room=emptyRoom;room=persisted;check(room.puzzleBypassed&&isDungeonPuzzleComplete(room),"room persistence retains bypass");
  }
  std::cout<<"PASS Rogue-only Bell/Number/Brazier/Bertram physical exit bypass, DC20..29, failure/retry, no remote/foreign/combat action, optional rewards preserved\n";
 }

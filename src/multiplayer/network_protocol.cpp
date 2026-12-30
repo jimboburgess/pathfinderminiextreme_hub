@@ -1040,7 +1040,7 @@ bool encodeMultiplayerCombatActionRequest(
     const uint8_t action = static_cast<uint8_t>(payload.action);
     if (payload.activityID == 0 || payload.combatID == 0 ||
         action == 0 ||
-        action > static_cast<uint8_t>(MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP) ||
+        action > static_cast<uint8_t>(MultiplayerCombatActionType::DISABLE_DEVICE) ||
         payload.direction >= 8 ||
         !writer.writeU32(payload.activityID) ||
         !writer.writeU16(payload.combatID) ||
@@ -1078,7 +1078,7 @@ bool decodeMultiplayerCombatActionRequest(
     payload.targetX = static_cast<int8_t>(targetX);
     payload.targetY = static_cast<int8_t>(targetY);
     return payload.activityID != 0 && payload.combatID != 0 && action != 0 &&
-        action <= static_cast<uint8_t>(MultiplayerCombatActionType::CAUTERIZE_HYDRA_STUMP) &&
+        action <= static_cast<uint8_t>(MultiplayerCombatActionType::DISABLE_DEVICE) &&
         payload.direction < 8;
 }
 
@@ -1357,7 +1357,8 @@ bool encodeExplorationAbilityResult(
     if (payload.activityID == 0 ||
         !writer.writeU32(payload.activityID) ||
         !writer.writeU16(payload.actionSequence) ||
-        !writer.writeU8(payload.result)) return false;
+        !writer.writeU8(payload.result) ||
+        !writer.writeU8(payload.detail)) return false;
     size = writer.size();
     return size == EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE;
 }
@@ -1368,10 +1369,18 @@ bool decodeExplorationAbilityResult(
     ExplorationAbilityResultPayload& payload)
 {
     PacketReader reader(data, size);
-    return reader.readU32(payload.activityID) &&
+    if (size != 7 && size != EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE)
+        return false;
+    // Legacy seven-byte results have no detail field. Do not retain a detail
+    // value from a previous decode when the caller reuses its payload object.
+    payload.detail = 0;
+    const bool basic = reader.readU32(payload.activityID) &&
            reader.readU16(payload.actionSequence) &&
-           reader.readU8(payload.result) && reader.finished() &&
-           payload.activityID != 0;
+           reader.readU8(payload.result);
+    if (!basic || (size == EXPLORATION_ABILITY_RESULT_PAYLOAD_SIZE &&
+        !reader.readU8(payload.detail))) return false;
+    return reader.finished() && payload.activityID != 0 &&
+        payload.detail <= 3;
 }
 
 bool encodeExplorationActionEvent(

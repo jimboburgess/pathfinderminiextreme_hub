@@ -44,8 +44,14 @@ struct DungeonFurnitureInstance
     int8_t x = -1;
     int8_t y = -1;
     int16_t hp = 0;
-    bool mimicDisguised = false;
+    bool mimicDisguised : 1;
+    bool searchEmptied : 1;
+    bool mimicDetected : 1;
+    // Keeps hidden search contents stable if a crate or barrel is pushed.
+    uint8_t searchOrigin = 0;
 };
+static_assert(sizeof(DungeonFurnitureInstance) <= 8,
+              "Search metadata must not enlarge furniture storage");
 
 constexpr uint8_t MAX_FURNITURE_PER_ROOM = 16;
 constexpr uint8_t BARREL_STRENGTH_DC = 10;

@@ -196,7 +196,8 @@ void testEnvironmentalFrames()
   for (EncounterTheme theme : {ENCOUNTER_UNDEAD, ENCOUNTER_ABERRATION,
                                ENCOUNTER_SPIDER}) {
     DungeonRoom& room = dungeon.rooms[0];
-    room = DungeonRoom{};
+    const DungeonRoom emptyRoom{};
+    room = emptyRoom;
     room.type = ROOM_ENTRANCE;
     room.encounterTheme = theme;
     dungeon.encounterTheme = theme;

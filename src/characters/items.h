@@ -221,6 +221,28 @@ enum ItemID : uint8_t
 
     ITEM_SPECTRAL_TOUCH,
 
+    // Q1B mundane gear and trade goods. Append after every persisted ItemID.
+    ITEM_SILK_ROPE,
+    ITEM_FLASK_OIL,
+    ITEM_CANDLE,
+    ITEM_CHALK,
+    ITEM_SACK,
+    ITEM_BELL,
+    ITEM_SMALL_MIRROR,
+    ITEM_WHETSTONE,
+    ITEM_BALL_OF_WAX,
+    ITEM_JAR_OF_HONEY,
+    ITEM_SOAP,
+    ITEM_TWINE,
+    ITEM_NEEDLE_AND_THREAD,
+    ITEM_FLASK_OF_INK,
+    ITEM_GARLIC,
+    ITEM_INCENSE,
+    ITEM_PARCHMENT,
+    ITEM_EMPTY_GLASS_FLASK,
+    ITEM_FISHING_POLE,
+    ITEM_FISHING_TACKLE,
+
     ITEM_COUNT
 };
 
@@ -409,7 +431,8 @@ enum ItemType
 
     ITEMTYPE_QUEST,
 
-    ITEMTYPE_MISC
+    ITEMTYPE_MISC,
+    ITEMTYPE_TRADE_GOOD
 };
 
 

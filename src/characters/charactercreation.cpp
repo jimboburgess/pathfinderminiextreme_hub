@@ -346,7 +346,7 @@ void createCharacter(Character &character,
                      CharacterClass characterClass,
                      WeaponGroup fighterWeaponGroup)
 {
-    character = {};
+    character = Character{};
     setCharacterName(character, DEFAULT_CHARACTER_NAME);
     int scores[6];
 

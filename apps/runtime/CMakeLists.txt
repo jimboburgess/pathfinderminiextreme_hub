@@ -443,6 +443,36 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+ add_executable(pfme_merchant_demand_tests merchant_demand_tests.cpp)
+ target_include_directories(pfme_merchant_demand_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_merchant_demand_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_merchant_demand_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_merchant_demand COMMAND pfme_merchant_demand_tests)
+ set_tests_properties(pfme_merchant_demand PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_mundane_loot_tests mundane_loot_tests.cpp)
+ target_include_directories(pfme_mundane_loot_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_mundane_loot_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_mundane_loot_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_mundane_loot COMMAND pfme_mundane_loot_tests)
+ set_tests_properties(pfme_mundane_loot PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
+ add_executable(pfme_search_tests search_tests.cpp)
+ target_include_directories(pfme_search_tests PRIVATE
+     host ../browser/host ../browser/third_party/adafruit_gfx)
+ target_link_libraries(pfme_search_tests PRIVATE pfme_handheld_runtime)
+ target_compile_definitions(pfme_search_tests PRIVATE ARDUINO=100)
+ add_test(NAME pfme_search COMMAND pfme_search_tests)
+ set_tests_properties(pfme_search PROPERTIES TIMEOUT 60)
+endif()
+
+if(BUILD_TESTING)
  add_executable(pfme_pit_trap_tests pit_trap_tests.cpp)
  target_include_directories(pfme_pit_trap_tests PRIVATE
      host ../browser/host ../browser/third_party/adafruit_gfx)

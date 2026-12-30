@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include "character_types.h"
 #include "items.h"
+#include "town/merchant_demand.h"
 #include "abilities.h"
 #include "conditions.h"
 
@@ -287,6 +288,9 @@ struct Character
     // Inventory
     //==================================================
     InventoryData inventory;
+
+    // Per-character merchant requests; never shared with party members.
+    MerchantDemandData merchantDemand;
 };
 
 //==================================================

@@ -111,6 +111,8 @@ struct Entity
     // Guarded reward chests stay inactive while their Mimic is alive.
     bool mimicDisguised = false;
     bool mimicGuarded = false;
+    // Shared discovery state; observer visibility is tracked separately.
+    bool mimicDetected = false;
 
     const uint16_t* sprite = nullptr;
 

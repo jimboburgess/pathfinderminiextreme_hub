@@ -166,6 +166,10 @@ enum MenuAction
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     , MENU_NEW_SAVED_CHARACTER
 #endif
+    , MENU_SHADY_SELL, MENU_SHOP_CONFIRM_ONE, MENU_SHOP_CONFIRM_ALL,
+    MENU_SHOP_CONFIRM_CANCEL
+    , MENU_SEARCH, MENU_DISABLE_DEVICE_TARGET,
+    MENU_SEARCH_DISARM_NOW, MENU_SEARCH_LEAVE
 };
 
 enum MenuClassMask : uint16_t
@@ -262,6 +266,7 @@ void openResistEnergyMenu();
 bool pushMenu(const Menu* menu);
 void closeMenu();
 void openDungeonEntryMenu();
+void openDiscoveredTrapMenu();
 
 void updateMenu();
 void drawMenu();

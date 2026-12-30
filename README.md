@@ -1,6 +1,13 @@
-Pathfinder Mini EXTREME 0.1.44
+Pathfinder Mini EXTREME 0.1.50
 
-Hotfix notes: [docs/RELEASE_0.1.44.md](docs/RELEASE_0.1.44.md).
+Release notes: [docs/RELEASE_0.1.50.md](docs/RELEASE_0.1.50.md).
+
+In a dungeon or forest, choose Search from the action menu and select one of
+the eight adjacent tiles. Searching can reveal modest supplies, hidden traps,
+or a disguised Mimic. Use Disable Device on a discovered adjacent trap; both
+actions cost a standard action in combat. Merchants announce their current
+requested items when you enter their menus and show the extra selling gold
+before a sale is confirmed.
 
 HERE ARE FILES FOR CREATING A SIMPLE PATHFINDER BASED GAME.
 

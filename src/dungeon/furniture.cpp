@@ -5,6 +5,7 @@
 #include "dungeon/fountain.h"
 #include "dungeon/traps.h"
 #include "graphics/display.h"
+#include "map/search.h"
 
 namespace
 {
@@ -187,6 +188,10 @@ bool addDungeonFurniture(
         furniture.x = static_cast<int8_t>(x);
         furniture.y = static_cast<int8_t>(y);
         furniture.hp = definition->maxHP;
+        furniture.mimicDisguised = false;
+        furniture.searchOrigin = static_cast<uint8_t>(y * ROOM_WIDTH + x);
+        furniture.searchEmptied = false;
+        furniture.mimicDetected = false;
         room.map.tiles[y][x] = definition->tile;
         return true;
     }
@@ -214,6 +219,12 @@ DungeonFurnitureDamageResult damageDungeonFurniture(
     if (result.appliedDamage == 0)
         return result;
 
+    if (result.appliedDamage >= furniture->hp &&
+        !releaseSearchLootOnFurnitureDestruction(room, *furniture, x, y))
+    {
+        result.appliedDamage = 0;
+        return result; // Keep hidden contents available if the room is full.
+    }
     furniture->hp -= result.appliedDamage;
     if (furniture->hp > 0)
         return result;

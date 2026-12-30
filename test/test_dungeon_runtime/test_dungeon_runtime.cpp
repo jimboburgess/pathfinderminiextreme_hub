@@ -28,6 +28,19 @@ static uint8_t gameMessageCount = 0;
 static char gameMessage[128] = {};
 static Entity* activeTestEntities = nullptr;
 static uint8_t activeTestEntityCount = 0;
+static unsigned merchantAdvanceCount = 0;
+
+void advanceMerchantDemandsAfterExpedition(Character&) { ++merchantAdvanceCount; }
+bool persistMerchantDemandState() { return true; }
+
+const Ability* getAbility(AbilityID id)
+{
+    static Ability spell{};
+    if (id != ABILITY_GREASE && id != ABILITY_SLEEP &&
+        id != ABILITY_COLOR_SPRAY && id != ABILITY_WEB) return nullptr;
+    spell.level = id == ABILITY_WEB ? 2 : 1;
+    return &spell;
+}
 
 Combat combat = {};
 
@@ -843,9 +856,13 @@ void test_only_unfinished_runs_are_resumable()
     TEST_ASSERT_TRUE(isDungeonRunComplete(dungeon));
     TEST_ASSERT_TRUE(hasResumableDungeon(dungeon));
 
+    const unsigned priorMerchantAdvances = merchantAdvanceCount;
     markDungeonCompletedOnTownReturn(dungeon);
     TEST_ASSERT_TRUE(dungeon.completed);
     TEST_ASSERT_FALSE(hasResumableDungeon(dungeon));
+    TEST_ASSERT_EQUAL_UINT(priorMerchantAdvances + 1, merchantAdvanceCount);
+    markDungeonCompletedOnTownReturn(dungeon);
+    TEST_ASSERT_EQUAL_UINT(priorMerchantAdvances + 1, merchantAdvanceCount);
 }
 
 void test_new_run_generates_only_when_no_run_is_active()

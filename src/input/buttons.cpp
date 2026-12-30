@@ -22,6 +22,7 @@
 #include "dungeon/riddlepuzzle.h"
 #include "forest/forest.h"
 #include "map/interaction.h"
+#include "map/search.h"
 #include "dungeon/turns.h"
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
@@ -444,6 +445,27 @@ void handleTownButtons() {
 //======================================================
 void handleMapButtons()
 {
+    if (isTileActionTargeting())
+    {
+        Entity* player = getActiveMapPlayer();
+        const EncoderDirection direction = readEncoder();
+        if (direction != ENCODER_NONE && player != nullptr)
+        {
+            markTileDirty(player->x + directionOffsets[moveDirection].dx,
+                          player->y + directionOffsets[moveDirection].dy);
+            if (direction == ENCODER_CLOCKWISE) rotateDirectionCW();
+            else rotateDirectionCCW();
+            markTileDirty(player->x + directionOffsets[moveDirection].dx,
+                          player->y + directionOffsets[moveDirection].dy);
+            playSound(SoundEffect::MENU_MOVE);
+        }
+        if (encoderPressed() || buttonAPressed()) confirmTileActionTargeting();
+        if (buttonBPressed()) {
+            cancelTileActionTargeting();
+            playSound(SoundEffect::MENU_BACK);
+        }
+        return;
+    }
     //--------------------------------------------------
     // Entity inspection
     //--------------------------------------------------
@@ -793,6 +815,8 @@ void handleButtons()
      gameState == GAME_DUNGEON) &&
     encoderButtonLongPressed())
     {
+        if (isTileActionTargeting())
+            cancelTileActionTargeting();
         if (menuState.isOpen)
             closeMenu();
 

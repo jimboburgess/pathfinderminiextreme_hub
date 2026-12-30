@@ -235,6 +235,7 @@ bool configureProjectileTrap(
 bool isProjectileTrap(const TrapInstance& trap);
 bool isElementalTrap(const TrapInstance& trap);
 bool isSpellTrap(const TrapInstance& trap);
+bool isMagicalTrap(const TrapInstance& trap);
 AbilityID getTrapAbilityID(const TrapInstance& trap);
 bool configureDirectionalTrap(
     TrapInstance& trap, int sourceX, int sourceY, Direction direction);
@@ -253,8 +254,14 @@ bool addSuspicion(
 bool isTrapDiscovered(const DungeonRoom& room, int x, int y);
 bool isTrapActive(const TrapInstance& trap);
 TrapVisualState getTrapVisualState(const TrapInstance& trap);
+bool isTrapVisibleToParty(const TrapInstance& trap);
 
 TrapDiscoveryResult attemptManualTrapDiscovery(
+    TrapInstance& trap,
+    int perceptionTotal);
+// Deliberate adjacent-tile searches can be retried independently of the
+// existing once-only broad Perception and Rogue awareness checks.
+TrapDiscoveryResult attemptTargetedTrapDiscovery(
     TrapInstance& trap,
     int perceptionTotal);
 TrapDiscoveryResult attemptRogueTrapDiscovery(

@@ -1,11 +1,13 @@
 #include "shop.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "audio/audio.h"
 #include "characters/characters.h"
 #include "data/game.h"
 #include "graphics/display.h"
+#include "graphics/messagelog.h"
 #include "input/buttons.h"
 #include "input/menu.h"
 #include "map/skillactions.h"
@@ -25,28 +27,86 @@ const Shop townShop =
         { ITEM_MANA_POTION, 0, WEAPON_PROPERTY_NONE },
         { ITEM_ANTIDOTE, 0, WEAPON_PROPERTY_NONE },
         { ITEM_THIEVES_TOOLS, 0, WEAPON_PROPERTY_NONE },
-        { ITEM_CROWBAR, 0, WEAPON_PROPERTY_NONE }
+        { ITEM_CROWBAR, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_ROPE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_RATIONS, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_WATERSKIN, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_FLINT_AND_STEEL, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_GRAPPLING_HOOK, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_HAMMER, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_IRON_SPIKES, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_SHOVEL, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_SILK_ROPE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_FLASK_OIL, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_CANDLE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_CHALK, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_SACK, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_BELL, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_SMALL_MIRROR, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_WHETSTONE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_BALL_OF_WAX, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_JAR_OF_HONEY, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_SOAP, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_TWINE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_NEEDLE_AND_THREAD, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_FLASK_OF_INK, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_GARLIC, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_INCENSE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_PARCHMENT, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_EMPTY_GLASS_FLASK, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_FISHING_POLE, 0, WEAPON_PROPERTY_NONE },
+        { ITEM_FISHING_TACKLE, 0, WEAPON_PROPERTY_NONE }
     },
     MAX_SHOP_ITEMS
 };
 
 namespace
 {
-constexpr uint8_t SHOP_LABEL_LENGTH = 32;
-constexpr uint8_t SHOP_BUY_LABEL_LENGTH = 28;
+// The shared 64-row menu fits internal ESP32 RAM with 28-byte labels.
+// Keep the complete price suffix and shorten only the item name if needed.
+constexpr uint8_t SHOP_LABEL_LENGTH = 28;
 constexpr uint8_t SHOP_STATUS_LENGTH = 64;
+static_assert(MAX_SHOP_ITEMS <= MAX_INVENTORY,
+              "Shared shop menu storage must fit the buy stock");
 
 char shopGoldText[24] = "";
 char shopStatus[SHOP_STATUS_LENGTH] = "";
 ItemInstance pendingShopPurchase =
     { ITEM_NONE, 0, WEAPON_PROPERTY_NONE };
 
-char buyLabels[MAX_SHOP_ITEMS][SHOP_BUY_LABEL_LENGTH];
-MenuItem buyMenuItems[MAX_SHOP_ITEMS];
-
-char sellLabels[MAX_INVENTORY][SHOP_LABEL_LENGTH];
-MenuItem sellMenuItems[MAX_INVENTORY];
+// Buy and sell menus cannot be active together. Sharing their row storage
+// avoids duplicating several kilobytes of internal ESP32 RAM.
+char shopLabels[MAX_INVENTORY][SHOP_LABEL_LENGTH];
+MenuItem shopItemRows[MAX_INVENTORY];
 uint8_t sellInventoryIndices[MAX_INVENTORY];
+MerchantKind currentSellMerchant = MERCHANT_TOWN;
+ItemInstance pendingSale{};
+uint8_t pendingSaleIndex = MAX_INVENTORY;
+uint8_t pendingSaleQuantity = 0;
+uint32_t pendingSalePrice = 0;
+char saleBody[160] = "";
+
+void formatShopRowLabel(char* label, size_t capacity,
+                        const char* name, const char* priceSuffix)
+{
+    const size_t suffixLength = strlen(priceSuffix);
+    const int nameLength = capacity > suffixLength + 1
+        ? static_cast<int>(capacity - suffixLength - 1) : 0;
+    snprintf(label, capacity, "%.*s%s", nameLength, name, priceSuffix);
+}
+
+const MenuItem saleConfirmRows[] = {
+    {"Sell one", "Sell one at the displayed offer.", MENU_SHOP_CONFIRM_ONE,
+     nullptr, MENU_CLASS_ALL},
+    {"Sell stack", "Sell this entire stack.", MENU_SHOP_CONFIRM_ALL,
+     nullptr, MENU_CLASS_ALL},
+    {"Cancel", "Keep the item.", MENU_SHOP_CONFIRM_CANCEL,
+     nullptr, MENU_CLASS_ALL}
+};
+Menu saleConfirmMenu = {
+    "Confirm Sale?", saleConfirmRows, 2, shopGoldText, shopStatus,
+    saleBody, 68
+};
 
 const MenuItem shopMenuItems[] =
 {
@@ -59,7 +119,7 @@ const MenuItem shopMenuItems[] =
     },
     {
         "Sell",
-        "Sell carried items for half value.",
+        "Sell carried items; requested goods pay extra.",
         MENU_SHOP_SELL,
         nullptr,
         MENU_CLASS_ALL
@@ -103,7 +163,7 @@ Menu shopMenu =
 Menu buyMenu =
 {
     "Buy",
-    buyMenuItems,
+    shopItemRows,
     0,
     shopGoldText,
     shopStatus
@@ -112,7 +172,7 @@ Menu buyMenu =
 Menu sellMenu =
 {
     "Sell",
-    sellMenuItems,
+    shopItemRows,
     0,
     shopGoldText,
     shopStatus
@@ -170,13 +230,15 @@ void buildBuyMenu()
             continue;
 
         uint8_t menuIndex = buyMenu.itemCount++;
-        snprintf(buyLabels[menuIndex], sizeof(buyLabels[menuIndex]),
-                 "%-20.20s %u gp", item->name,
+        char priceSuffix[24];
+        snprintf(priceSuffix, sizeof(priceSuffix), " %u gp",
                  static_cast<unsigned>(getItemMarketValue(townShop.stock[i])));
+        formatShopRowLabel(shopLabels[menuIndex],
+                           sizeof(shopLabels[menuIndex]), item->name, priceSuffix);
 
-        buyMenuItems[menuIndex] =
+        shopItemRows[menuIndex] =
         {
-            buyLabels[menuIndex],
+            shopLabels[menuIndex],
             item->description,
             MENU_SHOP_BUY_ITEM,
             nullptr,
@@ -219,27 +281,26 @@ void buildSellMenu()
 
         uint8_t menuIndex = sellMenu.itemCount++;
         sellInventoryIndices[menuIndex] = inventoryIndex;
-        uint32_t sellPrice = getItemMarketValue(slot.item) / 2;
+        const MerchantSaleQuote quote = quoteMerchantSale(
+            player, currentSellMerchant, slot.item);
         char itemName[40];
         formatItemInstanceName(slot.item, itemName, sizeof(itemName), true);
 
+        char priceSuffix[32];
         if (slot.quantity > 1)
-        {
-            snprintf(sellLabels[menuIndex], sizeof(sellLabels[menuIndex]),
-                     "%.16s x%u %u gp", itemName,
+            snprintf(priceSuffix, sizeof(priceSuffix), " x%u %lu +%lu",
                      static_cast<unsigned>(slot.quantity),
-                     static_cast<unsigned>(sellPrice));
-        }
+                     static_cast<unsigned long>(quote.total),
+                     static_cast<unsigned long>(quote.extra));
         else
+            snprintf(priceSuffix, sizeof(priceSuffix), " %lu gp +%lu",
+                     static_cast<unsigned long>(quote.total),
+                     static_cast<unsigned long>(quote.extra));
+        formatShopRowLabel(shopLabels[menuIndex],
+                           sizeof(shopLabels[menuIndex]), itemName, priceSuffix);
+        shopItemRows[menuIndex] =
         {
-            snprintf(sellLabels[menuIndex], sizeof(sellLabels[menuIndex]),
-                     "%-20.20s %u gp", itemName,
-                     static_cast<unsigned>(sellPrice));
-        }
-
-        sellMenuItems[menuIndex] =
-        {
-            sellLabels[menuIndex],
+            shopLabels[menuIndex],
             item->description,
             MENU_SHOP_SELL_ITEM,
             nullptr,
@@ -249,11 +310,11 @@ void buildSellMenu()
 
     if (sellMenu.itemCount == 0)
     {
-        snprintf(sellLabels[0], sizeof(sellLabels[0]), "Nothing to sell");
+        snprintf(shopLabels[0], sizeof(shopLabels[0]), "Nothing to sell");
         sellInventoryIndices[0] = MAX_INVENTORY;
-        sellMenuItems[0] =
+        shopItemRows[0] =
         {
-            sellLabels[0],
+            shopLabels[0],
             "No eligible carried items.",
             MENU_NONE,
             nullptr,
@@ -337,14 +398,20 @@ ShopPurchaseResult purchaseShopItem(Character& character,
 
 void openTownShop()
 {
+    const bool initialized = ensureMerchantDemands(player);
+    const bool saved = !initialized || persistMerchantDemandState();
     clearPendingShopPurchase();
     updateShopGoldText();
-    buildBuyMenu();
-    buildSellMenu();
     setShopStatus(getShopDiplomacyMessage(
         resolveAutomaticSocialCheck(player, SKILL_DIPLOMACY, 15)));
     openMenu(&shopMenu);
     menuState.redrawType = MENU_REDRAW_FULL;
+    char dialogue[128];
+    formatMerchantDemandDialogue(player, MERCHANT_TOWN,
+                                 static_cast<uint8_t>(random(3)),
+                                 dialogue, sizeof(dialogue));
+    setGameMessage(dialogue);
+    if (!saved) setShopStatus("Merchant offer could not be saved.");
 }
 
 void openShopBuyMenu()
@@ -357,9 +424,22 @@ void openShopBuyMenu()
 
 void openShopSellMenu()
 {
+    openMerchantSellMenu(MERCHANT_TOWN);
+}
+
+void openMerchantSellMenu(MerchantKind merchant)
+{
+    if (merchant >= MERCHANT_COUNT) return;
+    if (ensureMerchantDemands(player)) persistMerchantDemandState();
+    currentSellMerchant = merchant;
     updateShopGoldText();
     buildSellMenu();
-    setShopStatus("Select an item to sell.");
+    const auto& offer = player.merchantDemand.offers[merchant];
+    const auto quote = quoteMerchantSale(player, merchant,
+                                         makeItemInstance(offer.item));
+    snprintf(shopStatus, sizeof(shopStatus), "Wanted: %.30s (+%lu gp each)",
+             getItem(offer.item)->name,
+             static_cast<unsigned long>(quote.extra));
     pushMenu(&sellMenu);
 }
 
@@ -401,7 +481,6 @@ void buyShopItem(uint8_t menuIndex)
     }
 
     updateShopGoldText();
-    buildSellMenu();
     snprintf(shopStatus, sizeof(shopStatus), "Bought %s.", item->name);
     playSound(SoundEffect::ITEM_PICKUP);
 
@@ -447,7 +526,6 @@ void completeShopEquipPrompt(bool equipNow)
             purchasedItem, itemName, sizeof(itemName), true);
         snprintf(shopStatus, sizeof(shopStatus),
                  "Equipped %s.", itemName);
-        buildSellMenu();
         playSound(SoundEffect::ITEM_PICKUP);
     }
     else
@@ -483,7 +561,7 @@ void sellShopItem(uint8_t menuIndex)
     if (inventoryIndex >= player.inventory.itemCount)
         return;
 
-    ItemInstance instance = player.inventory.slots[inventoryIndex].item;
+    const ItemInstance instance = player.inventory.slots[inventoryIndex].item;
     const Item* item = getItem(instance.itemID);
 
     if (!isSellable(instance))
@@ -494,28 +572,108 @@ void sellShopItem(uint8_t menuIndex)
         return;
     }
 
-    uint32_t sellPrice = getItemMarketValue(instance) / 2;
-
-    if (!removeItem(player, instance))
+    uint32_t received = 0;
+    const MerchantSaleResult result = sellToMerchant(
+        player, currentSellMerchant, instance, 1, received);
+    if (result != MERCHANT_SALE_SUCCESS)
     {
-        setShopStatus("Unable to sell that item.");
+        setShopStatus(result == MERCHANT_SALE_GOLD_LIMIT ?
+                      "Gold limit reached." : "Unable to sell that item.");
         playSound(SoundEffect::ERROR);
         requestShopRedraw();
         return;
     }
 
-    if (sellPrice > UINT32_MAX - player.inventory.gold)
-        player.inventory.gold = UINT32_MAX;
-    else
-        player.inventory.gold += sellPrice;
-
     updateShopGoldText();
-    snprintf(shopStatus, sizeof(shopStatus), "Sold %s for %u gp.",
-             item->name, static_cast<unsigned>(sellPrice));
+    snprintf(shopStatus, sizeof(shopStatus), "Sold %s for %lu gp.",
+             item->name, static_cast<unsigned long>(received));
     buildSellMenu();
     clampSellMenuSelection();
     playSound(SoundEffect::ITEM_PICKUP);
     requestShopRedraw();
+}
+
+void reviewShopSale(uint8_t menuIndex)
+{
+    if (menuIndex >= sellMenu.itemCount) return;
+    const uint8_t inventoryIndex = sellInventoryIndices[menuIndex];
+    if (inventoryIndex >= player.inventory.itemCount) return;
+    const InventorySlot& slot = player.inventory.slots[inventoryIndex];
+    if (!isSellable(slot.item)) return;
+    const MerchantSaleQuote quote = quoteMerchantSale(
+        player, currentSellMerchant, slot.item);
+    pendingSale = slot.item;
+    pendingSaleIndex = inventoryIndex;
+    pendingSaleQuantity = slot.quantity;
+    pendingSalePrice = quote.total;
+    char name[48];
+    formatItemInstanceName(slot.item, name, sizeof(name), true);
+    snprintf(saleBody, sizeof(saleBody),
+             "%.38s\nUsual %lu + extra %lu = %lu gp each\nStack x%u: %lu gp",
+             name, static_cast<unsigned long>(quote.normal),
+             static_cast<unsigned long>(quote.extra),
+             static_cast<unsigned long>(quote.total),
+             static_cast<unsigned>(slot.quantity),
+             static_cast<unsigned long>(
+                 static_cast<uint64_t>(quote.total) * slot.quantity));
+    saleConfirmMenu.itemCount = slot.quantity > 1 ? 3 : 2;
+    if (slot.quantity == 1) {
+        // The second visible row is Cancel for an individual item.
+        static const MenuItem oneRows[] = {
+            saleConfirmRows[0], saleConfirmRows[2]
+        };
+        saleConfirmMenu.items = oneRows;
+    } else {
+        saleConfirmMenu.items = saleConfirmRows;
+    }
+    pushMenu(&saleConfirmMenu);
+}
+
+void confirmShopSale(bool wholeStack)
+{
+    if (!menuState.isOpen || menuState.depth == 0 ||
+        menuState.menuStack[menuState.depth - 1] != &saleConfirmMenu ||
+        pendingSaleIndex >= player.inventory.itemCount) {
+        setShopStatus("Item changed. Review the offer again.");
+        cancelShopSale(); return;
+    }
+    const InventorySlot& slot = player.inventory.slots[pendingSaleIndex];
+    const uint8_t quantity = wholeStack ? pendingSaleQuantity : 1;
+    const auto quote = quoteMerchantSale(player, currentSellMerchant, pendingSale);
+    if (slot.item != pendingSale || slot.quantity < quantity ||
+        quote.total != pendingSalePrice) {
+        setShopStatus("Item or offer changed. Review again.");
+        cancelShopSale(); return;
+    }
+    uint32_t received = 0;
+    const MerchantSaleResult result = sellToMerchant(
+        player, currentSellMerchant, pendingSale, quantity, received);
+    if (result == MERCHANT_SALE_SUCCESS) {
+        updateShopGoldText();
+        snprintf(shopStatus, sizeof(shopStatus), "Sold %u for %lu gp.",
+                 static_cast<unsigned>(quantity),
+                 static_cast<unsigned long>(received));
+        playSound(SoundEffect::ITEM_PICKUP);
+    } else {
+        setShopStatus(result == MERCHANT_SALE_GOLD_LIMIT ?
+                      "Gold limit reached." : "Unable to sell item.");
+        playSound(SoundEffect::ERROR);
+    }
+    cancelShopSale();
+    buildSellMenu();
+    clampSellMenuSelection();
+    requestShopRedraw();
+}
+
+void cancelShopSale()
+{
+    if (menuState.isOpen && menuState.depth > 0 &&
+        menuState.menuStack[menuState.depth - 1] == &saleConfirmMenu)
+        menuCancel();
+    pendingSale = makeItemInstance(ITEM_NONE);
+    pendingSaleIndex = MAX_INVENTORY;
+    pendingSaleQuantity = 0;
+    pendingSalePrice = 0;
 }
 
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
@@ -523,11 +681,16 @@ void sellShopItem(uint8_t menuIndex)
 PFME_CONTEXT_FIELD(shopGoldText);
 PFME_CONTEXT_FIELD(shopStatus);
 PFME_CONTEXT_FIELD(pendingShopPurchase);
-PFME_CONTEXT_FIELD(buyLabels);
-PFME_CONTEXT_FIELD(buyMenuItems);
-PFME_CONTEXT_FIELD(sellLabels);
-PFME_CONTEXT_FIELD(sellMenuItems);
+PFME_CONTEXT_FIELD(shopLabels);
+PFME_CONTEXT_FIELD(shopItemRows);
 PFME_CONTEXT_FIELD(sellInventoryIndices);
+PFME_CONTEXT_FIELD(currentSellMerchant);
+PFME_CONTEXT_FIELD(pendingSale);
+PFME_CONTEXT_FIELD(pendingSaleIndex);
+PFME_CONTEXT_FIELD(pendingSaleQuantity);
+PFME_CONTEXT_FIELD(pendingSalePrice);
+PFME_CONTEXT_FIELD(saleBody);
+PFME_CONTEXT_FIELD(saleConfirmMenu);
 PFME_CONTEXT_FIELD(shopMenu);
 PFME_CONTEXT_FIELD(buyMenu);
 PFME_CONTEXT_FIELD(sellMenu);

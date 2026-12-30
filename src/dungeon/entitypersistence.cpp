@@ -262,6 +262,8 @@ bool packPersistentEntity(const Entity& source, PersistentEntity& destination)
             destination.payload.chest.opened = source.opened;
             destination.payload.chest.mimicDisguised = source.mimicDisguised;
             destination.payload.chest.mimicGuarded = source.mimicGuarded;
+            if (source.mimicDisguised && source.mimicDetected)
+                destination.flags |= PERSISTENT_CHEST_MIMIC_DETECTED;
             packed = true;
             break;
         case ENTITY_NPC:
@@ -333,6 +335,8 @@ bool inflatePersistentEntity(const PersistentEntity& source,
             destination.opened = source.payload.chest.opened;
             destination.mimicDisguised = source.payload.chest.mimicDisguised;
             destination.mimicGuarded = source.payload.chest.mimicGuarded;
+            destination.mimicDetected = destination.mimicDisguised &&
+                (source.flags & PERSISTENT_CHEST_MIMIC_DETECTED) != 0;
             destination.sprite = destination.opened
                 ? (destination.loot.itemCount > 0 || destination.loot.gold > 0
                     ? chestopenwith : chestopenwithout)

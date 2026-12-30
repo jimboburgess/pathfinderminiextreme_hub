@@ -136,7 +136,7 @@ bool returnHome(unsigned id){
  }
  return false;
 }
-void battle(unsigned count) {
+void battle(unsigned count,bool requireFullParty=true) {
     const bool inForest=gameState==GAME_FOREST;
     uint8_t entityCount=0;auto* entities=getActiveMapEntities(entityCount);
     unsigned initialHP=0;
@@ -156,8 +156,11 @@ void battle(unsigned count) {
     check(combat.active,"production awareness starts shared combat");
     unsigned rosterPlayers=0;for(unsigned i=0;i<combat.combatantCount;++i)
         if(combat.initiativeOrder[i]->type==ENTITY_PLAYER)++rosterPlayers;
-    check(rosterPlayers==count,"all actual characters share initiative");
-    bool attacked[4]{},entered[4]{},ownershipChecked=false,graceChecked=count==1;
+    check(rosterPlayers>0 && rosterPlayers<=count &&
+          (!requireFullParty || rosterPlayers==count),
+          "eligible characters share initiative");
+    bool attacked[4]{},entered[4]{},ownershipChecked=false,
+         graceChecked=count==1 || !requireFullParty;
     for(unsigned pass=0;pass<6000 && combat.active;++pass) {
         wait(100);auto* current=getCurrentCombatant();
         if(!current || current->type!=ENTITY_PLAYER || !combat.waitingForPlayer || combat.phase!=COMBAT_TURN ||
@@ -166,10 +169,12 @@ void battle(unsigned count) {
         if(count>1 && !ownershipChecked) {
             const auto other=static_cast<PlayerID>((id+1)%count);
             auto* owner=nativeActor(id);const auto turn=combat.currentTurnIndex;
-            int x[4]{},y[4]{};for(unsigned j=0;j<count;++j){x[j]=nativeActor(j)->x;y[j]=nativeActor(j)->y;}
+            int x[4]{},y[4]{};for(unsigned j=0;j<count;++j)
+                if(auto* peer=nativeActor(j)){x[j]=peer->x;y[j]=peer->y;}
             tap(other,"encoder");tap(other,"b");
             check(getCurrentCombatant()==owner && combat.currentTurnIndex==turn,"other controller cannot consume current turn");
-            for(unsigned j=0;j<count;++j)check(nativeActor(j)->x==x[j] && nativeActor(j)->y==y[j],"out-of-turn input cannot move a character");
+            for(unsigned j=0;j<count;++j)if(auto* peer=nativeActor(j))
+                check(peer->x==x[j] && peer->y==y[j],"out-of-turn input cannot move a character");
             ownershipChecked=true;selectController(id);
         }
         if(count>1 && !graceChecked) {
@@ -200,13 +205,14 @@ void battle(unsigned count) {
     }
     check(!combat.active,"completed shared encounter");unsigned surviving=0,activeAttacks=0,totalXP=0;
     for(unsigned id=0;id<count;++id) {
-        const auto* actor=nativeActor(id);check(actor,"actor retained after encounter");
+        const auto* actor=nativeActor(id);
+        if(!actor){check(!requireFullParty,"actor retained after encounter");continue;}
         surviving+=actor->character.state==STATE_ALIVE;activeAttacks+=attacked[id];totalXP+=actor->character.xp;
         std::cout<<"combat_player="<<id<<" room="<<int(nativeActorRoom(id))<<" hp="<<actor->character.health.currentHP<<" xp="<<actor->character.xp<<" attacked="<<attacked[id]<<" entered="<<entered[id]<<'\n';
     }
     if(inForest)check(activeAttacks>0,"original Forest attacks resolved");
     else if(surviving)check(totalXP>0 && activeAttacks>0,"production damage and victory rewards");
-    else {for(unsigned id=0;id<count;++id){const auto* a=nativeActor(id);check(a->character.health.currentHP<=0&&a->character.state==STATE_UNCONSCIOUS,"defeat has an explicit KO terminal state");}std::cout<<"OUTCOME party defeated; checking normal recovery instead of assuming every encounter is won\n";}
+    else {for(unsigned id=0;id<count;++id){const auto* a=nativeActor(id);if(!a)continue;check(a->character.health.currentHP<=0&&a->character.state==STATE_UNCONSCIOUS,"defeat has an explicit KO terminal state");}std::cout<<"OUTCOME party defeated; checking normal recovery instead of assuming every encounter is won\n";}
     check(graceChecked,"disconnect turn policy exercised");
     if(count==1) {
         selectController(0);const auto xp=nativeActor(0)->character.xp;
@@ -267,7 +273,14 @@ int main(int argc,char** argv){try{
  tap(0,"b");check(!isTownHomeOpen(),"home cancel");
  for(unsigned n=0;townSelection!=TOWN_SHOP&&n<TOWN_OPTION_COUNT;++n)tap(0,"cw");tap(0,"a");choose(0,"Buy");
  const auto goldBefore=player.inventory.gold;tap(0,"a");check(player.inventory.gold<goldBefore,"production shop purchase");tap(0,"b");
- choose(0,"Sell");const auto goldBought=player.inventory.gold;tap(0,"a");check(player.inventory.gold>goldBought,"production shop sale");tap(0,"b");choose(0,"Leave");
+ choose(0,"Sell");const auto goldBought=player.inventory.gold;
+ tap(0,"a");
+ check(menuState.depth==3 &&
+       std::strstr(menuState.menuStack[2]->bodyText,"Usual")!=nullptr,
+       "production sale displays authoritative offer before confirmation");
+ tap(0,"a");
+ check(player.inventory.gold>goldBought,"production shop sale");
+ tap(0,"b");choose(0,"Leave");
  original[0]=player;
  }
  board(0);choose(0,"Join Party");tap(0,"b");check(menuState.isOpen && std::string(menuState.menuStack[0]->title)=="Bulletin Board","code cancellation returns to board");choose(0,"Create Party");PartySnapshot owner;check(nativePartySnapshot(0,owner)&&owner.memberCount==1,"party created");tap(0,"b");check(menuState.isOpen && std::string(menuState.menuStack[0]->title)=="Bulletin Board","status Back returns to board");tap(0,"b");
@@ -357,6 +370,12 @@ int main(int argc,char** argv){try{
    for(unsigned direction=0;direction<8;++direction){const auto d=static_cast<Direction>(direction);
     if(!getEntityAt(entitiesHere,countHere,actor->x+directionOffsets[d].dx,actor->y+directionOffsets[d].dy)){face(id,d);break;}}
    tap(id,"a");
+   // A newly aware monster may start another legitimate room encounter
+   // before the return menu opens. Finish that encounter, then retry.
+   for(unsigned extra=0;combat.active && extra<3;++extra){
+    battle(count,false);selectController(id);if(menuState.isOpen)tap(id,"b");tap(id,"a");
+   }
+   check(!combat.active,"all newly aware room encounters complete");
    check(returnHome(id),"original return-to-Town menu");
    check(gameState==GAME_TOWN && !nativeActor(id),"own character returned to Town");
    if(id==0&&count>1&&!combatTest&&!forestCombat){

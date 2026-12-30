@@ -6,6 +6,7 @@
 #include "characters/items.h"
 #include "data/entities.h"
 #include "data/entityspawn.h"
+#include "dungeonthemes.h"
 #include "graphics/display.h"
 #include "graphics/tiles.h"
 
@@ -279,6 +280,59 @@ const WeightedLootEntry aberrationLoot[] =
     { ITEM_SILVER_RING, 20 },
     { ITEM_PEARL, 20 },
     { ITEM_MYSTERIOUS_CRYSTAL, 10 }
+};
+
+// One supplemental ordinary item at most; base gold and quality rolls stay intact.
+const WeightedLootEntry goblinoidMundane[] = {
+    { ITEM_NONE, 50 }, { ITEM_ROPE, 8 }, { ITEM_FLASK_OIL, 6 },
+    { ITEM_FLINT_AND_STEEL, 5 }, { ITEM_RATIONS, 8 },
+    { ITEM_SACK, 6 }, { ITEM_TWINE, 4 }, { ITEM_HAMMER, 3 },
+    { ITEM_IRON_SPIKES, 4 }, { ITEM_THIEVES_TOOLS, 2 },
+    { ITEM_CHALK, 4 }, { ITEM_BELL, 1 }, { ITEM_WHETSTONE, 2 },
+    { ITEM_JAR_OF_HONEY, 2 }, { ITEM_NEEDLE_AND_THREAD, 1 },
+    { ITEM_GARLIC, 2 }
+};
+const WeightedLootEntry cryptMundane[] = {
+    { ITEM_NONE, 70 }, { ITEM_CANDLE, 8 }, { ITEM_INCENSE, 6 },
+    { ITEM_BALL_OF_WAX, 5 }, { ITEM_PARCHMENT, 5 },
+    { ITEM_EMPTY_GLASS_FLASK, 3 }, { ITEM_SMALL_MIRROR, 1 },
+    { ITEM_FLASK_OF_INK, 2 }
+};
+const WeightedLootEntry aberrationVictimMundane[] = {
+    { ITEM_NONE, 85 }, { ITEM_ROPE, 3 }, { ITEM_SACK, 2 },
+    { ITEM_FLASK_OIL, 2 }, { ITEM_PARCHMENT, 2 },
+    { ITEM_SMALL_MIRROR, 1 }, { ITEM_FISHING_TACKLE, 1 },
+    { ITEM_FLASK_OF_INK, 2 }, { ITEM_SOAP, 2 }
+};
+const WeightedLootEntry cavernRemainsMundane[] = {
+    { ITEM_NONE, 75 }, { ITEM_ROPE, 4 }, { ITEM_RATIONS, 5 },
+    { ITEM_FLASK_OIL, 3 }, { ITEM_EMPTY_GLASS_FLASK, 3 },
+    { ITEM_FLINT_AND_STEEL, 2 }, { ITEM_CHALK, 2 },
+    { ITEM_FISHING_POLE, 1 }, { ITEM_WATERSKIN, 2 },
+    { ITEM_CROWBAR, 1 }, { ITEM_FISHING_TACKLE, 2 },
+    { ITEM_SILK_ROPE, 1 }
+};
+const WeightedLootEntry crateMundane[] = {
+    { ITEM_NONE, 55 }, { ITEM_ROPE, 8 }, { ITEM_SILK_ROPE, 2 },
+    { ITEM_SACK, 7 }, { ITEM_IRON_SPIKES, 8 }, { ITEM_HAMMER, 5 },
+    { ITEM_CROWBAR, 3 }, { ITEM_GRAPPLING_HOOK, 3 },
+    { ITEM_FLINT_AND_STEEL, 4 }, { ITEM_TWINE, 5 }
+};
+const WeightedLootEntry barrelMundane[] = {
+    { ITEM_NONE, 58 }, { ITEM_FLASK_OIL, 12 },
+    { ITEM_JAR_OF_HONEY, 6 }, { ITEM_BALL_OF_WAX, 5 },
+    { ITEM_RATIONS, 8 }, { ITEM_WATERSKIN, 5 },
+    { ITEM_EMPTY_GLASS_FLASK, 6 }
+};
+const WeightedLootEntry rubbleMundane[] = {
+    { ITEM_NONE, 83 }, { ITEM_IRON_SPIKES, 4 },
+    { ITEM_CHALK, 3 }, { ITEM_HAMMER, 2 }, { ITEM_CANDLE, 2 },
+    { ITEM_PARCHMENT, 2 }, { ITEM_BELL, 1 },
+    { ITEM_FLINT_AND_STEEL, 2 }, { ITEM_SACK, 1 }
+};
+const WeightedLootEntry lostSuppliesMundane[] = {
+    { ITEM_CHALK, 1 }, { ITEM_SACK, 1 },
+    { ITEM_IRON_SPIKES, 1 }, { ITEM_EMPTY_GLASS_FLASK, 1 }
 };
 
 const WeightedLootEntry chestSmallLoot[] =
@@ -585,6 +639,97 @@ void addLootForTable(LootData& loot, LootTableID table)
 }
 }
 
+MundaneLootPool mundaneLootPoolForMonster(const Monster& monster, MonsterID id)
+{
+    if (dungeonThemeContainsMonster(ENCOUNTER_GOBLIN, id) &&
+        monster.lootTable == LOOT_HUMANOID)
+        return MUNDANE_LOOT_GOBLINOID;
+    if (dungeonThemeContainsMonster(ENCOUNTER_UNDEAD, id))
+        return MUNDANE_LOOT_CRYPT;
+    if (dungeonThemeContainsMonster(ENCOUNTER_ABERRATION, id))
+        return monster.creatureType == CREATURE_OOZE ||
+               id == MONSTER_VIOLET_FUNGUS
+            ? MUNDANE_LOOT_NONE : MUNDANE_LOOT_ABERRATION_VICTIMS;
+    if (dungeonThemeContainsMonster(ENCOUNTER_SPIDER, id))
+        return MUNDANE_LOOT_CAVERN_REMAINS;
+    return MUNDANE_LOOT_NONE;
+}
+
+ItemID rollMundaneLoot(MundaneLootPool pool)
+{
+    switch (pool) {
+        case MUNDANE_LOOT_GOBLINOID:
+            return rollWeightedLoot(goblinoidMundane,
+                sizeof(goblinoidMundane) / sizeof(goblinoidMundane[0]));
+        case MUNDANE_LOOT_CRYPT:
+            return rollWeightedLoot(cryptMundane,
+                sizeof(cryptMundane) / sizeof(cryptMundane[0]));
+        case MUNDANE_LOOT_ABERRATION_VICTIMS:
+            return rollWeightedLoot(aberrationVictimMundane,
+                sizeof(aberrationVictimMundane) / sizeof(aberrationVictimMundane[0]));
+        case MUNDANE_LOOT_CAVERN_REMAINS:
+            return rollWeightedLoot(cavernRemainsMundane,
+                sizeof(cavernRemainsMundane) / sizeof(cavernRemainsMundane[0]));
+        case MUNDANE_LOOT_CRATE:
+            return rollWeightedLoot(crateMundane,
+                sizeof(crateMundane) / sizeof(crateMundane[0]));
+        case MUNDANE_LOOT_BARREL:
+            return rollWeightedLoot(barrelMundane,
+                sizeof(barrelMundane) / sizeof(barrelMundane[0]));
+        case MUNDANE_LOOT_RUBBLE:
+            return rollWeightedLoot(rubbleMundane,
+                sizeof(rubbleMundane) / sizeof(rubbleMundane[0]));
+        case MUNDANE_LOOT_LOST_SUPPLIES:
+            return rollWeightedLoot(lostSuppliesMundane,
+                sizeof(lostSuppliesMundane) / sizeof(lostSuppliesMundane[0]));
+        case MUNDANE_LOOT_NONE:
+        default:
+            return ITEM_NONE;
+    }
+}
+
+static ItemID selectMundaneLootInternal(MundaneLootPool pool, uint32_t roll,
+                                        bool availableOnly)
+{
+    const WeightedLootEntry* entries = nullptr;
+    uint8_t count = 0;
+#define SELECT_POOL(name) do { entries = name; count = sizeof(name) / sizeof(name[0]); } while (false)
+    switch (pool) {
+        case MUNDANE_LOOT_GOBLINOID: SELECT_POOL(goblinoidMundane); break;
+        case MUNDANE_LOOT_CRYPT: SELECT_POOL(cryptMundane); break;
+        case MUNDANE_LOOT_ABERRATION_VICTIMS: SELECT_POOL(aberrationVictimMundane); break;
+        case MUNDANE_LOOT_CAVERN_REMAINS: SELECT_POOL(cavernRemainsMundane); break;
+        case MUNDANE_LOOT_CRATE: SELECT_POOL(crateMundane); break;
+        case MUNDANE_LOOT_BARREL: SELECT_POOL(barrelMundane); break;
+        case MUNDANE_LOOT_RUBBLE: SELECT_POOL(rubbleMundane); break;
+        case MUNDANE_LOOT_LOST_SUPPLIES: SELECT_POOL(lostSuppliesMundane); break;
+        case MUNDANE_LOOT_NONE: default: return ITEM_NONE;
+    }
+#undef SELECT_POOL
+    uint16_t total = 0;
+    for (uint8_t i = 0; i < count; ++i)
+        if (!availableOnly || entries[i].item != ITEM_NONE)
+            total += entries[i].weight;
+    if (total == 0) return ITEM_NONE;
+    roll %= total;
+    for (uint8_t i = 0; i < count; ++i) {
+        if (availableOnly && entries[i].item == ITEM_NONE) continue;
+        if (roll < entries[i].weight) return entries[i].item;
+        roll -= entries[i].weight;
+    }
+    return ITEM_NONE;
+}
+
+ItemID selectMundaneLoot(MundaneLootPool pool, uint32_t roll)
+{
+    return selectMundaneLootInternal(pool, roll, false);
+}
+
+ItemID selectMundaneLootAvailable(MundaneLootPool pool, uint32_t roll)
+{
+    return selectMundaneLootInternal(pool, roll, true);
+}
+
 const LootQualityWeights& getLootQualityWeights(uint8_t characterLevel,
                                                 LootSource source)
 {
@@ -672,6 +817,9 @@ void generateCorpseLoot(Entity& corpse, uint8_t characterLevel)
         addHumanoidEquipmentLoot(corpse.loot, *monster);
 
     addLootForTable(corpse.loot, monster->lootTable);
+    const ItemID mundane = rollMundaneLoot(
+        mundaneLootPoolForMonster(*monster, corpse.monsterID));
+    if (mundane != ITEM_NONE) addLootItem(corpse.loot, mundane);
     if (corpse.monsterID != MONSTER_TARRASQUE)
         addGeneratedEquipment(
             corpse.loot, characterLevel, getMonsterLootSource(*monster));
