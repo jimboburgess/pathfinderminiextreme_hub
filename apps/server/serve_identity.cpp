@@ -97,6 +97,11 @@ bool serveLeaseValid(const ServeSnapshot& current,const ServeLease& lease,ServeC
            user!=current.users.end()&&user->second==lease.principal &&
            generation!=current.authorizationRevisions.end()&&generation->second==lease.revision;
 }
+bool renewServeLease(const ServeSnapshot& current,ServeLease& lease,ServeClock::time_point now,std::chrono::seconds lifetime) {
+    if(lifetime<=std::chrono::seconds::zero() || !serveLeaseValid(current,lease,now))return false;
+    if(lease.expires-now<=lifetime/3)lease.expires=now+lifetime;
+    return true;
+}
 ServePolicy::ServePolicy(std::string path):path_(std::move(path)) {refresh();if(!healthy_)throw std::runtime_error("invalid admission policy");}
 void ServePolicy::refresh() {
     const auto now=ServeClock::now();if(now<nextRead_)return;nextRead_=now+std::chrono::seconds(1);
@@ -108,15 +113,21 @@ void ServePolicy::refresh() {
         snapshot_=std::move(next);lastText_=std::move(text);healthy_=true;
     }catch(...){healthy_=false;}
 }
+namespace {
+#ifdef PFME_TEST_SERVE_LIFETIME
+constexpr unsigned serveLifetimeSeconds=2;
+#else
+constexpr unsigned serveLifetimeSeconds=900;
+#endif
+}
 bool ServePolicy::admit(std::string_view login,ServeLease& lease) {
     refresh();if(!healthy_)return false;
     const auto it=snapshot_.users.find(std::string(login));if(it==snapshot_.users.end())return false;
-#ifdef PFME_TEST_SERVE_LIFETIME
-    constexpr unsigned lifetime=2;
-#else
-    constexpr unsigned lifetime=900;
-#endif
-    lease={it->first,it->second,snapshot_.authorizationRevisions.at(it->first),ServeClock::now()+std::chrono::seconds(lifetime)};return true;
+    lease={it->first,it->second,snapshot_.authorizationRevisions.at(it->first),ServeClock::now()+std::chrono::seconds(serveLifetimeSeconds)};return true;
 }
 bool ServePolicy::valid(const ServeLease& lease) const {return healthy_&&serveLeaseValid(snapshot_,lease,ServeClock::now());}
+bool ServePolicy::renew(ServeLease& lease) {
+    refresh();
+    return healthy_&&renewServeLease(snapshot_,lease,ServeClock::now(),std::chrono::seconds(serveLifetimeSeconds));
+}
 }
