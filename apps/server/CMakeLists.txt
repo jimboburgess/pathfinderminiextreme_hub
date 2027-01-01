@@ -77,6 +77,11 @@ if(BUILD_TESTING)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     add_test(NAME pfme_server_lifetime COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/server/run_lifetime.py" "$<TARGET_FILE:pfme_server>")
     if(PFME_BUILD_PLAYABLE)
+        add_executable(pfme_admin_service_tests ../../tests/server/admin_service_tests.cpp)
+        target_include_directories(pfme_admin_service_tests PRIVATE ../runtime/host ../browser/host ../browser/third_party/adafruit_gfx)
+        target_compile_definitions(pfme_admin_service_tests PRIVATE ARDUINO=100)
+        target_link_libraries(pfme_admin_service_tests PRIVATE pfme_server_support)
+        add_test(NAME pfme_admin_service COMMAND pfme_admin_service_tests)
         add_executable(pfme_playable_service_tests ../../tests/server/playable_service_tests.cpp)
         target_link_libraries(pfme_playable_service_tests PRIVATE pfme_server_support)
         add_test(NAME pfme_playable_service COMMAND pfme_playable_service_tests)
@@ -97,6 +102,18 @@ if(BUILD_TESTING)
             add_test(NAME pfme_browser_progression COMMAND "${PFME_CLIENT_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --progress)
+            add_test(NAME pfme_browser_admin COMMAND "${PFME_CLIENT_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --serve --admin)
+            add_test(NAME pfme_browser_admin_map COMMAND "${PFME_CLIENT_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --serve --admin --admin-map)
+            add_test(NAME pfme_browser_admin_combat COMMAND "${PFME_CLIENT_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --serve --admin --admin-combat)
+            add_test(NAME pfme_browser_admin_monsters COMMAND "${PFME_CLIENT_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
+                "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js" --serve --admin --admin-monsters)
             add_test(NAME pfme_browser_pixel_interop COMMAND "${PFME_CLIENT_NODE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/server/browser_client_tests.cjs"
                 "${CMAKE_CURRENT_SOURCE_DIR}/web/play.js"

@@ -2,11 +2,13 @@
 #include "native_rooms.h"
 #endif
 #include "map/mapeffects.h"
+#include "dungeon/flight.h"
 
 #include <stdlib.h>
 
 #include "dungeon/abilityresolver.h"
 #include "dungeon/combat.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/npcs.h"
 #include "data/dice.h"
 #include "map/activemap.h"
@@ -266,6 +268,9 @@ bool mapEffectAffectsEntityAt(
     int entityX,
     int entityY)
 {
+    if (isAirborne(entity) &&
+        (effect.type == MAP_EFFECT_GREASE || effect.type == MAP_EFFECT_ACID_PUDDLE))
+        return false;
     for (uint8_t offsetY = 0;
          offsetY < getEntityTileHeight(entity);
          offsetY++)
@@ -371,8 +376,12 @@ CoverLevel getCoverBetween(const Entity& attacker, const Entity& target)
             }
         }
     }
-    return coverForWebCount(
+    const CoverLevel webCover = coverForWebCount(
         bestWebCount == UINT8_MAX ? 0 : bestWebCount);
+    const int ledgeCover = getElevationLedgeCover(attacker, target);
+    const CoverLevel terrainCover = ledgeCover >= 2 ? COVER_TOTAL :
+        ledgeCover == 1 ? COVER_PARTIAL : COVER_NONE;
+    return webCover > terrainCover ? webCover : terrainCover;
 }
 
 CoverLevel getCoverFromEntityToTile(

@@ -12,6 +12,7 @@
 #include "dungeon/brazierpuzzle.h"
 #include "dungeon/combat.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/furniture.h"
 #include "dungeon/loot.h"
 #include "dungeon/dungeonthemes.h"
@@ -139,12 +140,14 @@ MimicSurpriseResult resolveMimicSurprise(Entity& mimic, Entity& victim,
     MimicSurpriseResult result{};
     if (!mimic.active || mimic.monsterID != MONSTER_MIMIC ||
         !victim.active || victim.type != ENTITY_PLAYER ||
-        victim.character.state != STATE_ALIVE || !isNear(victim,mimic.x,mimic.y))
+        victim.character.state != STATE_ALIVE ||
+        !canCombatMeleeReach(mimic, victim, 1))
         return result;
     result.attempted = true;
     const int bonus = mimic.monster->baseAttack +
         getAbilityModifier(mimic.character, ABILITY_STRENGTH) +
-        getConditionAttackModifier(mimic.character);
+        getConditionAttackModifier(mimic.character) +
+        getElevationAttackModifier(mimic, victim);
     const bool wasFlatFooted = hasCondition(victim.character,
         CONDITION_FLAT_FOOTED);
     if (!wasFlatFooted)

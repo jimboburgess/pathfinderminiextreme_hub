@@ -75,6 +75,52 @@ bool PartyRuntime::presentation(const PlayerHandle& handle,uint64_t serial,uint6
  SessionPlayer player;ControllerState* state=nullptr;
  return impl_->resolve(handle,serial,player,state) && browserPresentation(player.id,cursor,out);
 }
+bool PartyRuntime::adminInspect(PlayerID id,BrowserCharacterView& out,PartySnapshot& party){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id))return false;
+ BrowserPresentation presentation;
+ if(!browserPresentation(id,0,presentation))return false;
+ out=std::move(presentation.character);
+ party=PartySnapshot{};nativePartySnapshot(id,party);
+ return true;
+}
+bool PartyRuntime::adminSet(PlayerID id,const std::string& field,uint32_t value){
+ return impl_->initialized&&controllerBound(id)&&controllerConnected(id)&&adminEditCharacter(id,field,value);
+}
+bool PartyRuntime::adminDetails(PlayerID id,AdminCharacterDetails& out){
+ return impl_->initialized&&controllerBound(id)&&controllerConnected(id)&&adminCharacterDetails(id,out);
+}
+bool PartyRuntime::adminMutate(PlayerID id,const AdminMutation& mutation,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return adminMutateCharacter(id,mutation,error);
+}
+bool PartyRuntime::adminMap(PlayerID id,uint8_t room,AdminMapView& out,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return pfme::runtime::adminMap(id,room,out,error);
+}
+bool PartyRuntime::adminMapAction(PlayerID id,const AdminMapMutation& mutation,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return pfme::runtime::adminMapAction(id,mutation,error);
+}
+bool PartyRuntime::adminMonsterAction(PlayerID id,const AdminMonsterMutation& mutation,
+                                      AdminMonsterResult& out,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){
+     error="CharacterUnavailable";return false;
+ }
+ return pfme::runtime::adminMonsterAction(id,mutation,out,error);
+}
+bool PartyRuntime::adminCombat(PlayerID id,AdminCombatView& out,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return pfme::runtime::adminCombat(id,out,error);
+}
+bool PartyRuntime::adminCombatMonster(PlayerID id,const std::string& entityId,AdminAiView& out,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return pfme::runtime::adminCombatMonster(id,entityId,out,error);
+}
+bool PartyRuntime::adminCombatAction(PlayerID id,const std::string& action,uint32_t encounter,uint32_t turn,
+                                    const std::string& actorId,bool confirmed,AdminCombatView& out,std::string& error){
+ if(!impl_->initialized||!controllerBound(id)||!controllerConnected(id)){error="CharacterUnavailable";return false;}
+ return pfme::runtime::adminCombatAction(id,action,encounter,turn,actorId,confirmed,out,error);
+}
 void PartyRuntime::tick(uint32_t milliseconds) {if(impl_->initialized){advance(milliseconds);autosaveAccountCharacters(milliseconds);}}
 bool PartyRuntime::expire(const PlayerHandle& handle){
  SessionPlayer player;const int bank=impl_->locate(handle,player);

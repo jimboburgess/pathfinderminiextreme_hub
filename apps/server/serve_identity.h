@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 namespace pfme::server {
@@ -12,6 +13,7 @@ struct ServeSnapshot {
     std::map<std::string,std::string> users;
     // Internal per-login authorization generation, not a browser credential.
     std::map<std::string,uint64_t> authorizationRevisions;
+    std::set<std::string> admins; // Explicit login grants in the root-owned admission policy.
 };
 struct ServeLease {
     std::string login,principal;uint64_t revision=0;
@@ -20,12 +22,14 @@ struct ServeLease {
 bool parseServePolicy(std::string_view,ServeSnapshot&);
 void retainUnchangedServeAuthorizations(const ServeSnapshot& previous,ServeSnapshot& next);
 bool serveLeaseValid(const ServeSnapshot&,const ServeLease&,ServeClock::time_point);
+bool serveAdminAllowed(const ServeSnapshot&,const ServeLease&,ServeClock::time_point);
 bool validServeOrigin(std::string_view);
 bool validCloudflareOrigin(std::string_view);
 class ServePolicy {
 public:
     explicit ServePolicy(std::string path);
     void refresh();
+    bool admin(const ServeLease&);
     bool admit(std::string_view login,ServeLease&);
     bool valid(const ServeLease&) const;
 private:

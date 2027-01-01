@@ -243,6 +243,13 @@ enum ItemID : uint8_t
     ITEM_FISHING_POLE,
     ITEM_FISHING_TACKLE,
 
+    // H5 scroll appended after every existing saved ItemID.
+    ITEM_SCROLL_FLY,
+    ITEM_CLIMBERS_KIT,
+    ITEM_PITON,
+    ITEM_LADDER,
+    ITEM_WOODEN_PLANK,
+
     ITEM_COUNT
 };
 
@@ -701,6 +708,7 @@ enum ScrollID : uint8_t
     SCROLL_SLEEP,
     SCROLL_GREASE,
     SCROLL_CURE_LIGHT_WOUNDS,
+    SCROLL_FLY,
     SCROLL_COUNT
 };
 

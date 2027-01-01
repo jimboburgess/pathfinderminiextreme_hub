@@ -16,6 +16,77 @@
   </div>
   <section id="messages-panel" class="panel"><h2>Messages</h2><div id="messages" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"><p class="empty">Game messages will appear here.</p></div></section>
 </section>
+<section id="developer-console" class="panel" hidden aria-label="Developer Console">
+  <h2>Developer Console</h2>
+  <label>Connected character <select id="admin-target"></select></label>
+  <button id="admin-refresh" type="button">Refresh</button>
+    <nav class="admin-tabs" aria-label="Developer Console views"><button id="admin-tab-character" type="button">Character</button><button id="admin-tab-map" type="button">Map</button><button id="admin-tab-combat" type="button">Combat</button><button id="admin-tab-monsters" type="button">Monsters</button></nav>
+  <div id="admin-character-tab">
+  <p id="admin-character" class="empty">Select a character.</p>
+  <div class="admin-edits">
+    <label>Level (1–20) <input id="admin-level" type="number" min="1" max="20" step="1"></label><button type="button" data-admin-value="level">Set level</button>
+    <label>Total XP <input id="admin-xp" type="number" min="0" max="4294967295" step="1"></label><button type="button" data-admin-value="xp">Set XP</button>
+  </div>
+  <p id="admin-next-xp" class="empty"></p>
+  <div class="admin-abilities" aria-label="Base ability scores">
+    <label>STR <input id="admin-str" type="number" min="1" max="40"></label><button type="button" data-admin-value="str">Set</button>
+    <label>DEX <input id="admin-dex" type="number" min="1" max="40"></label><button type="button" data-admin-value="dex">Set</button>
+    <label>CON <input id="admin-con" type="number" min="1" max="40"></label><button type="button" data-admin-value="con">Set</button>
+    <label>INT <input id="admin-int" type="number" min="1" max="40"></label><button type="button" data-admin-value="int">Set</button>
+    <label>WIS <input id="admin-wis" type="number" min="1" max="40"></label><button type="button" data-admin-value="wis">Set</button>
+    <label>CHA <input id="admin-cha" type="number" min="1" max="40"></label><button type="button" data-admin-value="cha">Set</button>
+  </div>
+  <p id="admin-derived" class="empty"></p>
+  <div class="admin-edits">
+    <label>Current HP <input id="admin-hp" type="number" min="1" step="1"></label><button type="button" data-admin-field="hp">Set HP</button>
+    <label>Current mana <input id="admin-mp" type="number" min="0" step="1"></label><button type="button" data-admin-field="mp">Set mana</button>
+    <label>Gold (GP) <input id="admin-gold" type="number" min="0" max="4294967295" step="1"></label><button type="button" data-admin-field="gold">Set gold</button>
+  </div>
+  <h3>Inventory</h3><div id="admin-inventory" class="admin-item-list"></div>
+  <h3>Equipment</h3><div id="admin-equipment" class="admin-item-list"></div>
+  <h3>Add existing item</h3><div class="admin-catalog-controls"><button id="admin-catalog-prev" type="button">Previous</button><select id="admin-catalog"></select><button id="admin-catalog-next" type="button">Next</button><label>Quantity <input id="admin-add-quantity" type="number" min="1" max="255" value="1"></label><button id="admin-add-item" type="button">Add</button></div>
+  <p id="admin-item-description" class="empty"></p>
+  </div>
+  <div id="admin-map-tab" hidden>
+    <label>Initialized room <select id="admin-map-room"></select></label><button id="admin-map-refresh" type="button">Refresh map</button>
+    <p id="admin-map-heading" class="empty">Select a dungeon character to inspect its map.</p>
+    <div id="admin-map-grid" role="grid" aria-label="Authoritative dungeon tiles"></div>
+    <div id="admin-map-inspector" class="admin-map-inspector" aria-live="polite">Select a tile.</div>
+    <div class="admin-map-actions">
+      <button id="admin-map-teleport" type="button">Teleport selected player</button>
+      <label>Entity <select id="admin-map-entity"></select></label><button id="admin-map-move-monster" type="button">Move selected monster</button>
+      <label>Existing item <select id="admin-map-catalog"></select></label><label>Quantity <input id="admin-map-quantity" type="number" min="1" max="255" value="1"></label><button id="admin-map-place-item" type="button">Place item</button>
+      <button id="admin-map-remove-item" type="button">Remove selected console item</button>
+    </div>
+  </div>
+  <div id="admin-combat-tab" hidden>
+    <button id="admin-combat-refresh" type="button">Refresh combat</button>
+    <p id="admin-combat-summary" class="empty">No active encounter.</p>
+    <p id="admin-combat-watchdog" class="empty"></p>
+    <p id="admin-combat-warning" role="alert"></p>
+    <div id="admin-combat-order" class="admin-combat-order"></div>
+    <label>Monster AI <select id="admin-combat-monster"></select></label>
+    <div id="admin-combat-ai" class="admin-map-inspector">Select a monster.</div>
+    <div class="admin-map-actions"><button id="admin-combat-force" type="button">Force End Turn</button>
+      <button id="admin-combat-resync" type="button">Resynchronize clients</button>
+      <button id="admin-combat-complete" type="button">Complete empty encounter</button></div>
+    <h3>Recent combat events</h3><div id="admin-combat-events" class="admin-combat-events"></div>
+  </div>
+    <div id="admin-monsters-tab" hidden>
+      <p>Spawn existing definitions in an initialized room. The entrance remains safe. Natural awareness may start combat after spawning.</p>
+      <div class="admin-map-actions"><label>Search <input id="admin-monster-search" type="search"></label><label>Theme <select id="admin-monster-theme"><option value="">All</option></select></label><label>Role <select id="admin-monster-role"><option value="">All</option></select></label></div>
+      <label>Registered monsters <select id="admin-monster-list" size="8" aria-label="Registered monsters"></select></label>
+      <p id="admin-monster-details" class="empty">Select a monster.</p>
+      <div class="admin-map-actions"><label>Variant <select id="admin-monster-variant"></select></label><label>Quantity <input id="admin-monster-quantity" type="number" min="1" max="5" value="1"></label><label>Initialized room <select id="admin-monster-room"></select></label><button id="admin-monster-refresh" type="button">Refresh room</button></div>
+      <p>Select a floor tile for spawning. Groups use nearby free tiles.</p>
+      <div id="admin-monster-grid" role="grid" aria-label="Monster spawn tiles"></div>
+      <div id="admin-monster-inspector" class="admin-map-inspector">Select a tile.</div>
+      <div class="admin-map-actions"><button id="admin-monster-spawn" type="button">Spawn</button><button id="admin-monster-join" type="button">Spawn and join active encounter</button></div>
+      <h3>Room monsters</h3><select id="admin-monster-existing" size="5" aria-label="Existing room monsters"></select>
+      <div class="admin-map-actions"><button id="admin-monster-remove" type="button">Remove selected monster</button><button id="admin-monster-start" type="button">Start encounter with all living room monsters</button><button id="admin-monster-complete" type="button">Complete empty encounter</button></div>
+    </div>
+  <p id="admin-status" role="status"></p>
+</section>
 <p id="status" role="status">Connect using the private access path supplied by your host.</p>
 <p id="runtime-note">Original music and sound effects play locally after using a game control. Disconnect releases held inputs; other connected party members can continue. Keep this tab open to retain its reconnect credential; credentials are never saved to browser storage.</p>
 </main><script src="/audio.js"></script><script src="/play.js"></script></html>

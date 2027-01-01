@@ -41,6 +41,14 @@ const TrapDefinition COLOR_SPRAY_DEFINITION = {TRAP_COLOR_SPRAY, "color spray tr
 const TrapDefinition COLLAPSING_PIT_DEFINITION = {
     TRAP_COLLAPSING_PIT, "collapsing pit", 1, 20, 20, 12, 3,
     DAMAGE_BLUDGEONING, 1, 6, SAVE_REFLEX, ABILITY_NONE};
+const TrapDefinition ENVIRONMENTAL_PIT_DEFINITIONS[] = {
+    {TRAP_CONCEALED_PIT, "concealed pit", 1, 15, 15, 10, 0,
+     DAMAGE_BLUDGEONING, 0, 6, SAVE_REFLEX, ABILITY_NONE},
+    {TRAP_SPIKE_PIT, "spike pit", 1, 15, 15, 10, 0,
+     DAMAGE_PIERCING, 1, 6, SAVE_REFLEX, ABILITY_NONE},
+    {TRAP_WEAK_LEDGE, "crumbling ledge", 1, 15, 15, 10, 0,
+     DAMAGE_BLUDGEONING, 0, 6, SAVE_REFLEX, ABILITY_NONE}
+};
 
 uint8_t clampTrapLevel(int level)
 {
@@ -126,6 +134,9 @@ const TrapDefinition* getTrapDefinition(TrapID id)
         case TRAP_SLEEP: return &SLEEP_DEFINITION;
         case TRAP_COLOR_SPRAY: return &COLOR_SPRAY_DEFINITION;
         case TRAP_COLLAPSING_PIT: return &COLLAPSING_PIT_DEFINITION;
+        case TRAP_CONCEALED_PIT:
+        case TRAP_SPIKE_PIT:
+        case TRAP_WEAK_LEDGE: return &ENVIRONMENTAL_PIT_DEFINITIONS[id - TRAP_CONCEALED_PIT];
 
         case TRAP_NONE:
         default:
@@ -260,6 +271,7 @@ TrapID selectGeneratedTrapID(
 
 uint8_t getTrapPerceptionDC(const TrapInstance& trap)
 {
+    if (isEnvironmentalPit(trap)) return 10 + ((trap.controlGroup >> 2) & 3) * 5;
     const TrapDefinition* definition = getTrapDefinition(trap.id);
     if (definition == nullptr)
         return 0;
@@ -296,6 +308,7 @@ uint16_t getTrapMaxHP(const TrapInstance& trap)
 
 uint8_t getTrapSaveDC(const TrapInstance& trap)
 {
+    if (isEnvironmentalPit(trap)) return 15;
     if (getTrapDefinition(trap.id) == nullptr)
         return 0;
 
@@ -319,22 +332,30 @@ uint8_t getTrapDamageDice(const TrapInstance& trap)
 
 bool isCollapsingPit(const TrapInstance& trap)
 {
-    return trap.id == TRAP_COLLAPSING_PIT;
+    return trap.id == TRAP_COLLAPSING_PIT || isEnvironmentalPit(trap);
+}
+
+bool isEnvironmentalPit(const TrapInstance& trap)
+{
+    return trap.id >= TRAP_CONCEALED_PIT && trap.id <= TRAP_WEAK_LEDGE;
 }
 
 uint8_t getCollapsingPitDepthFeet(const TrapInstance& trap)
 {
+    if (isEnvironmentalPit(trap)) return 5 * (1 + (trap.controlGroup & 3));
     return effectiveTrapLevel(trap) <= 4 ? 10 : 20;
 }
 
 uint8_t getCollapsingPitDamageDice(const TrapInstance& trap)
 {
-    return getCollapsingPitDepthFeet(trap) == 10 ? 1 : 2;
+    return getCollapsingPitDepthFeet(trap) / 10;
 }
 
 CollapsingPitTile getCollapsingPitTile(
     const TrapInstance& trap, int x, int y)
 {
+    if (isEnvironmentalPit(trap))
+        return x == trap.x && y == trap.y ? COLLAPSING_PIT_OPEN : COLLAPSING_PIT_OUTSIDE;
     if (!isCollapsingPit(trap) || x < trap.x - 1 || x > trap.x + 1 ||
         y < trap.y - 1 || y > trap.y + 1)
     {

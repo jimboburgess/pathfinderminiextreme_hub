@@ -1040,7 +1040,7 @@ bool encodeMultiplayerCombatActionRequest(
     const uint8_t action = static_cast<uint8_t>(payload.action);
     if (payload.activityID == 0 || payload.combatID == 0 ||
         action == 0 ||
-        action > static_cast<uint8_t>(MultiplayerCombatActionType::DISABLE_DEVICE) ||
+        action > static_cast<uint8_t>(MultiplayerCombatActionType::TERRAIN_GEAR) ||
         payload.direction >= 8 ||
         !writer.writeU32(payload.activityID) ||
         !writer.writeU16(payload.combatID) ||
@@ -1078,7 +1078,7 @@ bool decodeMultiplayerCombatActionRequest(
     payload.targetX = static_cast<int8_t>(targetX);
     payload.targetY = static_cast<int8_t>(targetY);
     return payload.activityID != 0 && payload.combatID != 0 && action != 0 &&
-        action <= static_cast<uint8_t>(MultiplayerCombatActionType::DISABLE_DEVICE) &&
+        action <= static_cast<uint8_t>(MultiplayerCombatActionType::TERRAIN_GEAR) &&
         payload.direction < 8;
 }
 
@@ -1246,7 +1246,8 @@ bool decodePlayerMoveRequest(const uint8_t* data, size_t size,
     return reader.readU32(payload.activityID) &&
         reader.readU8(payload.direction) &&
         reader.readU16(payload.clientMovementSequence) && reader.finished() &&
-        payload.activityID != 0 && payload.direction < 8;
+        payload.activityID != 0 && payload.direction < 48 &&
+        (payload.direction < 24 || payload.direction % 8 == 0);
 }
 
 bool encodePlayerPosition(const PlayerPositionPayload& payload,
@@ -1258,6 +1259,9 @@ bool encodePlayerPosition(const PlayerPositionPayload& payload,
         !writer.writeU8(payload.roomID) || !writer.writeU8(payload.x) ||
         !writer.writeU8(payload.y) || !writer.writeU8(payload.facing) ||
         !writer.writeU16(payload.movementSequence)) return false;
+    if (payload.hasFlightState &&
+        (payload.flightAltitude > 12 || !writer.writeU8(payload.flightAltitude) ||
+         !writer.writeU16(payload.flightRounds))) return false;
     size = writer.size();
     return true;
 }
@@ -1266,15 +1270,20 @@ bool decodePlayerPosition(const uint8_t* data, size_t size,
     PlayerPositionPayload& payload)
 {
     PacketReader reader(data, size);
-    return reader.readU32(payload.activityID) &&
+    const bool valid = reader.readU32(payload.activityID) &&
         reader.readU8(payload.playerID) && reader.readU8(payload.roomID) &&
         reader.readU8(payload.x) && reader.readU8(payload.y) &&
         reader.readU8(payload.facing) &&
-        reader.readU16(payload.movementSequence) && reader.finished() &&
+        reader.readU16(payload.movementSequence) &&
         payload.activityID != 0 && isValidPlayerID(payload.playerID) &&
         (payload.roomID == NETWORK_NO_ROOM ||
          payload.roomID < NETWORK_MAX_DUNGEON_ROOMS) &&
         payload.facing < 8;
+    if (!valid) return false;
+    payload.hasFlightState = !reader.finished();
+    return !payload.hasFlightState ||
+        (reader.readU8(payload.flightAltitude) && payload.flightAltitude <= 12 &&
+         reader.readU16(payload.flightRounds) && reader.finished());
 }
 
 bool encodePlayerRoomChange(const PlayerRoomChangePayload& payload,

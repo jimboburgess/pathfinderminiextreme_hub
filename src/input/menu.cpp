@@ -24,6 +24,7 @@
 #include "dungeon/aberrationabilities.h"
 #include "dungeon/actioneconomy.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/flight.h"
 #include "dungeon/hydra.h"
 #include "forest/forest.h"
 #include "graphics/messagelog.h"
@@ -901,6 +902,24 @@ const Menu defeatedMenu =
     sizeof(defeatedMenuItems) / sizeof(MenuItem)
 };
 
+const MenuItem terrainGearItems[] = {
+    { "Hemp Rope", "Face the lower end of a route.", MENU_GEAR_HEMP, nullptr, MENU_CLASS_ALL },
+    { "Silk Rope", "Face the lower end of a route.", MENU_GEAR_SILK, nullptr, MENU_CLASS_ALL },
+    { "Throw Hook", "Face a suitable higher anchor.", MENU_GEAR_HOOK, nullptr, MENU_CLASS_ALL },
+    { "Install Piton", "Face suitable stone. Requires a hammer.", MENU_GEAR_PITON, nullptr, MENU_CLASS_ALL },
+    { "Place Ladder", "Face a short ledge.", MENU_GEAR_LADDER, nullptr, MENU_CLASS_ALL },
+    { "Place Plank", "Face a one-tile gap.", MENU_GEAR_PLANK, nullptr, MENU_CLASS_ALL },
+    { "Mark with Chalk", "Mark the facing tile.", MENU_GEAR_CHALK, nullptr, MENU_CLASS_ALL },
+    { "Fishing Pole", "Reach a marked retrieval point.", MENU_GEAR_FISH, nullptr, MENU_CLASS_ALL },
+    { "Recover Gear", "Face deployed equipment or chalk.", MENU_GEAR_RECOVER, nullptr, MENU_CLASS_ALL },
+    { "Climb Rescue Rope", "Climb the rope from the pit.", MENU_GEAR_RESCUE, nullptr, MENU_CLASS_ALL },
+    { "Wedge Door", "Brace a compatible open doorway.", MENU_GEAR_WEDGE, nullptr, MENU_CLASS_ALL },
+    { "Back", "Return to the previous menu.", MENU_SKILL_BACK, nullptr, MENU_CLASS_ALL }
+};
+const Menu terrainGearMenu = {
+    "Terrain Gear", terrainGearItems, sizeof(terrainGearItems) / sizeof(MenuItem)
+};
+
 const MenuItem useSkillMenuItems[] =
 {
     { "Acrobatics", "Use Acrobatics when the situation permits.",
@@ -913,8 +932,18 @@ const MenuItem useSkillMenuItems[] =
       MENU_SKILL_PERCEPTION, nullptr, MENU_CLASS_ALL },
     { "Stealth", "Attempt to remain unnoticed.",
       MENU_SKILL_STEALTH, nullptr, MENU_CLASS_ALL },
-    { "Climb", "Climb out of a pit or use climbing gear.",
+    { "Climb", "Climb a ledge or pit, or rappel down a secured rope.",
       MENU_SKILL_CLIMB, nullptr, MENU_CLASS_ALL },
+    { "Jump Down", "Deliberately jump from a ledge; falling can hurt.",
+      MENU_JUMP_DOWN, nullptr, MENU_CLASS_ALL },
+    { "Terrain Gear", "Use carried gear on the tile you face.",
+      MENU_TERRAIN_GEAR, &terrainGearMenu, MENU_CLASS_ALL },
+    { "Ascend 5 ft", "Fly five feet higher.",
+      MENU_FLY_ASCEND, nullptr, MENU_CLASS_ALL },
+    { "Descend 5 ft", "Fly five feet lower.",
+      MENU_FLY_DESCEND, nullptr, MENU_CLASS_ALL },
+    { "Land", "Land on the current tile.",
+      MENU_FLY_LAND, nullptr, MENU_CLASS_ALL },
     { "Back", "Return to the previous menu.",
       MENU_SKILL_BACK, nullptr, MENU_CLASS_ALL }
 };
@@ -1062,6 +1091,8 @@ const MenuItem combatMenuItems[] =
         nullptr,
         MENU_CLASS_ALL
     },
+    { "Bull Rush", "Spend a standard action to push an adjacent enemy.",
+      MENU_BULL_RUSH, nullptr, MENU_CLASS_ALL },
     {
         "Dismiss Illusions",
         "Will DC 20; spend a standard action to dismiss Aboleth images.",
@@ -1555,6 +1586,32 @@ void menuActivate()
             menuCancel();
             break;
 
+        case MENU_JUMP_DOWN:
+            closeMenu();
+            useElevationJumpDown();
+            break;
+
+        case MENU_GEAR_HEMP: case MENU_GEAR_SILK: case MENU_GEAR_HOOK:
+        case MENU_GEAR_PITON: case MENU_GEAR_LADDER: case MENU_GEAR_PLANK:
+        case MENU_GEAR_CHALK: case MENU_GEAR_FISH: case MENU_GEAR_RECOVER:
+        case MENU_GEAR_RESCUE: case MENU_GEAR_WEDGE:
+        {
+            const auto action = static_cast<TerrainGearAction>(item->action - MENU_GEAR_HEMP);
+            closeMenu();
+            useFacingTerrainGear(action);
+            break;
+        }
+        case MENU_FLY_ASCEND:
+        case MENU_FLY_DESCEND:
+        case MENU_FLY_LAND:
+        {
+            const uint8_t flightAction = item->action == MENU_FLY_ASCEND ? 0 :
+                item->action == MENU_FLY_DESCEND ? 1 : 2;
+            closeMenu();
+            useFlightAction(flightAction);
+            break;
+        }
+
         case MENU_CUT_FREE:
             closeMenu();
             cutFreeFromWeb();
@@ -1563,6 +1620,10 @@ void menuActivate()
         case MENU_ESCAPE_GRAB:
             closeMenu();
             escapeAberrationGrab();
+            break;
+        case MENU_BULL_RUSH:
+            closeMenu();
+            beginPlayerAbility(ABILITY_BULL_RUSH);
             break;
 
         case MENU_DISMISS_ILLUSIONS:
@@ -2392,6 +2453,34 @@ void drawMenu()
 
 bool isMenuItemVisible(MenuAction action)
 {
+    if (action == MENU_TERRAIN_GEAR ||
+        (action >= MENU_GEAR_HEMP && action <= MENU_GEAR_WEDGE)) {
+        const Character* character = getMenuCharacter();
+        if (gameState != GAME_DUNGEON || !character ||
+            (combat.active && !isPlayerCombatTurn())) return false;
+        switch (action) {
+            case MENU_GEAR_HEMP: return hasItem(*character, ITEM_ROPE);
+            case MENU_GEAR_SILK: return hasItem(*character, ITEM_SILK_ROPE);
+            case MENU_GEAR_HOOK: return hasItem(*character, ITEM_GRAPPLING_HOOK);
+            case MENU_GEAR_PITON: return hasItem(*character, ITEM_PITON) &&
+                                        hasItem(*character, ITEM_HAMMER);
+            case MENU_GEAR_LADDER: return hasItem(*character, ITEM_LADDER);
+            case MENU_GEAR_PLANK: return hasItem(*character, ITEM_WOODEN_PLANK);
+            case MENU_GEAR_CHALK: return hasItem(*character, ITEM_CHALK);
+            case MENU_GEAR_FISH: return hasItem(*character, ITEM_FISHING_POLE);
+            case MENU_GEAR_WEDGE: return hasItem(*character, ITEM_IRON_SPIKES);
+            case MENU_GEAR_RESCUE: return hasCondition(*character, CONDITION_PIT_BOTTOM);
+            default: return true;
+        }
+    }
+    if (action >= MENU_FLY_ASCEND && action <= MENU_FLY_LAND) {
+        const Entity* player = getActiveMapPlayer();
+        if (gameState != GAME_DUNGEON || !player || !canFly(*player))
+            return false;
+        if (action == MENU_FLY_DESCEND)
+            return getFlightAltitudeLevels(*player) > 1;
+        return action == MENU_FLY_ASCEND || isAirborne(*player);
+    }
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
     if(pfme::runtime::nativeRoomsActive()) {
         if(action>=MENU_MULTIPLAYER && action<=MENU_MULTIPLAYER_TRAVEL_DECLINE)
@@ -2419,6 +2508,10 @@ bool isMenuItemVisible(MenuAction action)
             case MENU_QUESTS:
             case MENU_CAST_SPELL:
             case MENU_CAST_ABILITY:
+            case MENU_USE_SKILL:
+            case MENU_SKILL_CLIMB:
+            case MENU_SKILL_BACK:
+            case MENU_BULL_RUSH:
             case MENU_SEARCH:
             case MENU_DISABLE_DEVICE_TARGET:
             case MENU_SEARCH_DISARM_NOW:
@@ -2446,6 +2539,12 @@ bool isMenuItemVisible(MenuAction action)
 
     switch (action)
     {
+        case MENU_BULL_RUSH:
+            return isPlayerCombatTurn() && getCurrentCombatant() &&
+                   canCharacterAct(*character) &&
+                   !hasCondition(*character, CONDITION_PRONE) &&
+                   !hasCondition(*character, CONDITION_ABERRATION_GRABBED) &&
+                   canUseStandardAction(getCurrentCombatant()->turn);
         case MENU_ATTACK:
             return (isPlayerCombatTurn() ||
                     canPlayerAttackOutsideCombat(COMBAT_ATTACK_MELEE) ||
@@ -2628,7 +2727,8 @@ bool isMenuItemVisible(MenuAction action)
             return (gameState == GAME_DUNGEON || gameState == GAME_FOREST) &&
                    (!combat.active ||
                     (isPlayerCombatTurn() && canCharacterAct(*character) &&
-                     !getCurrentCombatant()->turn.standardActionUsed));
+                     (!getCurrentCombatant()->turn.standardActionUsed ||
+                      getCurrentCombatant()->turn.movementRemaining > 0)));
 
         case MENU_CUT_FREE:
         {

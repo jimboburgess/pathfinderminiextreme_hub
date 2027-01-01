@@ -14,6 +14,8 @@
 #include <Arduino.h>
 
 #include "dungeon/combat.h"
+#include "dungeon/elevationmovement.h"
+#include "dungeon/flight.h"
 #include "dungeon/furniture.h"
 #include "dungeon/mimic.h"
 #include "dungeon/npcs.h"
@@ -95,8 +97,12 @@ void finishPlayerMovement(
              ++index)
         {
             if (entities[index].active &&
-                entities[index].character.state == STATE_ALIVE)
+                entities[index].character.state == STATE_ALIVE) {
+                const uint8_t priorAltitude =
+                    getFlightAltitudeLevels(entities[index]);
                 tickConditions(entities[index].character);
+                settleExpiredFlight(entities[index], priorAltitude);
+            }
         }
         tickMapEffects();
     }
@@ -156,6 +162,12 @@ bool resolveFriendlyPassThrough(Entity& mover, Direction direction,
     int x = targetX, y = targetY;
     while (isInsideActiveMap(x, y) && friendly(x, y))
     {
+        if (gameState == GAME_DUNGEON &&
+            dungeon.currentRoom < dungeon.roomCount &&
+            (isAirborne(mover) ||
+             dungeon.rooms[dungeon.currentRoom].map.elevation[y][x] != 0 ||
+             dungeon.rooms[dungeon.currentRoom].map.elevation[mover.y][mover.x] != 0))
+            return blocked();
         const TileType tile = getActiveMapTile(x, y);
         if (gameState == GAME_DUNGEON && !isDungeonFloorTerrain(tile))
             return blocked();
@@ -185,6 +197,9 @@ bool resolveFriendlyPassThrough(Entity& mover, Direction direction,
         landing != TILE_NUMBER_PUZZLE && landing != TILE_NUMBER_CLUE_PLAQUE)
         return blocked();
     if (landing == TILE_TREE) return blocked();
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount &&
+        dungeon.rooms[dungeon.currentRoom].map.elevation[y][x] != 0)
+        return blocked();
     for (int sx = targetX, sy = targetY; sx != x || sy != y; sx += dx, sy += dy)
         extraCost += gameState == GAME_DUNGEON
             ? resolvePlayerMovementAttemptCost(mover, sx, sy, getActiveMapTile(sx, sy))
@@ -473,7 +488,7 @@ bool tryMovePlayerAuthoritative(
 
     const bool atPitBottom =
         hasCondition(player->character, CONDITION_PIT_BOTTOM);
-    const bool flying = hasCondition(player->character, CONDITION_FLYING);
+    const bool flying = isAirborne(*player);
     const TrapInstance* currentPit =
         getTriggeredCollapsingPitAt(room, player->x, player->y);
     const TrapInstance* targetPit =
@@ -493,9 +508,9 @@ bool tryMovePlayerAuthoritative(
         setGameMessage("The chamber trembles as the doors open.");
         return false;
     }
-    if (!atPitBottom && !flying && targetPit != nullptr &&
-        getCollapsingPitTile(*targetPit, targetX, targetY) ==
-            COLLAPSING_PIT_OPEN)
+    if (!atPitBottom && !flying &&
+        (isTerrainGap(room, targetX, targetY) || hasTerrainPlank(room, player->x, player->y)) &&
+        !canTraverseTerrainPlank(room, player->x, player->y, targetX, targetY))
     {
         setGameMessage("The open pit blocks the way.");
         playSound(SoundEffect::BUMP);
@@ -532,6 +547,7 @@ bool tryMovePlayerAuthoritative(
         const TrapInstance* exactTrap = getTrapAt(room, targetX, targetY);
         if ((!ordinaryTerrain && !safeDoor) ||
             (ordinaryTerrain && exactTrap != nullptr &&
+             !isEnvironmentalPit(*exactTrap) &&
              !(isCollapsingPit(*exactTrap) && exactTrap->triggered)))
         {
             setGameMessage("That interaction is unavailable in multiplayer.");
@@ -637,8 +653,6 @@ bool tryMovePlayerAuthoritative(
         case TILE_BARREL:
         case TILE_CRATE:
         {
-            // Validate payment before an interaction changes puzzle/furniture
-            // state. Rubble still resolves its normal Acrobatics check below.
             if (combat.active && tile != TILE_RUBBLE &&
                 tile != TILE_BARREL_DEBRIS &&
                 !canAffordMovementCost(*player, static_cast<uint8_t>(
@@ -648,6 +662,18 @@ bool tryMovePlayerAuthoritative(
                 setGameMessage("Not enough movement.");
                 return false;
             }
+            // The ally-corridor preflight has already checked each flat step.
+            // The elevation resolver accepts only a single adjacent step.
+            if (friendlyCost) clearElevationTraversal(*player);
+            const ElevationAttemptResult elevation = friendlyCost
+                ? ELEVATION_ATTEMPT_ALLOWED
+                : attemptElevationMove(*player, room.map, targetX, targetY, combat.active);
+            if (elevation == ELEVATION_ATTEMPT_BLOCKED) {
+                playSound(SoundEffect::BUMP);
+                return false;
+            }
+            if (elevation == ELEVATION_ATTEMPT_FORCED_MOVE)
+                return true;
             if (tile == TILE_NUMBER_PUZZLE &&
                 !tryEnterCurrentNumberPuzzleTile(*player, targetX, targetY))
             {
@@ -723,6 +749,8 @@ bool tryMovePlayerAuthoritative(
 
             player->x = targetX;
             player->y = targetY;
+            finishFlightStep(*player, room.map, oldX, oldY,
+                             targetX, targetY);
             triggerEntityWalkPose(*player);
             handleCurrentBellListeningRuneMovement(
                 *player, oldX, oldY, targetX, targetY);

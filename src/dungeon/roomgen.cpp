@@ -3,6 +3,7 @@
 //
 
 #include "roomgen.h"
+#include "elevation.h"
 #include <Arduino.h>
 
 
@@ -98,7 +99,7 @@ static bool generateBoss(DungeonRoom &room);
 static void generateTreasure(DungeonRoom &room);
 
 
-static bool isValidRoomConnection(
+bool isValidRoomConnection(
     Direction direction,
     uint8_t x,
     uint8_t y)
@@ -300,7 +301,8 @@ bool findNearestRoomFloor(
 
   for (int tileY = 1; tileY < ROOM_HEIGHT - 1; tileY++) {
     for (int tileX = 1; tileX < ROOM_WIDTH - 1; tileX++) {
-      if (room.map.tiles[tileY][tileX] != TILE_FLOOR)
+      if (room.map.tiles[tileY][tileX] != TILE_FLOOR ||
+          isTerrainGap(room, tileX, tileY))
         continue;
 
       const int dx = tileX > originX
@@ -344,7 +346,8 @@ bool getRoomEntryPosition(
     const uint8_t centerX = ROOM_WIDTH / 2;
     const uint8_t centerY = ROOM_HEIGHT / 2;
 
-    if (room.map.tiles[centerY][centerX] == TILE_FLOOR) {
+    if (room.map.tiles[centerY][centerX] == TILE_FLOOR &&
+        !isTerrainGap(room, centerX, centerY)) {
       x = centerX;
       y = centerY;
       return true;
@@ -511,7 +514,7 @@ bool carveCorridorSegment(
   }
 }
 
-static bool isRoomGeometryWalkable(TileType tile) {
+bool isRoomGeometryWalkable(TileType tile) {
   switch (tile) {
     case TILE_FLOOR:
     case TILE_RUBBLE:
@@ -645,7 +648,7 @@ bool connectRoomConnectionToFloor(
       verticalFirst);
 }
 
-bool validateRoomConnectivity(const DungeonRoom &room) {
+bool validateRoomConnectivity(const DungeonRoom &room, bool allowCliffs) {
   bool visited[ROOM_HEIGHT][ROOM_WIDTH] = {};
   uint8_t queue[ROOM_WIDTH * ROOM_HEIGHT] = {};
   uint16_t head = 0;
@@ -655,7 +658,7 @@ bool validateRoomConnectivity(const DungeonRoom &room) {
 
   for (int y = 0; y < ROOM_HEIGHT && startX < 0; y++) {
     for (int x = 0; x < ROOM_WIDTH; x++) {
-      if (isRoomGeometryWalkable(room.map.tiles[y][x])) {
+      if (isRoomGeometryWalkable(room.map.tiles[y][x]) && !isTerrainGap(room, x, y)) {
         startX = x;
         startY = y;
         break;
@@ -684,8 +687,17 @@ bool validateRoomConnectivity(const DungeonRoom &room) {
       if (nextX < 0 || nextX >= ROOM_WIDTH ||
           nextY < 0 || nextY >= ROOM_HEIGHT ||
           visited[nextY][nextX] ||
-          !isRoomGeometryWalkable(room.map.tiles[nextY][nextX])) {
+          !isRoomGeometryWalkable(room.map.tiles[nextY][nextX]) ||
+          isTerrainGap(room, nextX, nextY)) {
         continue;
+      }
+      const RoomTraversal traversal = classifyRoomTraversal(room, x, y, nextX, nextY);
+      if (traversal == RoomTraversal::Blocked || traversal == RoomTraversal::Equipment)
+        continue;
+      if (!allowCliffs && traversal == RoomTraversal::Skill) {
+        ElevationTransition transition;
+        if (getElevationTransition(room.map, x, y, nextX, nextY, transition) &&
+            transition == ELEVATION_VERTICAL_FACE) continue;
       }
 
       visited[nextY][nextX] = true;
@@ -696,6 +708,7 @@ bool validateRoomConnectivity(const DungeonRoom &room) {
   for (int y = 0; y < ROOM_HEIGHT; y++) {
     for (int x = 0; x < ROOM_WIDTH; x++) {
       if (isRoomGeometryWalkable(room.map.tiles[y][x]) &&
+          !isTerrainGap(room, x, y) &&
           !visited[y][x]) {
         return false;
       }
@@ -2351,6 +2364,31 @@ static bool placeContentMarkerNear(
     }
   }
 
+  // Thin corridors may not contain a 2x2 footprint. Add a connected
+  // alcove beside existing floor before elevations are painted. Its
+  // marker and related content remain subject to the ordinary exclusions.
+  if (bestX < 0 && width == 2 && height == 2) {
+    for (int y = 1; y < ROOM_HEIGHT - 2; ++y)
+      for (int x = 1; x < ROOM_WIDTH - 2; ++x) {
+        bool usable = true;
+        int floor = 0;
+        for (int dy = 0; dy < 2; ++dy)
+          for (int dx = 0; dx < 2; ++dx) {
+            const TileType tile = room.map.tiles[y + dy][x + dx];
+            if (isReservedContentTile(room, x + dx, y + dy) ||
+                (tile != TILE_WALL && tile != TILE_FLOOR)) usable = false;
+            if (tile == TILE_FLOOR) ++floor;
+          }
+        if (!usable || !floor) continue;
+        const int distance = abs(x - preferredX) + abs(y - preferredY) + (4 - floor) * 2;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestX = x;
+          bestY = y;
+        }
+      }
+    if (bestX >= 0) carveRectangle(room, bestX, bestY, 2, 2);
+  }
   if (bestX < 0)
     return false;
 
@@ -2569,7 +2607,74 @@ static void generateTreasure(DungeonRoom &room) {
 
 
 
+void populateElevationEquipmentSites(DungeonRoom& room, uint32_t roll) {
+  const auto clearFloor = [&](int x, int y) {
+    if (!isInsideRoomInterior(x, y) || room.map.tiles[y][x] != TILE_FLOOR ||
+        isReservedContentTile(room, x, y)) return false;
+    for (const auto& trap : room.traps)
+      if (trap.id != TRAP_NONE &&
+          (trap.x == x && trap.y == y ||
+           (isCollapsingPit(trap) && getCollapsingPitTile(trap, x, y) != COLLAPSING_PIT_OUTSIDE)))
+        return false;
+    return true;
+  };
+  constexpr unsigned cells = ROOM_WIDTH * ROOM_HEIGHT;
+  constexpr int8_t dx[] = {0, 1, 0, -1}, dy[] = {-1, 0, 1, 0};
+  if (roll % 100 < 55) {
+    // Use an actual downhill edge so H7's anchor has a usable rope route.
+    for (unsigned i = 0; i < cells; ++i) {
+      const unsigned tile = (roll / 100 + i) % cells;
+      const int x = tile % ROOM_WIDTH, y = tile / ROOM_WIDTH;
+      if (!clearFloor(x, y)) continue;
+      for (int d = 0; d < 4; ++d) {
+        const int nx = x + dx[d], ny = y + dy[d];
+        if (!clearFloor(nx, ny)) continue;
+        ElevationTransition edge;
+        int8_t difference = 0;
+        if (!getElevationTransition(room.map, x, y, nx, ny, edge) ||
+            (edge != ELEVATION_STEEP_SLOPE && edge != ELEVATION_VERTICAL_FACE) ||
+            !getElevationDifferenceFeet(room.map, x, y, nx, ny, difference) ||
+            difference >= 0) continue;
+        room.terrainGear[0].kind = room.encounterTheme == ENCOUNTER_GOBLIN ||
+                                 room.encounterTheme == ENCOUNTER_UNDEAD
+                                 ? TerrainGearKind::Anchor : TerrainGearKind::DifficultAnchor;
+        room.terrainGear[0].first = static_cast<uint8_t>(tile);
+        return;
+      }
+    }
+  }
+  if ((roll >> 16) % 100 >= 18) return;
+  // A gap is optional. Only cut out a tile on a level bench that leaves
+  // all required markers and doors connected without a plank.
+  unsigned attempts = 0;
+  for (unsigned i = 0; i < cells && attempts < 4; ++i) {
+    const unsigned tile = (roll / 100 + i) % cells;
+    const int x = tile % ROOM_WIDTH, y = tile / ROOM_WIDTH;
+    if (!clearFloor(x, y) || isNearRoomConnection(room, x, y)) continue;
+    ElevationTile center;
+    getTileElevation(room.map, x, y, center);
+    if (center.transition != ELEVATION_FLAT) continue;
+    for (int d = 0; d < 2; ++d) {
+      const int ax = x - dx[d], ay = y - dy[d], bx = x + dx[d], by = y + dy[d];
+      ElevationTile a, b;
+      if (!clearFloor(ax, ay) || !clearFloor(bx, by) ||
+          !getTileElevation(room.map, ax, ay, a) ||
+          !getTileElevation(room.map, bx, by, b) ||
+          a.level != center.level || b.level != center.level) continue;
+      ++attempts;
+      room.terrainGear[0].kind = TerrainGearKind::Gap;
+      room.terrainGear[0].first = static_cast<uint8_t>(tile);
+      if (validateRoomConnectivity(room, false)) return;
+      room.terrainGear[0] = TerrainGear{};
+      break;
+    }
+  }
+}
+
 void generateRoom(DungeonRoom &room, uint8_t encounterLevel) {
+  // Geometry and content are laid out before procedural elevation.
+  clearRoomElevation(room.map);
+  for (auto& gear : room.terrainGear) gear = TerrainGear{};
   for (DungeonFurnitureInstance& furniture : room.furniture)
     furniture = DungeonFurnitureInstance{};
 

@@ -3,6 +3,7 @@
 #include "native_party.h"
 #endif
 #include "inventorymenu.h"
+#include "dungeon/terraingear.h"
 
 #include <cstdio>
 #include <cstring>
@@ -578,6 +579,12 @@ void useSelectedPlayerItem()
 
     const Item* item = getItem(slot->item.itemID);
 
+    TerrainGearAction terrainAction;
+    if (gameState == GAME_DUNGEON && getItemTerrainAction(slot->item.itemID, terrainAction)) {
+        closeInventoryMenu();
+        useFacingTerrainGear(terrainAction);
+        return;
+    }
     if (item != nullptr && item->type == ITEMTYPE_POTION)
     {
         const ItemInstance potion = slot->item;

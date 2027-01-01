@@ -1,4 +1,5 @@
 #include "dungeon/traps.h"
+#include "dungeon/flight.h"
 
 #include <Arduino.h>
 #include <cstdio>
@@ -514,7 +515,7 @@ bool triggerCollapsingPit(TrapInstance& trap)
         if (tile == COLLAPSING_PIT_OUTSIDE)
             continue;
 
-        const bool flying = hasCondition(target.character, CONDITION_FLYING);
+        const bool flying = isAirborne(target);
         const int acrobaticsTotal = tile == COLLAPSING_PIT_STABLE_CORNER
             ? rollDie(20) + getSkillBonus(target.character, SKILL_ACROBATICS)
             : 0;
@@ -840,9 +841,15 @@ bool triggerTrapForEntityAt(
         }
 
         const TrapDefinition* definition = getTrapDefinition(trap.id);
+        if (isAirborne(entity) &&
+            (trap.id == TRAP_SPIKE_PLATE || isCollapsingPit(trap) ||
+             trap.id == TRAP_GREASE))
+            continue;
         if (definition == nullptr)
             return false;
 
+        if (isEnvironmentalPit(trap))
+            return triggerEnvironmentalPit(entity, trap);
         if (isCollapsingPit(trap))
             return triggerCollapsingPit(trap);
 

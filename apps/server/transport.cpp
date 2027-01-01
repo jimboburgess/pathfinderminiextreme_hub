@@ -386,6 +386,12 @@ void Peer::read()
         { self->send(json::serialize(failure("", "TextRequired")), true); return; }
         const auto text = beast::buffers_to_string(self->input_.data());
         self->input_.consume(self->input_.size());
+        self->connection_.adminAuthorized=false;
+        Request privilegeRequest;std::string privilegeError;
+        if(self->hasLease_ && text.find("admin_")!=std::string::npos &&
+           parseRequest(text,privilegeRequest,privilegeError) &&
+           privilegeRequest.type.rfind("admin_",0)==0)
+            self->connection_.adminAuthorized=self->owner_.policy()->admin(self->lease_);
         auto result = self->owner_.service.handle(self->connection_, text);
         if(result.close){auto parsed=json::parse(result.text).as_object();if(auto* error=parsed.if_contains("error"))self->closeReason_=std::string(error->as_object().at("code").as_string());}
         if (self->connection_.authenticated) self->authDeadline_.cancel();

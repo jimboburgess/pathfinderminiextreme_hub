@@ -5,6 +5,7 @@
 #include "data/entities.h"
 #include "data/entityspawn.h"
 #include "data/entitytraits.h"
+#include "dungeon/elevationcombat.h"
 #include "graphics/display.h"
 #include "map/activemap.h"
 
@@ -44,7 +45,7 @@ bool resolveTarrasquePresence(Entity& source, Entity& target,
         source.character.state != STATE_ALIVE ||
         target.character.state != STATE_ALIVE ||
         source.character.team == target.character.team ||
-        getEntityGridDistance(source, target) > 12 ||
+        getCombatDistanceTiles(source, target) > 12 ||
         !canReceiveCondition(target.character, CONDITION_FRIGHTENED))
         return false;
     Condition* resolved = getCondition(target.character,

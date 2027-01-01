@@ -7,6 +7,8 @@
 
 #include "dungeon.h"
 
+bool isValidRoomConnection(Direction direction, uint8_t x, uint8_t y);
+
 // Fixed ROOM_ENTRANCE geometry. The main passage is four tiles high, while
 // the paired alcoves remain off the critical left-to-right route.
 constexpr uint8_t ENTRANCE_HALL_X = 1;
@@ -85,7 +87,9 @@ bool carveCorridorSegment(
     int endX,
     int endY,
     uint8_t width);
-bool validateRoomConnectivity(const DungeonRoom& room);
+bool isRoomGeometryWalkable(TileType tile);
+bool validateRoomConnectivity(const DungeonRoom& room, bool allowCliffs = true);
+void populateElevationEquipmentSites(DungeonRoom& room, uint32_t roll);
 
 bool isWindingCorridorEligible(const DungeonRoom& room);
 bool isCaveEligible(const DungeonRoom& room);

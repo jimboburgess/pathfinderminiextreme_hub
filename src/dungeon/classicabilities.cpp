@@ -8,6 +8,7 @@
 #include "data/entitytraits.h"
 #include "dungeon/monsters.h"
 #include "dungeon/combat.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/monsterscripts.h"
 #include "map/activemap.h"
@@ -218,8 +219,8 @@ bool canAnkhegAcidSpray(const Entity& source, const Entity& target)
            source.character.team != target.character.team &&
            target.character.team != TEAM_NEUTRAL &&
            !source.turn.standardActionUsed &&
-           getEntityGridDistance(source, target) >= 2 &&
-           getEntityGridDistance(source, target) <= 4 &&
+           getCombatDistanceTiles(source, target) >= 2 &&
+           getCombatDistanceTiles(source, target) <= 4 &&
            hasLineOfSightBetweenFootprintsAt(
                source, source.x, source.y, target);
 }
@@ -282,7 +283,7 @@ bool canBasiliskGaze(const Entity& source, const Entity& target)
         !hasCondition(target.character, CONDITION_PETRIFICATION_IMMUNE) &&
         !hasCondition(target.character, CONDITION_FULL_PETRIFICATION) &&
         canSee(target) &&
-        getEntityGridDistance(source, target) <= 4 &&
+        getCombatDistanceTiles(source, target) <= 4 &&
         hasLineOfSightBetweenFootprintsAt(source, source.x, source.y, target);
 }
 
@@ -426,7 +427,7 @@ BuletteLeapResult tryBuletteLeap(Entity& bulette, const Entity& target,
                 !hasLineOfSight(bulette.x + getEntityTileWidth(bulette)/2,
                     bulette.y + getEntityTileHeight(bulette)/2,
                     x + getEntityTileWidth(bulette)/2,
-                    y + getEntityTileHeight(bulette)/2)) continue;
+                    y + getEntityTileHeight(bulette)/2, true)) continue;
             const int score = distance * 4 + abs(x - target.x) +
                 abs(y - target.y);
             if (score < leapScore) {
@@ -491,7 +492,7 @@ uint8_t manticoreSpikesRemaining(const Entity& manticore)
 
 bool canManticoreSpikeTarget(const Entity& source, const Entity& target)
 {
-    const int distance = getEntityGridDistance(source, target);
+    const int distance = getCombatDistanceTiles(source, target);
     return (source.monsterID == MONSTER_MANTICORE ||
             source.monsterID == MONSTER_TARRASQUE) &&
         source.monster != nullptr &&
@@ -540,7 +541,8 @@ ManticoreSpikeResult resolveManticoreSpike(Entity& source,Entity& target,
     const int bonus = source.monster->baseAttack +
         getAbilityModifier(source.character,ABILITY_DEXTERITY) +
         getConditionAttackModifier(source.character) -
-        (source.monsterID == MONSTER_TARRASQUE ? 8 : 0);
+        (source.monsterID == MONSTER_TARRASQUE ? 8 : 0) +
+        getElevationAttackModifier(source, target);
     const int ac = supernaturalAttackTargetAC(source,target,
         getCoverArmorClassBonus(getCoverBetween(source,target)));
     const AttackRollResult attack = resolveAttackRoll(attackRoll,bonus,ac,

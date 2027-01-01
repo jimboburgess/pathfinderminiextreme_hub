@@ -8,6 +8,10 @@
 #include "merchant_demand.h"
 #include "shop.h"
 #include <cstdio>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp32-hal-psram.h>
+#include <new>
+#endif
 
 ShadyResult buyShadyMasterwork(Character& buyer, ItemID id) {
     if (!isEnhanceableEquipment(id)) return ShadyResult::INVALID;
@@ -44,7 +48,16 @@ ShadyResult upgradeShadyItem(Character& buyer, bool equipped, uint8_t index,
 namespace {
 constexpr uint8_t ROWS = MAX_INVENTORY + 4;
 char gold[28], status[96], body[192];
+#if defined(ARDUINO_ARCH_ESP32)
+struct ShadyBuyCatalog {
+    char labels[ITEM_COUNT][40];
+    MenuItem rows[ITEM_COUNT];
+    ItemID ids[ITEM_COUNT];
+};
+ShadyBuyCatalog* buyCatalog = nullptr;
+#else
 char buyLabels[ITEM_COUNT][40]; MenuItem buyRows[ITEM_COUNT]; ItemID buyIds[ITEM_COUNT];
+#endif
 char itemLabels[ROWS][48]; MenuItem itemRows[ROWS];
 struct Selected { bool equipped; uint8_t index; ItemInstance item; } selections[ROWS];
 char upgradeLabels[12][48]; MenuItem upgradeRows[12]; ItemInstance upgrades[12];
@@ -116,6 +129,20 @@ void openShadyFellow() {
     setGameMessage(dialogue);
 }
 void shadyBuyMenu() {
+#if defined(ARDUINO_ARCH_ESP32)
+    if (!buyCatalog) {
+        void* memory = ps_malloc(sizeof(ShadyBuyCatalog));
+        if (!memory) {
+            snprintf(status, sizeof(status), "Catalog unavailable.");
+            refresh();
+            return;
+        }
+        buyCatalog = new (memory) ShadyBuyCatalog;
+    }
+    auto& buyLabels = buyCatalog->labels;
+    auto& buyRows = buyCatalog->rows;
+    auto& buyIds = buyCatalog->ids;
+#endif
     buys = {"Masterwork", buyRows, 0, gold, status};
     for (unsigned id = ITEM_CLUB; id < ITEM_COUNT; ++id) {
         const ItemID item = static_cast<ItemID>(id);
@@ -130,6 +157,10 @@ void shadyBuyMenu() {
 }
 void shadyBuy(uint8_t row) {
     if (row >= buys.itemCount) return;
+#if defined(ARDUINO_ARCH_ESP32)
+    if (!buyCatalog) return;
+    const auto& buyIds = buyCatalog->ids;
+#endif
     say(buyShadyMasterwork(player, buyIds[row]));
 }
 void shadySelectMenu(uint8_t type) {

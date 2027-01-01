@@ -130,6 +130,8 @@ bool addItem(Character& character, ItemID item, uint8_t quantity)
 }
 
 #include "../../src/dungeon/monsters.cpp"
+// This isolated fixture exercises ground monsters. Flight is covered in the native runtime.
+void initializeNaturalFlight(Entity&) {}
 #include "../../src/data/entityspawn.cpp"
 
 static void useHitPointRoll(int total)

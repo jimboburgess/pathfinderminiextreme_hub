@@ -6,7 +6,7 @@
 
 #include "multiplayer_types.h"
 
-constexpr uint8_t MULTIPLAYER_PROTOCOL_VERSION = 9;
+constexpr uint8_t MULTIPLAYER_PROTOCOL_VERSION = 10;
 constexpr uint16_t MULTIPLAYER_PACKET_MAGIC = 0x504D;
 constexpr size_t ESPNOW_MAX_PACKET_SIZE = 250;
 constexpr size_t NETWORK_PACKET_HEADER_SIZE = 14;
@@ -197,7 +197,13 @@ enum class MultiplayerCombatActionType : uint8_t
     SEVER_HYDRA_HEAD,
     CAUTERIZE_HYDRA_STUMP,
     SEARCH,
-    DISABLE_DEVICE
+    DISABLE_DEVICE,
+    CLIMB_DOWN,
+    JUMP_DOWN,
+    FLY_ASCEND,
+    FLY_DESCEND,
+    FLY_LAND,
+    TERRAIN_GEAR
 };
 
 constexpr uint8_t MULTIPLAYER_COMBAT_MOVE_ACTION_USED = 0x01;
@@ -518,6 +524,9 @@ struct PlayerPositionPayload
     uint8_t y = 0;
     uint8_t facing = 0;
     uint16_t movementSequence = 0;
+    bool hasFlightState = false;
+    uint8_t flightAltitude = 0;
+    uint16_t flightRounds = 0;
 };
 
 struct PlayerRoomChangePayload

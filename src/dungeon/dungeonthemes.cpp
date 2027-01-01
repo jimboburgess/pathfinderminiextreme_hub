@@ -187,7 +187,7 @@ constexpr DungeonThemeDefinition themes[] = {
      DUNGEON_ENCOUNTER_STANDARD, true},
     {ENCOUNTER_ABERRATION, "Aberration Depths",
      pool(aberrationCommon), pool(aberrationElite), pool(aberrationBoss),
-     pool(aberrationSupport), 2, 1, 0, 1, 1,
+     pool(aberrationSupport), 2, 1, 0, 1, 2,
      DUNGEON_ENCOUNTER_STANDARD, true}
 };
 

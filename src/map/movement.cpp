@@ -6,7 +6,11 @@
 #include "data/entities.h"
 #include "data/entityspawn.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/elevationmovement.h"
+#include "dungeon/flight.h"
 #include "dungeon/traps.h"
+#include "multiplayer/multiplayer_activity.h"
+#include "multiplayer/multiplayer_session.h"
 
 namespace
 {
@@ -32,17 +36,17 @@ uint8_t calculateMovementCost(
             getTriggeredCollapsingPitAt(room, mover.x, mover.y);
         const bool atBottom =
             hasCondition(mover.character, CONDITION_PIT_BOTTOM);
-        const bool flying = hasCondition(mover.character, CONDITION_FLYING);
+        const bool flying = isAirborne(mover);
+        const bool onBridge = hasTerrainPlank(room, mover.x, mover.y);
+        const bool toGap = isTerrainGap(room, targetX, targetY);
+        if (!atBottom && !flying && (toGap || onBridge) &&
+            (getEntityTileWidth(mover) != 1 || getEntityTileHeight(mover) != 1 ||
+             !canTraverseTerrainPlank(room, mover.x, mover.y, targetX, targetY)))
+            return 0;
         if (atBottom && !flying &&
             (targetPit == nullptr || targetPit != currentPit ||
              getCollapsingPitTile(*targetPit, targetX, targetY) !=
                  COLLAPSING_PIT_OPEN))
-        {
-            return 0;
-        }
-        if (!atBottom && !flying && targetPit != nullptr &&
-            getCollapsingPitTile(*targetPit, targetX, targetY) ==
-                COLLAPSING_PIT_OPEN)
         {
             return 0;
         }
@@ -59,6 +63,35 @@ uint8_t calculateMovementCost(
     }
 
     uint8_t movementCost = 1;
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount) {
+        const RoomMap& map = dungeon.rooms[dungeon.currentRoom].map;
+        // Allied pass-through prices a farther flat tile during its complete
+        // straight-line preflight. Its caller checks every intervening tile.
+        const bool farther = targetX > mover.x + 1 || targetX + 1 < mover.x ||
+            targetY > mover.y + 1 || targetY + 1 < mover.y;
+        if (farther) {
+            const int dx = targetX > mover.x ? 1 : targetX < mover.x ? -1 : 0;
+            const int dy = targetY > mover.y ? 1 : targetY < mover.y ? -1 : 0;
+            int x = mover.x, y = mover.y;
+            while (true) {
+                if (map.elevation[y][x] != 0) return 0;
+                if (x == targetX && y == targetY) break;
+                if (x != targetX) x += dx;
+                if (y != targetY) y += dy;
+            }
+        } else if (isAirborne(mover)) {
+            uint8_t nextAltitude = 0;
+            movementCost = planFlightStep(mover, map, mover.x, mover.y,
+                targetX, targetY, nextAltitude);
+            if (movementCost == 0) return 0;
+        } else {
+            const ElevationStepPlan plan = planEntityElevationStep(
+                mover, map, mover.x, mover.y, targetX, targetY);
+            if (!plan.valid || (plan.explicitDescent && !canNaturallyClimb(mover)))
+                return 0;
+            movementCost = plan.cost;
+        }
+    }
 
     for (uint8_t offsetY = 0; offsetY < height; offsetY++)
     {
@@ -74,10 +107,11 @@ uint8_t calculateMovementCost(
                           tile, terrainCheckSucceeded)
                     : getTerrainMovementCost(tile);
 
-            if (terrainCost > movementCost)
+            if (!isAirborne(mover) && terrainCost > movementCost)
                 movementCost = terrainCost;
 
-            if (hasDifficultMapEffectForEntityAt(mover, x, y) &&
+            if (!isAirborne(mover) &&
+                hasDifficultMapEffectForEntityAt(mover, x, y) &&
                 movementCost < 2)
                 movementCost = 2;
         }
@@ -146,6 +180,8 @@ void spendMovementCost(Entity& mover, uint8_t resolvedCost)
         mover.turn.movementRemaining = 0;
     else
         mover.turn.movementRemaining -= cost;
+    if (mover.turn.movementRemaining == 0)
+        clearElevationTraversal(mover);
 }
 
 StandForMovementResult tryStandForMovement(
@@ -182,6 +218,9 @@ ConditionType handleEnteredTile(
     const bool triggered = triggerTrapForEntityAt(mover, targetX, targetY);
     if (trapTriggered != nullptr)
         *trapTriggered = triggered;
+    if (!triggered && gameState == GAME_DUNGEON && dungeon.runActive &&
+        (!isMultiplayerExplorationActive() || multiplayerSession.isHost()))
+        noticeNearbySecret(dungeon, mover);
 
     return conditionApplied;
 }

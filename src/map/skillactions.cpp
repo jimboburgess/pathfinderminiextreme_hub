@@ -15,6 +15,8 @@
 #include "dungeon/aberrationabilities.h"
 #include "multiplayer/multiplayer_activity.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/elevationmovement.h"
+#include "dungeon/flight.h"
 #include "dungeon/traps.h"
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
@@ -317,6 +319,35 @@ int getPitAssistBonus(const TrapInstance& pit, const Entity& climber)
 
 bool useClimb(Entity& player)
 {
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount) {
+        const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
+        if (hasCondition(player.character, CONDITION_PIT_BOTTOM) &&
+            hasPitRescueRoute(room, player.x, player.y))
+            return useFacingTerrainGear(TerrainGearAction::Rescue);
+        const auto* pitAtFeet = getTriggeredCollapsingPitAt(room, player.x, player.y);
+        if (pitAtFeet && isEnvironmentalPit(*pitAtFeet) &&
+            hasCondition(player.character, CONDITION_PIT_BOTTOM)) {
+            if (combat.active && (!isPlayerTurn() || !combat.waitingForPlayer))
+                return false;
+            return isMultiplayerExplorationActive()
+                ? requestMultiplayerElevationDescent(false)
+                : attemptEnvironmentalPitEscape(player, combat.active);
+        }
+        const DirectionOffset facing = directionOffsets[moveDirection];
+        const int x = player.x + facing.dx, y = player.y + facing.dy;
+        const RoomMap& map = dungeon.rooms[dungeon.currentRoom].map;
+        const ElevationStepPlan plan = planElevationStep(map, player.x,
+                                                         player.y, x, y);
+        if (plan.explicitDescent) {
+            if (combat.active && (!isPlayerTurn() ||
+                !combat.waitingForPlayer || player.turn.movementRemaining == 0))
+                return false;
+            if (isMultiplayerExplorationActive())
+                return requestMultiplayerElevationDescent(false);
+            return attemptExplicitElevationDescent(player, map, x, y,
+                                                    false, combat.active);
+        }
+    }
     TrapInstance* pit = getReachableTriggeredPit(player);
     if (pit == nullptr)
     {
@@ -328,33 +359,17 @@ bool useClimb(Entity& player)
 
     if (!hasCondition(player.character, CONDITION_PIT_BOTTOM))
     {
-        if (!hasItem(player.character, ITEM_ROPE) &&
-            !hasItem(player.character, ITEM_GRAPPLING_HOOK))
-        {
-            setGameMessage("You need rope or a grappling hook.");
-            return false;
-        }
-        lowerRopeIntoCollapsingPit(*pit, player.x, player.y);
-        for (int y = pit->y - 1; y <= pit->y + 1; y++)
-            for (int x = pit->x - 1; x <= pit->x + 1; x++)
-                markTileDirty(x, y);
-        setSharedGameMessage("A rope is lowered into the pit.");
-        spendStandardSkillAction(player);
-        return true;
+        return useFacingTerrainGear(hasItem(player.character, ITEM_ROPE)
+            ? TerrainGearAction::Hemp : TerrainGearAction::Silk);
     }
 
     DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     int dc = getCollapsingPitClimbDC(room, *pit);
-    if (hasItem(player.character, ITEM_ROPE) ||
-        hasItem(player.character, ITEM_GRAPPLING_HOOK))
-    {
-        dc -= 2;
-    }
     dc -= getPitAssistBonus(*pit, player);
     if (dc < 5)
         dc = 5;
     const int total = rollDie(20) +
-        getSkillBonus(player.character, SKILL_CLIMB);
+        getSkillBonus(player.character, SKILL_CLIMB) + carriedClimbingBonus(player.character);
     if (total < dc)
     {
         setGameMessage("You fail to climb the pit wall.");
@@ -376,6 +391,29 @@ bool useClimb(Entity& player)
     markEntityFootprintDirty(player);
     setSharedGameMessage("A party member climbs out of the pit.");
     spendStandardSkillAction(player);
+    return true;
+}
+
+bool useElevationJumpDownInternal()
+{
+    Entity* player = getActiveMapPlayer();
+    if (!player || gameState != GAME_DUNGEON ||
+        dungeon.currentRoom >= dungeon.roomCount ||
+        player->character.state != STATE_ALIVE)
+        return false;
+    if (combat.active && (!isPlayerTurn() ||
+        !combat.waitingForPlayer || player->turn.movementRemaining == 0))
+        return false;
+    const DirectionOffset facing = directionOffsets[moveDirection];
+    const int x = player->x + facing.dx, y = player->y + facing.dy;
+    const RoomMap& map = dungeon.rooms[dungeon.currentRoom].map;
+    if (isMultiplayerExplorationActive())
+        return requestMultiplayerElevationDescent(true);
+    if (!attemptExplicitElevationDescent(*player, map, x, y,
+                                         true, combat.active)) {
+        setGameMessage("Face an adjacent ledge to jump down.");
+        return false;
+    }
     return true;
 }
 
@@ -419,6 +457,12 @@ bool usePitJump(Entity& player)
     }
     else
     {
+        if (isEnvironmentalPit(*pit)) {
+            if (!enterOpenEnvironmentalPit(player, pitX, pitY, false))
+                return false;
+            spendStandardSkillAction(player);
+            return true;
+        }
         player.x = static_cast<uint8_t>(pitX);
         player.y = static_cast<uint8_t>(pitY);
         addCondition(player.character, CONDITION_PIT_BOTTOM,
@@ -440,6 +484,27 @@ int getIntimidateDC(const Entity& target)
     return calculateIntimidateDC(
         getEffectiveHitDice(target),
         getAbilityModifier(target.character, ABILITY_WISDOM));
+}
+
+bool useElevationJumpDown() { return useElevationJumpDownInternal(); }
+
+bool useFlightAction(uint8_t action)
+{
+    Entity* player = getActiveMapPlayer();
+    if (!player || gameState != GAME_DUNGEON || action > 2 ||
+        !canFly(*player)) return false;
+    if (combat.active && (!isPlayerTurn() || !combat.waitingForPlayer ||
+                          player->turn.movementRemaining == 0)) return false;
+    if (isMultiplayerExplorationActive())
+        return requestMultiplayerFlightAction(action);
+    const bool moved = action == 0
+        ? changeFlightAltitude(*player, 1, combat.active)
+        : action == 1 ? changeFlightAltitude(*player, -1, combat.active)
+                      : landFlyingEntity(*player, combat.active);
+    if (moved && combat.active && player->turn.movementRemaining == 0)
+        checkEndPlayerTurn();
+    if (!moved) setGameMessage("Cannot change altitude here.");
+    return moved;
 }
 
 bool useSkill(Skill skill)

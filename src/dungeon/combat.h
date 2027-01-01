@@ -88,6 +88,11 @@ enum TurnStartConditionMessagePhase
 
 struct Combat
 {
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    // Administrative removal of the last hostile ends combat without granting
+    // dungeon completion credit for an enemy the players did not defeat.
+    bool adminRemovedFinalHostile = false;
+#endif
     bool active = false;
 
     CombatPhase phase = COMBAT_NONE;
@@ -102,6 +107,10 @@ struct Combat
     uint8_t currentTurnIndex = 0;
 
     uint8_t combatRound = 0;
+    // Transient server-side identity for stale administrative turn commands.
+    uint32_t encounterSerial = 0;
+    uint32_t turnSerial = 0;
+    uint32_t turnStartedAt = 0;
     uint32_t defeatedMonsterExperience = 0;
     uint32_t experienceGained = 0;
     bool completionPending = false;
@@ -236,6 +245,11 @@ void checkForCombat();
 void findCombatants();
 bool isCombatParticipant(const Entity& entity);
 bool addCombatReinforcement(Entity& monster);
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+// Administrative roster changes are permitted only between resolutions.
+bool adminCombatRosterChangeSafe();
+bool adminRemoveCombatMonster(Entity& monster);
+#endif
 
 //==================================================
 // Combat Startup
@@ -275,6 +289,8 @@ void resetActions(Entity* entity);
 void nextTurn();
 
 void endPlayerTurn();
+// Uses the normal completion path only when no hostile combatants remain.
+bool finishCombatIfNoHostiles();
 
 // This checks the class, team, target state, and flat-footed requirements.
 // Weapon attack resolution calls it only after confirming a hit.

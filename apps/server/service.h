@@ -19,6 +19,7 @@ struct ConnectionState
 {
     uint64_t serial = 0;
     bool authenticated = false;
+    bool adminAuthorized = false; // Set only by the verified transport for each privileged request.
     std::string verifiedPrincipal; // Only the kernel-authenticated local transport sets this.
     uint64_t lastRequest=0;
     std::string identity; // Issued after authentication; separate from socket serial/player ID.

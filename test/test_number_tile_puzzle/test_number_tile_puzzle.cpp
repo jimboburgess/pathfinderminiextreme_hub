@@ -13,7 +13,7 @@ const RoomConnection* getRoomConnection(const DungeonRoom& room, Direction direc
         if (room.connections[i].direction == direction) return &room.connections[i];
     return nullptr;
 }
-bool validateRoomConnectivity(const DungeonRoom&) { return true; }
+bool validateRoomConnectivity(const DungeonRoom&, bool) { return true; }
 Entity* getEntityAt(Entity entities[],uint8_t count,uint8_t x,uint8_t y) {
     for(unsigned i=0;entities&&i<count;++i)
         if(entities[i].active&&entities[i].x==x&&entities[i].y==y)return &entities[i];

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "dungeon/dungeon.h"
+#include "dungeon/elevationcombat.h"
 #include "forest/forest.h"
 #include "data/entityspawn.h"
 #include "data/game.h"
@@ -124,8 +125,8 @@ bool isBaseTerrainDifficultAt(int x, int y)
     return getTerrainMovementCost(getActiveMapTile(x, y)) > 1;
 }
 
-bool hasLineOfSight(int startX, int startY, int endX, int endY,
-    bool blockDoors)
+static bool traceLineOfSight(int startX, int startY, int endX, int endY,
+    bool blockDoors, int sourceEyeFeet, int targetEyeFeet)
 {
     if (!isInsideActiveMap(startX, startY) ||
         !isInsideActiveMap(endX, endY))
@@ -140,6 +141,11 @@ bool hasLineOfSight(int startX, int startY, int endX, int endY,
     int stepX = startX < endX ? 1 : -1;
     int stepY = startY < endY ? 1 : -1;
     int error = deltaX - deltaY;
+    const int totalSteps = deltaX > deltaY ? deltaX : deltaY;
+    int step = 0;
+    const RoomMap* heightMap = gameState == GAME_DUNGEON &&
+        dungeon.currentRoom < dungeon.roomCount
+            ? &dungeon.rooms[dungeon.currentRoom].map : nullptr;
 
     while (true)
     {
@@ -150,6 +156,11 @@ bool hasLineOfSight(int startX, int startY, int endX, int endY,
         {
             return false;
         }
+
+        if (heightMap && elevationBlocksSightAt(*heightMap,
+                startX, startY, endX, endY, currentX, currentY,
+                step, totalSteps, sourceEyeFeet, targetEyeFeet))
+            return false;
 
         if (currentX == endX && currentY == endY)
             return true;
@@ -167,7 +178,24 @@ bool hasLineOfSight(int startX, int startY, int endX, int endY,
             error += deltaX;
             currentY += stepY;
         }
+        ++step;
     }
+}
+
+bool hasLineOfSight(int startX, int startY, int endX, int endY,
+    bool blockDoors)
+{
+    return traceLineOfSight(startX, startY, endX, endY, blockDoors,
+                            getTileEyeHeightFeet(startX, startY),
+                            getTileEyeHeightFeet(endX, endY));
+}
+
+bool hasLineOfSightAtHeights(int startX, int startY, int endX, int endY,
+                             int sourceEyeFeet, int targetEyeFeet,
+                             bool blockDoors)
+{
+    return traceLineOfSight(startX, startY, endX, endY, blockDoors,
+                            sourceEyeFeet, targetEyeFeet);
 }
 
 bool hasLineOfSightBetweenFootprintsAt(
@@ -192,11 +220,17 @@ bool hasLineOfSightBetweenFootprintsAt(
                      targetOffsetX < getEntityTileWidth(target);
                      targetOffsetX++)
                 {
-                    if (hasLineOfSight(
+                    if (traceLineOfSight(
                             attackerX + attackerOffsetX,
                             attackerY + attackerOffsetY,
                             target.x + targetOffsetX,
-                            target.y + targetOffsetY))
+                            target.y + targetOffsetY, true,
+                            getCombatEyeHeightFeet(attacker,
+                                attackerX + attackerOffsetX,
+                                attackerY + attackerOffsetY),
+                            getCombatEyeHeightFeet(target,
+                                target.x + targetOffsetX,
+                                target.y + targetOffsetY)))
                     {
                         return true;
                     }
@@ -226,11 +260,14 @@ bool hasLineOfSightFromFootprintAt(
              offsetX < getEntityTileWidth(entity);
              offsetX++)
         {
-            if (hasLineOfSight(
+            if (traceLineOfSight(
                     entityX + offsetX,
                     entityY + offsetY,
                     targetX,
-                    targetY))
+                    targetY, true,
+                    getCombatEyeHeightFeet(entity,
+                        entityX + offsetX, entityY + offsetY),
+                    getTileEyeHeightFeet(targetX, targetY)))
             {
                 return true;
             }

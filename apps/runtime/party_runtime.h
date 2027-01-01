@@ -6,6 +6,15 @@
 #include <string>
 namespace pfme { namespace runtime {
 struct BrowserPresentation;
+struct BrowserCharacterView;
+struct AdminCharacterDetails;
+struct AdminMutation;
+struct AdminMapView;
+struct AdminMapMutation;
+struct AdminMonsterMutation;
+struct AdminMonsterResult;
+struct AdminCombatView;
+struct AdminAiView;
 // Authentication and capability validation stay in Service/GameSession. This
 // adapter leases production controllers to already verified capabilities.
 class SessionBank;
@@ -25,6 +34,17 @@ public:
     void tick(uint32_t milliseconds);
     bool status(const PlayerHandle&,uint64_t serial,PartySnapshot&);
     bool presentation(const PlayerHandle&,uint64_t serial,uint64_t messageCursor,BrowserPresentation&);
+    bool adminInspect(PlayerID,BrowserCharacterView&,PartySnapshot&);
+    bool adminSet(PlayerID,const std::string& field,uint32_t value);
+    bool adminDetails(PlayerID,AdminCharacterDetails&);
+    bool adminMutate(PlayerID,const AdminMutation&,std::string& error);
+    bool adminMap(PlayerID,uint8_t room,AdminMapView&,std::string& error);
+    bool adminMapAction(PlayerID,const AdminMapMutation&,std::string& error);
+    bool adminMonsterAction(PlayerID,const AdminMonsterMutation&,AdminMonsterResult&,std::string& error);
+    bool adminCombat(PlayerID,AdminCombatView&,std::string& error);
+    bool adminCombatMonster(PlayerID,const std::string&,AdminAiView&,std::string& error);
+    bool adminCombatAction(PlayerID,const std::string&,uint32_t encounter,uint32_t turn,
+                           const std::string& actorId,bool confirmed,AdminCombatView&,std::string& error);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

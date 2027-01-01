@@ -20,7 +20,7 @@ bool isMultiplayerActivityLoading() { return false; }
 bool canAuthoritativelyChangeMultiplayerRoom() { return true; }
 void synchronizeCurrentMultiplayerDungeonRoom() {}
 void playSound(SoundEffect) {}
-bool validateRoomConnectivity(const DungeonRoom&) { return true; }
+bool validateRoomConnectivity(const DungeonRoom&, bool) { return true; }
 
 const RoomConnection* getRoomConnection(const DungeonRoom& room, Direction direction)
 {

@@ -8,8 +8,8 @@
 Dungeon dungeon{};
 
 static_assert(sizeof(BrazierPuzzleState) == 8, "Brazier state grew");
-// Current ESP32 layouts include themed furniture, Mimic, and Hydra state.
-static_assert(sizeof(DungeonRoom) == 824, "Unexpected persistent room size");
+// Current ESP32 layouts include theme, Search, and H-series room metadata.
+static_assert(sizeof(DungeonRoom) == 1056, "Unexpected persistent room size");
 static_assert(sizeof(DungeonRoomRuntime) == 16016,
               "Unexpected room runtime size");
 static_assert(sizeof(DungeonFurnitureInstance) == 8,
@@ -36,7 +36,7 @@ const RoomConnection* getRoomConnection(
     return nullptr;
 }
 
-bool validateRoomConnectivity(const DungeonRoom&) { return true; }
+bool validateRoomConnectivity(const DungeonRoom&, bool) { return true; }
 TrapInstance* getTrapAt(DungeonRoom&, int, int) { return nullptr; }
 const TrapInstance* getTrapAt(const DungeonRoom&, int, int) { return nullptr; }
 bool isHealingFountainTile(const DungeonRoom&, int, int) { return false; }

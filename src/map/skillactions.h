@@ -4,6 +4,8 @@
 #include "data/entities.h"
 
 bool useSkill(Skill skill);
+bool useElevationJumpDown();
+bool useFlightAction(uint8_t action);
 bool canCutFreeFromWeb(const Entity& entity);
 bool cutFreeFromWeb();
 bool escapeAberrationGrab();

@@ -4,6 +4,7 @@
 
 #include "entityspawn.h"
 #include "../dungeon/monsters.h"
+#include "dungeon/flight.h"
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
 #include "native_rooms.h"
 #include "dungeon/combat.h"
@@ -93,6 +94,9 @@ Entity* spawnMonster(
         removeEntity(*entity);
         return nullptr;
     }
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    pfme::runtime::ensureNativeMonsterSerial(*entity);
+#endif
 
     // Monster consumables are normal inventory items. Only definitions that
     // explicitly configure a count receive them; all existing monsters retain
@@ -257,6 +261,7 @@ bool initializeMonsterDefinitionState(Entity& entity, MonsterID monsterID,
             entity.character.equipment.equipped[SLOT_ARMOR].enhancementBonus =
                 bonus;
     }
+    initializeNaturalFlight(entity);
     return true;
 }
 

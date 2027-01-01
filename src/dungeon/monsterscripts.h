@@ -171,7 +171,11 @@ bool findUsefulMonsterWebTarget(
 
 void performMovementPhase(Entity* entity);
 void moveMonsterTowardsPlayer(Entity* monster);
+bool moveMonsterForCombatTarget(Entity& monster, Entity& target,
+                                bool allowRangedPosition);
 bool canMonsterMoveTo(Entity* monster, int x, int y);
+// Read-only query of the existing melee pathfinder for administrator diagnostics.
+bool diagnoseMonsterMeleePath(Entity* monster,Entity* target);
 bool isAdjacent(const Entity* a, const Entity* b);
 
 

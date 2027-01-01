@@ -393,6 +393,42 @@ const Monster* getMonster(MonsterID) { return nullptr; }
 #include "../../src/map/mapeffects.cpp"
 #include "../../src/map/movement.cpp"
 
+// The isolated spell fixture controls distance and LOS and has flat ground.
+// Elevation, flight and Bull Rush use the real runtime in the native tests.
+int getCombatDistanceTiles(const Entity& attacker, const Entity& target)
+{ return getEntityGridDistance(attacker, target); }
+int getCombatDistanceToTile(const Entity& attacker, int x, int y)
+{ return getEntityGridDistanceToTile(attacker, x, y); }
+int getElevationAttackModifier(const Entity&, const Entity&) { return 0; }
+int getElevationLedgeCover(const Entity&, const Entity&) { return 0; }
+bool canCombatMeleeReach(const Entity& attacker, const Entity& target, int reach)
+{
+    const int distance = getCombatDistanceTiles(attacker, target);
+    return distance >= 1 && distance <= reach &&
+        hasLineOfSightBetweenFootprintsAt(attacker, attacker.x, attacker.y, target);
+}
+ElevationStepPlan planEntityElevationStep(const Entity&, const RoomMap&, int, int, int, int)
+{
+    ElevationStepPlan plan;
+    plan.valid = true;
+    return plan;
+}
+void clearElevationTraversal(const Entity&) {}
+bool hasTerrainPlank(const DungeonRoom&, int, int) { return false; }
+bool isTerrainGap(const DungeonRoom&, int, int) { return false; }
+bool canTraverseTerrainPlank(const DungeonRoom&, int, int, int, int) { return false; }
+bool canNaturallyClimb(const Entity&) { return false; }
+bool canBeginFlight(const Entity&) { return false; }
+bool isAirborne(const Entity&) { return false; }
+uint8_t planFlightStep(const Entity&, const RoomMap&, int, int, int, int, uint8_t&)
+{ return 0; }
+bool canBullRush(const Entity&, const Entity&) { return false; }
+BullRushResult resolveBullRush(Entity&, Entity&, int) { return BullRushResult{}; }
+MultiplayerSession multiplayerSession;
+bool MultiplayerSession::isHost() const { return false; }
+bool isMultiplayerExplorationActive() { return false; }
+void noticeNearbySecret(Dungeon&, Entity&) {}
+
 static void initializeEntity(
     Entity& entity,
     EntityType type,

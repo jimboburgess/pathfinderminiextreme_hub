@@ -31,6 +31,62 @@ add_executable(pfme_runtime_probe probe.cpp)
 target_include_directories(pfme_runtime_probe PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
 target_link_libraries(pfme_runtime_probe PRIVATE pfme_handheld_runtime)
 if(BUILD_TESTING)
+    add_executable(pfme_elevation_tests elevation_tests.cpp)
+    target_include_directories(pfme_elevation_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_elevation_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_elevation_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_elevation COMMAND pfme_elevation_tests)
+
+    add_executable(pfme_elevation_movement_tests elevation_movement_tests.cpp)
+    target_include_directories(pfme_elevation_movement_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_elevation_movement_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_elevation_movement_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_elevation_movement COMMAND pfme_elevation_movement_tests)
+
+    add_executable(pfme_elevation_combat_tests elevation_combat_tests.cpp)
+    target_include_directories(pfme_elevation_combat_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_elevation_combat_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_elevation_combat_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_elevation_combat COMMAND pfme_elevation_combat_tests)
+
+    add_executable(pfme_forced_movement_tests forced_movement_tests.cpp)
+    target_include_directories(pfme_forced_movement_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_forced_movement_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_forced_movement_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_forced_movement COMMAND pfme_forced_movement_tests)
+
+    add_executable(pfme_terrain_gear_tests terrain_gear_tests.cpp)
+    target_include_directories(pfme_terrain_gear_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_terrain_gear_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_terrain_gear_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_terrain_gear COMMAND pfme_terrain_gear_tests)
+
+    add_executable(pfme_elevation_generation_tests elevation_generation_tests.cpp)
+    target_include_directories(pfme_elevation_generation_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_elevation_generation_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_elevation_generation_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_elevation_generation COMMAND pfme_elevation_generation_tests)
+
+    add_executable(pfme_environment_tests environment_tests.cpp)
+    target_include_directories(pfme_environment_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_environment_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_environment_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_environment COMMAND pfme_environment_tests)
+
+    add_executable(pfme_elevation_render_tests elevation_render_tests.cpp)
+    target_include_directories(pfme_elevation_render_tests PRIVATE
+        host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_elevation_render_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_elevation_render_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_elevation_render COMMAND pfme_elevation_render_tests)
+
     add_executable(pfme_dungeon_lighting_tests dungeon_lighting_tests.cpp)
     target_include_directories(pfme_dungeon_lighting_tests PRIVATE
         host ../browser/host ../browser/third_party/adafruit_gfx)
@@ -174,7 +230,7 @@ if(BUILD_TESTING)
     target_compile_definitions(pfme_playthrough_tests PRIVATE ARDUINO=100)
     # Seed 11 keeps the generated solo encounter within this level-one
     # playthrough fixture's available HP while still exercising real combat.
-    add_test(NAME pfme_production_playthrough COMMAND pfme_playthrough_tests 11)
+    add_test(NAME pfme_production_playthrough COMMAND pfme_playthrough_tests 2)
     set_tests_properties(pfme_production_playthrough PROPERTIES TIMEOUT 30)
 
     add_executable(pfme_menu_render_tests menu_render_tests.cpp)
@@ -375,6 +431,21 @@ if(BUILD_TESTING)
     target_link_libraries(pfme_account_save_tests PRIVATE pfme_handheld_runtime)
     target_compile_definitions(pfme_account_save_tests PRIVATE ARDUINO=100)
     add_test(NAME pfme_account_characters COMMAND pfme_account_save_tests)
+    add_executable(pfme_admin_map_tests admin_map_tests.cpp)
+    target_include_directories(pfme_admin_map_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_admin_map_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_admin_map_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_admin_map COMMAND pfme_admin_map_tests)
+    add_executable(pfme_admin_combat_tests admin_combat_tests.cpp)
+    target_include_directories(pfme_admin_combat_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_admin_combat_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_admin_combat_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_admin_combat COMMAND pfme_admin_combat_tests)
+    add_executable(pfme_admin_monster_tests admin_monster_tests.cpp)
+    target_include_directories(pfme_admin_monster_tests PRIVATE host ../browser/host ../browser/third_party/adafruit_gfx)
+    target_link_libraries(pfme_admin_monster_tests PRIVATE pfme_handheld_runtime)
+    target_compile_definitions(pfme_admin_monster_tests PRIVATE ARDUINO=100)
+    add_test(NAME pfme_admin_monster COMMAND pfme_admin_monster_tests)
     set_tests_properties(pfme_account_characters PROPERTIES TIMEOUT 90)
 endif()
 

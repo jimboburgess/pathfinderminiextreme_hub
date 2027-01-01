@@ -2,8 +2,7 @@
 #include <unity.h>
 #include "characters/abilities.h"
 
-// This isolated trap fixture supplies only the spell levels consulted by the
-// trap DC resolver; the complete ability registry is tested elsewhere.
+// Supply only the spell levels read by this isolated trap DC fixture.
 const Ability* getAbility(AbilityID id)
 {
     static Ability spell{};

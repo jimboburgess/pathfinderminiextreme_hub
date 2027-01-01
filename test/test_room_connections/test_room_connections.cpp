@@ -3,7 +3,13 @@
 
 #include "../../src/map/movement.h"
 #include "../themed_registry_fixture.h"
+#include "../../src/dungeon/elevation.cpp"
 #include "../../src/dungeon/roomgen.cpp"
+
+// These isolated fixtures generate flat geometry and no placed equipment.
+bool isTerrainGap(const DungeonRoom&, int, int) { return false; }
+RoomTraversal classifyRoomTraversal(const DungeonRoom&, int, int, int, int,
+                                    const Entity*) { return RoomTraversal::Level; }
 
 static void addFourTestConnections(DungeonRoom& room)
 {

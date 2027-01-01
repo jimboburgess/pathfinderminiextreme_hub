@@ -8,6 +8,7 @@
 #include "graphics/display.h"
 #include "graphics/tiles.h"
 #include "graphics/dungeonstone.h"
+#include "graphics/dungeonelevationart.h"
 #include "graphics/dungeonart.h"
 #include "roomdecor.h"
 #include "dungeonlighting.h"
@@ -44,20 +45,32 @@ DungeonLightTile lightFor(const DungeonRoom& room, int tileX, int tileY)
 }
 
 void drawLitBitmap(const DungeonRoom& room, int tileX, int tileY,
-                   const uint16_t* bitmap)
+                   const uint16_t* bitmap, bool terrain = false)
 {
   const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
-  if (gameState != GAME_DUNGEON) {
+  const DungeonElevationArtTile elevationArt = terrain
+      ? prepareDungeonElevationArt(room.map, tileX, tileY)
+      : DungeonElevationArtTile{};
+  const bool elevated = elevationArt.needed;
+  if (gameState != GAME_DUNGEON && !elevated) {
     tft.drawRGBBitmap(x, y, bitmap, TILE_SIZE, TILE_SIZE);
     return;
   }
-  const DungeonLightTile light = lightFor(room, tileX, tileY);
+  const bool lit = gameState == GAME_DUNGEON;
+  const DungeonLightTile light = lit ? lightFor(room, tileX, tileY)
+                                     : DungeonLightTile{};
   uint16_t pixels[TILE_SIZE * TILE_SIZE];
   for (int py = 0; py < TILE_SIZE; ++py)
     for (int px = 0; px < TILE_SIZE; ++px) {
       const int index = py * TILE_SIZE + px;
-      pixels[index] = shadeDungeonLightPixel(light,
-          pgm_read_word(&bitmap[index]), x + px, y + py);
+      uint16_t color = pgm_read_word(&bitmap[index]);
+      if (elevated)
+        color = dungeonElevationArtPixel(elevationArt, tileX, tileY,
+                                         px, py, color,
+                                         room.map.tiles[tileY][tileX] == TILE_WALL ||
+                                         room.map.tiles[tileY][tileX] == TILE_ENTRANCE_DECOR_WALL);
+      pixels[index] = lit ? shadeDungeonLightPixel(light, color, x + px, y + py)
+                          : color;
     }
   tft.drawRGBBitmap(x, y, pixels, TILE_SIZE, TILE_SIZE);
 }
@@ -158,7 +171,7 @@ void drawNumberCluePlaque(const DungeonRoom& room, int tileX, int tileY)
 {
   const int x = tileX * TILE_SIZE;
   const int y = tileY * TILE_SIZE;
-  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
   tft.fillRect(x + 2, y + 13, 12, 3, 0x3186);
   tft.fillRect(x + 4, y + 11, 8, 3, 0x632C);
   tft.fillRoundRect(x + 2, y + 1, 12, 11, 2, 0xA514);
@@ -1258,7 +1271,7 @@ void drawHealingFountainTile(const DungeonRoom& room, int tileX, int tileY)
   const uint16_t water = fountain->used ? COLOR_FOUNTAIN_SPENT : COLOR_FOUNTAIN_WATER;
   const uint16_t highlight = fountain->used ? COLOR_FOUNTAIN_STONE_DARK : COLOR_FOUNTAIN_WATER_LIGHT;
 
-  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+  drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
 
   const auto rect = [&](int x, int y, int w, int h, uint16_t color) {
     drawFountainCanvasRect(tileX, tileY, localX, localY, TILE_SIZE,
@@ -1355,6 +1368,12 @@ void drawTrapStateArt(int tileX, int tileY, TrapID trapID, TrapVisualState state
   switch (state)
   {
     case TRAP_VISUAL_ARMED:
+      if (trapID >= TRAP_CONCEALED_PIT && trapID <= TRAP_WEAK_LEDGE) {
+        tft.drawRect(x + 2, y + 2, 12, 12, COLOR_TRAP_METAL_DARK);
+        tft.drawLine(x + 3, y + 12, x + 8, y + 6, COLOR_TRAP_METAL_LIGHT);
+        tft.drawLine(x + 8, y + 6, x + 12, y + 4, COLOR_TRAP_RUST);
+        return;
+      }
       if (trapID == TRAP_ARROW || trapID == TRAP_POISON_DART) {
         // Exposed launcher holes at the linked trigger tile.
         for (int hole = 0; hole < 3; ++hole) {
@@ -1385,7 +1404,8 @@ void drawTrapStateArt(int tileX, int tileY, TrapID trapID, TrapVisualState state
       break;
 
     case TRAP_VISUAL_TRIGGERED:
-      if (trapID == TRAP_COLLAPSING_PIT)
+      if (trapID == TRAP_COLLAPSING_PIT ||
+          (trapID >= TRAP_CONCEALED_PIT && trapID <= TRAP_WEAK_LEDGE))
         break;
       if (trapID != TRAP_SPIKE_PLATE)
       {
@@ -1452,6 +1472,18 @@ void drawCollapsingPitTile(
 
   const int x = tileX * TILE_SIZE;
   const int y = tileY * TILE_SIZE;
+  if (isEnvironmentalPit(pit)) {
+    const int shadow = 2 + getCollapsingPitDepthFeet(pit) / 5;
+    tft.drawRect(x + 1, y + 1, 14, 14, COLOR_PIT_EDGE);
+    tft.fillRect(x + 2, y + 2, 12, 12, COLOR_PIT_DEPTH);
+    tft.fillRect(x + 3, y + shadow, 10, 13 - shadow, COLOR_PIT_BOTTOM);
+    tft.drawLine(x + 2, y + 2, x + 13, y + 2, COLOR_PIT_RIM);
+    if (pit.id == TRAP_SPIKE_PIT)
+      for (int offset = 4; offset <= 10; offset += 3)
+        tft.drawLine(x + offset, y + 11, x + offset + 1, y + 7,
+                     COLOR_TRAP_METAL_LIGHT);
+    return;
+  }
   if (tile == COLLAPSING_PIT_STABLE_CORNER)
   {
     const bool left = tileX < pit.x;
@@ -1729,17 +1761,17 @@ void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
 
   switch (tile) {
     case TILE_WALL:
-      drawLitBitmap(room, tileX, tileY, wallStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, wallStone(room, tileX, tileY), true);
       return;
 
     case TILE_FLOOR:
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       return;
 
     case TILE_RUBBLE:
       // The supplied rubble art is transparent, so retain the regular floor
       // beneath its broken-stone overlay rather than drawing magenta pixels.
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       {
         const uint8_t variant = dungeonFloorStoneVariant(
             dungeonStoneSeed(dungeon) ^ 0x53656172u,
@@ -1752,14 +1784,14 @@ void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
 
     case TILE_BARREL_DEBRIS:
     {
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       drawLitSprite(room, tileX, tileY, dungeonBarrelDebris16x16);
       return;
     }
 
     case TILE_PILLAR:
       // Pillars are transparent blocking dressing over the normal floor.
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       drawLitSprite(room, tileX, tileY, dungeonPillar16x16);
       return;
 
@@ -1791,13 +1823,13 @@ void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
       else if (tile == TILE_BELL_HIGH)
         furnishing = bellHigh16x16;
 
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       drawLitSprite(room, tileX, tileY, furnishing);
       return;
     }
 
     case TILE_BELL_LISTEN_RUNE:
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       drawLitSprite(room, tileX, tileY, bellListenRune16x16);
         tft.drawRoundRect(tileX*TILE_SIZE+1,tileY*TILE_SIZE+1,14,14,2,ST77XX_WHITE);
       return;
@@ -1808,7 +1840,7 @@ void drawTile(const DungeonRoom& room, int tileX, int tileY, TileType tile) {
 
     case TILE_TRAP:
       // A trap marker is a hidden feature, not visible terrain.
-      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+      drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
       return;
 
     case TILE_FOUNTAIN:
@@ -1936,7 +1968,7 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
   else if (room.map.tiles[tileY][tileX] == TILE_BRAZIER &&
            getBrazierPuzzleIndexAt(room, tileX, tileY) >= 0)
   {
-    drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY));
+    drawLitBitmap(room, tileX, tileY, floorStone(room, tileX, tileY), true);
     drawLitSprite(room, tileX, tileY,
                   getBrazierSpriteForRoomTile(room, tileX, tileY));
   }
@@ -1962,6 +1994,67 @@ void drawRoomTile(const DungeonRoom& room, int tileX, int tileY)
       getTriggeredCollapsingPitAt(room, tileX, tileY);
   if (collapsedPit != nullptr)
     drawCollapsingPitTile(room, tileX, tileY, *collapsedPit);
+  if (room.secret.kind != SECRET_NONE && room.secret.state != SECRET_HIDDEN &&
+      room.secret.tile == tileY * ROOM_WIDTH + tileX) {
+    const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+    if (room.secret.kind == SECRET_POOL) {
+      tft.fillCircle(x + 8, y + 8, 5, 0x1228);
+      tft.drawLine(x + 5, y + 7, x + 10, y + 7, 0x34B0);
+      if (room.secret.state == SECRET_REVEALED)
+        tft.drawPixel(x + 9, y + 10, COLOR_TRAP_BRASS);
+    } else if (room.secret.kind == SECRET_BRANCH && room.secret.state == SECRET_REVEALED) {
+      tft.drawRect(x + 3, y + 2, 10, 13, COLOR_PIT_RIM);
+      tft.drawPixel(x + 10, y + 9, COLOR_TRAP_BRASS);
+    } else if (room.secret.state == SECRET_REVEALED) {
+      tft.drawLine(x + 4, y + 10, x + 7, y + 6, COLOR_PIT_RIM);
+      tft.drawLine(x + 7, y + 6, x + 12, y + 8, COLOR_TRAP_BRASS);
+    }
+  }
+  for (const auto& gear : room.terrainGear) {
+    if (!terrainGearCoversTile(gear, tileX, tileY)) continue;
+    const int x = tileX * TILE_SIZE, y = tileY * TILE_SIZE;
+    const int index = tileY * ROOM_WIDTH + tileX;
+    if (gear.kind == TerrainGearKind::Gap) {
+      if (!hasTerrainPlank(room, tileX, tileY))
+        tft.fillRect(x + 1, y + 1, 14, 14, 0x18C3);
+    }
+    else if (gear.kind == TerrainGearKind::Plank) {
+      const bool horizontal = gear.first / ROOM_WIDTH == gear.second / ROOM_WIDTH;
+      tft.fillRect(x + (horizontal ? 0 : 4), y + (horizontal ? 4 : 0),
+                   horizontal ? 16 : 8, horizontal ? 8 : 16, 0xA5AA);
+      for (int row = 5; row < 12; row += 3)
+        if (horizontal) tft.drawFastHLine(x, y + row, 16, 0x6BC6);
+        else tft.drawFastVLine(x + row, y, 16, 0x6BC6);
+    } else if (isTerrainRope(gear.kind) || gear.kind == TerrainGearKind::Ladder) {
+      const int other = index == gear.first ? gear.second : gear.first;
+      const int edgeX = other % ROOM_WIDTH == tileX ? 8 :
+                        other % ROOM_WIDTH < tileX ? 0 : 15;
+      const int edgeY = other / ROOM_WIDTH == tileY ? 8 :
+                        other / ROOM_WIDTH < tileY ? 0 : 15;
+      const bool ladder = gear.kind == TerrainGearKind::Ladder;
+      const int dx = ladder && edgeX == 8 ? 3 : 0;
+      const int dy = ladder && edgeY == 8 ? 3 : 0;
+      tft.drawLine(x + 8 - dx, y + 8 - dy, x + edgeX - dx, y + edgeY - dy, 0x6BC6);
+      tft.drawLine(x + 8 + dx, y + 8 + dy, x + edgeX + dx, y + edgeY + dy, 0xD6B1);
+      if (ladder) {
+        tft.drawLine(x + 8 - dx, y + 8 - dy, x + 8 + dx, y + 8 + dy, 0xC58E);
+        tft.drawLine(x + (8 + edgeX) / 2 - dx, y + (8 + edgeY) / 2 - dy,
+                     x + (8 + edgeX) / 2 + dx, y + (8 + edgeY) / 2 + dy, 0xC58E);
+      } else if (index == gear.first) {
+        tft.drawCircle(x + 8, y + 8, 2, 0xBDD6);
+      }
+    } else if (gear.kind == TerrainGearKind::Chalk) {
+      tft.drawLine(x + 4, y + 10, x + 8, y + 5, 0xDEDB);
+      tft.drawLine(x + 8, y + 5, x + 12, y + 9, 0xDEDB);
+    } else if (gear.kind == TerrainGearKind::Piton ||
+               gear.kind == TerrainGearKind::Anchor ||
+               gear.kind == TerrainGearKind::DifficultAnchor) {
+      tft.drawCircle(x + 8, y + 8, 2, 0xBDD6);
+      tft.drawPixel(x + 8, y + 10, 0x7BEF);
+    } else if (gear.kind == TerrainGearKind::Wedge) {
+      tft.drawLine(x + 5, y + 11, x + 10, y + 7, 0xC618);
+    }
+  }
   if (dungeon.currentRoom<dungeon.roomCount && &room==&dungeon.rooms[dungeon.currentRoom] &&
       isCurrentBellVisuallyRingingAt(tileX,tileY,millis())) {
     const int x=tileX*TILE_SIZE,y=tileY*TILE_SIZE;

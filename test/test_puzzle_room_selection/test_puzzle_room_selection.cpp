@@ -21,7 +21,7 @@ const RoomConnection* getRoomConnection(
     return nullptr;
 }
 
-bool validateRoomConnectivity(const DungeonRoom&) { return true; }
+bool validateRoomConnectivity(const DungeonRoom&, bool) { return true; }
 TrapInstance* getTrapAt(DungeonRoom&, int, int) { return nullptr; }
 const TrapInstance* getTrapAt(const DungeonRoom&, int, int) { return nullptr; }
 bool isHealingFountainTile(const DungeonRoom&, int, int) { return false; }

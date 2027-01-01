@@ -1,4 +1,5 @@
 #include "display.h"
+#include "dungeon/flight.h"
 #include "map/search.h"
 
 #include <Arduino.h>
@@ -1322,6 +1323,12 @@ void drawEntity(const Entity& entity)
             ? nullptr : getEntityVisualSprite(entity),
         entity.type == ENTITY_MONSTER ? entity.monsterVariant :
             MONSTER_STANDARD);
+    if (isAirborne(entity) && entity.character.state == STATE_ALIVE) {
+        const int x = entity.x * TILE_SIZE;
+        const int y = entity.y * TILE_SIZE;
+        tft.drawLine(x + 2, y + 3, x + 5, y, ST77XX_CYAN);
+        tft.drawLine(x + 5, y, x + 8, y + 3, ST77XX_CYAN);
+    }
     if (entity.monsterID == MONSTER_HYDRA &&
         entity.character.state == STATE_ALIVE) {
         const int8_t headX[10] = {1,6,12,18,24,0,24,4,20,12};

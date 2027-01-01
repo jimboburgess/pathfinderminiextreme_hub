@@ -59,6 +59,7 @@ def same_environment_frame(first,second):
     # A walking monster can change pose across two adjacent 16x16 tiles while
     # torch flames animate; this is still the same authoritative room state.
     changed_tiles={}
+    contrast_tiles={}
     changed_count=0
     high_contrast_count=0
     for index in range(57600):
@@ -75,8 +76,24 @@ def same_environment_frame(first,second):
                abs((before>>5&63)-(after>>5&63)),
                abs((before&31)-(after&31)))>8:
             high_contrast_count+=1
-        if changed_count>5000 or high_contrast_count>400 or changed_tiles[tile]>200:return False
-    return changed_count>0
+            contrast_tiles[tile]=contrast_tiles.get(tile,0)+1
+    if changed_count>5000:return False
+    large=[tile for tile,n in changed_tiles.items() if n>200]
+    if len(large)==2 and sum(abs(a-b) for a,b in zip(*large))==1:
+        # A running overworld monster can move while the client reconnects.
+        # Exempt only an exact matching sprite mask translated one tile.
+        for source,dest in (large,large[::-1]):
+            def shifted_pixel(dx,dy):
+                a=((source[1]*16+dy)*240+source[0]*16+dx)*2
+                b=((dest[1]*16+dy)*240+dest[0]*16+dx)*2
+                old=first[a:a+2]!=second[a:a+2]
+                new=first[b:b+2]!=second[b:b+2]
+                return old==new and (not old or first[a:a+2]==second[b:b+2])
+            if all(shifted_pixel(x,y) for y in range(16) for x in range(16)):
+                high_contrast_count-=sum(contrast_tiles.get(tile,0) for tile in large)
+                large=[]
+                break
+    return changed_count>0 and not large and high_contrast_count<=400
 
 _party_heartbeats=[]
 _party_last_heartbeat=0
@@ -194,6 +211,7 @@ def main():
         # capability restores the same production framebuffer and actor.
         reconnect_index=1 if count>1 else explorer
         owner=clients[reconnect_index];retained=views[reconnect_index].frame()
+        prior_character=owner.call('browser_state',since='0')['data']['character']
         assert owner.call('disconnect')['ok'];owner.close()
         replacement=Client(port,origin);clients[reconnect_index]=replacement
         assert replacement.call('authenticate',secret=secret)['ok']
@@ -201,6 +219,9 @@ def main():
         assert replacement.call('reconnect',token=proofs[reconnect_index])['ok']
         assert replacement.call('play')['ok'];views[reconnect_index]=View(replacement)
         assert same_environment_frame(views[reconnect_index].frame(),retained)
+        restored=replacement.call('browser_state',since='0')['data']['character']
+        for field in ('name','class','level','total_xp','gold','room'):
+            assert restored[field]==prior_character[field],field
         duplicate=Client(port,origin)
         try:
             assert duplicate.call('authenticate',secret=secret)['ok']

@@ -3,6 +3,7 @@
 
 #include "../../src/dungeon/dungeon.h"
 #include "../../src/dungeon/combat.h"
+#include "../../src/dungeon/elevation.cpp"
 #include "../../src/data/entityspawn.h"
 #include "../themed_registry_fixture.h"
 
@@ -30,9 +31,11 @@ static Entity* activeTestEntities = nullptr;
 static uint8_t activeTestEntityCount = 0;
 static unsigned merchantAdvanceCount = 0;
 
+const DirectionOffset directionOffsets[] = {
+    {0,-1}, {1,-1}, {1,0}, {1,1}, {0,1}, {-1,1}, {-1,0}, {-1,-1}
+};
 void advanceMerchantDemandsAfterExpedition(Character&) { ++merchantAdvanceCount; }
 bool persistMerchantDemandState() { return true; }
-
 const Ability* getAbility(AbilityID id)
 {
     static Ability spell{};
@@ -40,6 +43,24 @@ const Ability* getAbility(AbilityID id)
         id != ABILITY_COLOR_SPRAY && id != ABILITY_WEB) return nullptr;
     spell.level = id == ABILITY_WEB ? 2 : 1;
     return &spell;
+}
+
+// This lifecycle fixture builds ordinary room geometry. Procedural elevation
+// and environmental content are exercised by the runtime integration suites.
+void clearAllElevationTraversal() {}
+void fitFlightToRoom(Entity&, const RoomMap&) {}
+void generateRoomElevation(DungeonRoom&, uint32_t, ElevationGenerationStatistics*) {}
+void populateDungeonSecrets(Dungeon&, uint32_t) {}
+bool isTerrainGap(const DungeonRoom& room, int x, int y)
+{ return isOpenCollapsingPitTile(room, x, y); }
+uint8_t getEntityTileWidth(const Entity& entity)
+{ return entity.spriteWidth > SPRITE_W ? (entity.spriteWidth + SPRITE_W - 1) / SPRITE_W : 1; }
+uint8_t getEntityTileHeight(const Entity& entity)
+{ return entity.spriteHeight > SPRITE_H ? (entity.spriteHeight + SPRITE_H - 1) / SPRITE_H : 1; }
+bool entityOccupiesTile(const Entity& entity, int x, int y)
+{
+    return x >= entity.x && x < entity.x + getEntityTileWidth(entity) &&
+        y >= entity.y && y < entity.y + getEntityTileHeight(entity);
 }
 
 Combat combat = {};

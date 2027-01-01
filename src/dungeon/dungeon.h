@@ -19,6 +19,9 @@
 #include "brazierpuzzle.h"
 #include "entitypersistence.h"
 #include "dungeonthemes.h"
+#include "dungeon/elevationgen.h"
+#include "dungeon/secrets.h"
+#include "dungeon/terraingear.h"
 
 constexpr uint8_t ROOM_WIDTH = 15;
 constexpr uint8_t ROOM_HEIGHT = 14;
@@ -54,6 +57,13 @@ enum RoomEntry {
 
 struct RoomMap {
     TileType tiles[ROOM_HEIGHT][ROOM_WIDTH];
+    // Independent of tile IDs: bits 0-2 height (0..4), 3-5 transition,
+    // 6-7 uphill cardinal direction. Zero is ordinary ground-level terrain.
+    uint8_t elevation[ROOM_HEIGHT][ROOM_WIDTH] = {};
+    // Absolute ceiling above the room's level-zero datum, in 5-foot cells.
+    // Existing rooms default to 30 feet; configured rooms may lower it.
+    uint8_t ceilingLevel = 6;
+    ElevationSurface slopeSurface = ELEVATION_STEEP_ROCK;
 };
 
 constexpr uint8_t MAX_ROOM_CONNECTIONS = 4;
@@ -103,6 +113,8 @@ struct DungeonRoom {
     TrapInstance traps[MAX_TRAPS_PER_ROOM] = {};
     SuspicionInstance suspicions[MAX_SUSPICIONS_PER_ROOM] = {};
     DungeonFurnitureInstance furniture[MAX_FURNITURE_PER_ROOM] = {};
+    TerrainGear terrainGear[MAX_TERRAIN_GEAR] = {};
+    RoomSecret secret;
     // One collected flag per tile. Contents are derived once from immutable
     // dungeon geometry and need no per-tile ItemInstance allocation.
     uint8_t searchedLoot[(ROOM_WIDTH * ROOM_HEIGHT + 7) / 8] = {};
@@ -260,7 +272,8 @@ DungeonRubblePlan createDungeonRubblePlan(
 void enterDungeon();
 void generateDungeon(
     Dungeon& dungeon,
-    DungeonPuzzleGenerationStatistics* puzzleStatistics = nullptr);
+    DungeonPuzzleGenerationStatistics* puzzleStatistics = nullptr,
+    ElevationGenerationStatistics* elevationStatistics = nullptr);
 void generateRoom(DungeonRoom& room, uint8_t encounterLevel);
 bool loadRoom(Dungeon& dungeon, RoomEntry entry);
 bool persistActiveDungeonRoom(Dungeon& dungeon);

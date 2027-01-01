@@ -14,6 +14,9 @@
 #include "dungeon.h"
 #include "monsters.h"
 #include "map/movement.h"
+#include "dungeon/elevationmovement.h"
+#include "dungeon/flight.h"
+#include "dungeon/forcedmovement.h"
 #include "map/mapeffects.h"
 #include "graphics/messagelog.h"
 #include "combat.h"
@@ -303,6 +306,22 @@ static bool canTakePathStep(
     int toX,
     int toY)
 {
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount &&
+        !isAirborne(*monster)) {
+        const auto& room = dungeon.rooms[dungeon.currentRoom];
+        const bool bridge = getEntityTileWidth(*monster) == 1 &&
+            getEntityTileHeight(*monster) == 1 &&
+            canTraverseTerrainPlank(room, fromX, fromY, toX, toY);
+        for (int y = 0; y < getEntityTileHeight(*monster); ++y)
+            for (int x = 0; x < getEntityTileWidth(*monster); ++x)
+                if ((isTerrainGap(room, toX + x, toY + y) ||
+                     hasTerrainPlank(room, fromX + x, fromY + y)) && !bridge)
+                    return false;
+    }
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount &&
+        !canEntityTraverseElevation(*monster,
+            dungeon.rooms[dungeon.currentRoom].map,
+            fromX, fromY, toX, toY)) return false;
     int deltaX = toX - fromX;
     int deltaY = toY - fromY;
 
@@ -320,13 +339,23 @@ static bool canTakePathStep(
     return canMonsterMoveTo(monster, toX, toY);
 }
 
-static bool findMeleePathStep(
+static int pathAttackDistance(const Entity& monster, int x, int y,
+                              const Entity& target)
+{
+    const int horizontal = footprintDistanceAt(monster, x, y,
+                                               target, target.x, target.y);
+    return max(horizontal, abs(getEffectiveElevationLevel(monster, x, y) -
+        getEffectiveElevationLevel(target, target.x, target.y)));
+}
+
+static bool searchMeleePath(
     Entity* monster,
     Entity* target,
     int& nextX,
     int& nextY,
-    uint8_t directionOffset = 0,
-    int8_t avoidedFirstDirection = -1)
+    uint8_t directionOffset,
+    int8_t avoidedFirstDirection,
+    bool reliableOnly)
 {
     if (monster == nullptr || target == nullptr)
         return false;
@@ -350,9 +379,8 @@ static bool findMeleePathStep(
     {
         PathNode current = frontier[first++];
 
-        const int attackDistance = footprintDistanceAt(
-            *monster, current.x, current.y,
-            *target, target->x, target->y);
+        const int attackDistance = pathAttackDistance(
+            *monster, current.x, current.y, *target);
         if (attackDistance >= 1 && attackDistance <=
                 (monster->monster != nullptr &&
                  monster->monster->naturalReachTiles > 1 ?
@@ -391,6 +419,15 @@ static bool findMeleePathStep(
             {
                 continue;
             }
+            if (isFirstStep && !canAffordMovementCost(
+                    *monster, candidateX, candidateY)) continue;
+            if (reliableOnly && gameState == GAME_DUNGEON &&
+                !isAirborne(*monster) && !canNaturallyClimb(*monster)) {
+                const auto plan = planElevationStep(
+                    dungeon.rooms[dungeon.currentRoom].map, current.x,
+                    current.y, candidateX, candidateY);
+                if (plan.needsCheck || plan.cost > 1) continue;
+            }
 
             visited[candidateY][candidateX] = true;
 
@@ -406,6 +443,20 @@ static bool findMeleePathStep(
     }
 
     return false;
+}
+
+static bool findMeleePathStep(Entity* monster, Entity* target, int& nextX,
+                              int& nextY, uint8_t directionOffset = 0,
+                              int8_t avoidedFirstDirection = -1)
+{
+    if (!monster || !target || canMonsterReachTarget(*monster, *target))
+        return false;
+    if (gameState == GAME_DUNGEON &&
+        searchMeleePath(monster, target, nextX, nextY, directionOffset,
+                        avoidedFirstDirection, true))
+        return true;
+    return searchMeleePath(monster, target, nextX, nextY, directionOffset,
+                           avoidedFirstDirection, false);
 }
 
 static bool findRangedPathStep(
@@ -439,10 +490,13 @@ static bool findRangedPathStep(
     while (first < last)
     {
         PathNode current = frontier[first++];
-        int distance = footprintDistanceAt(
-            *monster, current.x, current.y,
-            *target, target->x, target->y);
-        int distanceError = abs(distance - preferredDistance);
+        const int distance = pathAttackDistance(
+            *monster, current.x, current.y, *target);
+        const bool highGround =
+            getEffectiveElevationLevel(*monster, current.x, current.y) >
+            getEffectiveElevationLevel(*target, target->x, target->y);
+        const int distanceError =
+            abs(distance - preferredDistance) * 2 - (highGround ? 1 : 0);
 
         if (hasLineOfSightBetweenFootprintsAt(
                 *monster, current.x, current.y, *target) &&
@@ -454,7 +508,7 @@ static bool findRangedPathStep(
 
             // Breadth-first traversal guarantees the first exact range
             // square is reached by the shortest available route.
-            if (distanceError == 0)
+            if (distanceError == (gameState == GAME_DUNGEON ? -1 : 0))
                 break;
         }
 
@@ -512,6 +566,16 @@ static bool moveMonsterTo(Entity* monster, int newX, int newY)
         return false;
     }
 
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount) {
+        const ElevationAttemptResult elevation = attemptElevationMove(
+            *monster, dungeon.rooms[dungeon.currentRoom].map,
+            newX, newY, combat.active);
+        if (elevation != ELEVATION_ATTEMPT_ALLOWED)
+            return elevation == ELEVATION_ATTEMPT_FORCED_MOVE;
+    }
+
+    const uint8_t resolvedMovementCost =
+        getMovementCost(*monster, newX, newY);
     int oldX = monster->x;
     int oldY = monster->y;
 
@@ -519,9 +583,12 @@ static bool moveMonsterTo(Entity* monster, int newX, int newY)
 
     monster->x = newX;
     monster->y = newY;
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount)
+        finishFlightStep(*monster, dungeon.rooms[dungeon.currentRoom].map,
+                         oldX, oldY, newX, newY);
     triggerEntityWalkPose(*monster, MONSTER_WALK_POSE_DURATION_MS);
 
-    spendMovementCost(*monster, newX, newY);
+    spendMovementCost(*monster, resolvedMovementCost);
     bool trapTriggered = false;
     ConditionType enteredCondition = handleEnteredTile(
         *monster, newX, newY, &trapTriggered);
@@ -544,6 +611,22 @@ static bool moveMonsterTo(Entity* monster, int newX, int newY)
     }
 
     return true;
+}
+
+static bool ascendForFiringPosition(Entity& monster, const Entity& target)
+{
+    if (!canNaturallyFly(monster) || !monster.turn.movementRemaining ||
+        getEffectiveElevationLevel(monster, monster.x, monster.y) >
+            getEffectiveElevationLevel(target, target.x, target.y))
+        return false;
+    Condition* flight = getCondition(monster.character, CONDITION_FLYING);
+    if (!flight) return false;
+    const int altitude = flight->value;
+    ++flight->value;
+    const bool clear = hasLineOfSightBetweenFootprintsAt(
+        monster, monster.x, monster.y, target);
+    flight->value = altitude;
+    return clear && changeFlightAltitude(monster, 1, true);
 }
 
 static Direction directionFromStep(int deltaX, int deltaY)
@@ -1048,6 +1131,14 @@ static bool isControlCasterReadyForAction(Entity* monster)
 }
 }
 
+bool diagnoseMonsterMeleePath(Entity* monster,Entity* target)
+{
+    if (!monster || !target) return false;
+    if (canMonsterReachTarget(*monster,*target)) return true;
+    int x=0,y=0;
+    return findMeleePathStep(monster,target,x,y);
+}
+
 void runMonsterScript(Entity* monster)
 {
     if (tryMonsterEscapeWeb(monster))
@@ -1057,6 +1148,14 @@ void runMonsterScript(Entity* monster)
         !monster->active || !canCharacterAct(monster->character))
         return;
 
+    Entity* rushTarget = chooseTarget(monster);
+    if (rushTarget && prefersBullRush(*monster, *rushTarget)) {
+        const auto result = resolveAbility(*monster, rushTarget, ABILITY_BULL_RUSH);
+        if (result.result == ABILITY_RESULT_SUCCESS) {
+            presentAbilityResolution(*monster, *rushTarget, ABILITY_BULL_RUSH, result);
+            return;
+        }
+    }
     switch (monster->monster->script)
     {
         case SCRIPT_RANGED:
@@ -2071,6 +2170,41 @@ bool canMonsterMoveTo(Entity* monster, int x, int y)
     return true;
 }
 
+bool moveMonsterForCombatTarget(Entity& monster, Entity& target,
+                                bool allowRangedPosition)
+{
+    if (!monster.turn.movementRemaining || !canCharacterAct(monster.character))
+        return false;
+    if (attemptEnvironmentalPitEscape(monster, true)) return true;
+    const Weapon* ranged = allowRangedPosition
+        ? getMonsterRangedWeapon(&monster) : nullptr;
+    int x = monster.x, y = monster.y;
+    if (ranged) {
+        const int preferred = getPreferredRangedDistance(&monster);
+        if (pathAttackDistance(monster, x, y, target) <= preferred &&
+            ascendForFiringPosition(monster, target))
+            return true;
+        if (findRangedPathStep(&monster, &target, preferred, x, y))
+            return moveMonsterTo(&monster, x, y);
+        if (hasLineOfSightBetweenFootprintsAt(monster, x, y, target) &&
+            pathAttackDistance(monster, x, y, target) <= preferred)
+            return false;
+    }
+    if (canMonsterReachTarget(monster, target)) return false;
+    if (isAirborne(monster) &&
+        getEffectiveElevationLevel(monster, x, y) >
+            getEffectiveElevationLevel(target, target.x, target.y) + 1 &&
+        footprintDistanceAt(monster, x, y, target, target.x, target.y) <= 1) {
+        return getFlightAltitudeLevels(monster) == 1
+            ? landFlyingEntity(monster, true)
+            : changeFlightAltitude(monster, -1, true);
+    }
+    if (findMeleePathStep(&monster, &target, x, y))
+        return moveMonsterTo(&monster, x, y);
+    return canNaturallyFly(monster) && !isAirborne(monster) &&
+        changeFlightAltitude(monster, 1, true);
+}
+
 void moveMonsterTowardsPlayer(Entity* monster)
 {
     Entity* target = chooseTarget(monster);
@@ -2079,13 +2213,7 @@ void moveMonsterTowardsPlayer(Entity* monster)
         canMonsterReachTarget(*monster, *target))
         return;
 
-    int nextX = monster->x;
-    int nextY = monster->y;
-
-    if (findMeleePathStep(monster, target, nextX, nextY))
-    {
-        moveMonsterTo(monster, nextX, nextY);
-    }
+    moveMonsterForCombatTarget(*monster, *target, false);
 }
 
 bool keepDistance(Entity* monster)
@@ -2098,15 +2226,13 @@ bool keepDistance(Entity* monster)
         return false;
     }
 
+    const int preferred = getPreferredRangedDistance(monster);
+    if (pathAttackDistance(*monster, monster->x, monster->y, *target) <=
+        preferred && ascendForFiringPosition(*monster, *target))
+        return true;
     int nextX = monster->x;
     int nextY = monster->y;
-
-    return findRangedPathStep(
-               monster,
-               target,
-               getPreferredRangedDistance(monster),
-               nextX,
-               nextY) &&
+    return findRangedPathStep(monster, target, preferred, nextX, nextY) &&
            moveMonsterTo(monster, nextX, nextY);
 }
 
@@ -2124,6 +2250,9 @@ static bool moveMonsterForAbility(Entity* monster)
     int nextX = monster->x;
     int nextY = monster->y;
 
+    if (pathAttackDistance(*monster, nextX, nextY, *target) <=
+        SPELLCASTER_PREFERRED_DISTANCE && ascendForFiringPosition(*monster, *target))
+        return true;
     return findRangedPathStep(
                monster,
                target,

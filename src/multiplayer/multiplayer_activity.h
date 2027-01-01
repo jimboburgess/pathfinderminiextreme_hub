@@ -9,6 +9,10 @@
 struct Entity;
 
 constexpr size_t MULTIPLAYER_SNAPSHOT_BUFFER_SIZE = 384;
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+bool roundTripDungeonRoomSnapshotsForTest();
+size_t dungeonRoomDetailSizeForTest();
+#endif
 
 struct BoundedSnapshotReceiver
 {
@@ -95,6 +99,9 @@ void updateMultiplayerCombat(uint32_t now);
 Entity* getVisibleMultiplayerCurrentCombatant();
 bool isLocalPlayersMultiplayerTurn();
 bool requestMultiplayerCombatMove(uint8_t direction);
+bool requestMultiplayerElevationDescent(bool jump);
+bool requestMultiplayerFlightAction(uint8_t action);
+bool requestMultiplayerTerrainGear(uint8_t action, int8_t x, int8_t y);
 bool requestMultiplayerDoubleMove();
 bool requestMultiplayerEscapeGrab();
 bool requestMultiplayerDismissIllusions();

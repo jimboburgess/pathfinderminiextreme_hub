@@ -9,6 +9,7 @@
 #include "data/entitytraits.h"
 #include "dungeon/combat.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/monstervariants.h"
 #include "map/activemap.h"
 #include "map/mapeffects.h"
@@ -65,7 +66,7 @@ Entity* getValidGrabber(Entity& victim) {
         entities[slot].character.state == STATE_ALIVE &&
         canCharacterAct(entities[slot].character) &&
         entities[slot].character.team != victim.character.team &&
-        getEntityGridDistance(entities[slot], victim) <= 2 &&
+        getCombatDistanceTiles(entities[slot], victim) <= 2 &&
         hasLineOfSightBetweenFootprintsAt(entities[slot],
             entities[slot].x, entities[slot].y, victim))
         return &entities[slot];
@@ -176,7 +177,7 @@ AberrationEffect resolveGibbering(Entity& source, Entity& target,
     if ((source.monsterID != MONSTER_GIBBERING_MOUTHER &&
          source.monsterID != MONSTER_ELDRITCH_HORROR) ||
         sourceSlot >= 16 || !hostileLiving(source, target) ||
-        getEntityGridDistance(source, target) > 2 ||
+        getCombatDistanceTiles(source, target) > 2 ||
         !canReceiveCondition(target.character, CONDITION_CONFUSED) ||
         (source.monsterID==MONSTER_ELDRITCH_HORROR &&
          hasCondition(target.character,CONDITION_FRIGHTENED)))
@@ -205,7 +206,7 @@ AberrationEffect resolveEldritchTerror(Entity& source, Entity& target,
     uint8_t sourceSlot, int saveRoll) {
     if(source.monsterID!=MONSTER_ELDRITCH_HORROR || sourceSlot>=16 ||
        !hostileLiving(source,target) ||
-       getEntityGridDistance(source,target)>3 ||
+       getCombatDistanceTiles(source,target)>3 ||
        !canReceiveCondition(target.character,CONDITION_FRIGHTENED) ||
        hasCondition(target.character,CONDITION_FRIGHTENED))
         return ABERRATION_NONE;
@@ -281,16 +282,19 @@ int tryMoutherAcidSpit(Entity& source, Entity& target, int attackRoll,
     int damageRoll) {
     if (source.monsterID != MONSTER_GIBBERING_MOUTHER ||
         source.turn.standardActionUsed || !hostileLiving(source, target) ||
-        getEntityGridDistance(source, target) > 4 ||
-        !hasLineOfSightBetweenFootprintsAt(source,source.x,source.y,target))
+        getCombatDistanceTiles(source, target) > 4 ||
+        !hasLineOfSightBetweenFootprintsAt(source,source.x,source.y,target) ||
+        getCoverBetween(source, target) == COVER_TOTAL)
         return -1;
     source.turn.standardActionUsed = true;
     const int bonus = getMonsterVariantBAB(*source.monster,
         source.monsterVariant) +
         getAbilityModifier(source.character, ABILITY_DEXTERITY) +
-        getConditionAttackModifier(source.character);
+        getConditionAttackModifier(source.character) +
+        getElevationAttackModifier(source, target);
     if (attackRoll == 1 || (attackRoll != 20 && attackRoll + bonus <
-        getTouchArmorClass(target.character))) return 0;
+        getTouchArmorClass(target.character) +
+        getCoverArmorClassBonus(getCoverBetween(source, target)))) return 0;
     const int dealt = applyEnergyMitigation(target.character, DAMAGE_ACID,
         damageRoll + monsterVariantSpecialDCBonus(source.monsterVariant));
     damageCharacter(target.character, dealt);
@@ -323,7 +327,7 @@ int tryCloakerMoan(Entity& source, Entity* entities, uint8_t count) {
     bool eligible = false;
     for (uint8_t i = 0; i < count; ++i)
         if (hostileLiving(source, entities[i]) &&
-            getEntityGridDistance(source, entities[i]) <= 3 &&
+            getCombatDistanceTiles(source, entities[i]) <= 3 &&
             canReceiveCondition(entities[i].character,
                 CONDITION_FRIGHTENED))
             eligible = true;
@@ -334,7 +338,7 @@ int tryCloakerMoan(Entity& source, Entity* entities, uint8_t count) {
     for (uint8_t i = 0; i < count; ++i) {
         Entity& victim = entities[i];
         if (!hostileLiving(source, victim) ||
-            getEntityGridDistance(source, victim) > 3 ||
+            getCombatDistanceTiles(source, victim) > 3 ||
             !canReceiveCondition(victim.character,
                 CONDITION_FRIGHTENED) ||
             hasCondition(victim.character, CONDITION_FRIGHTENED))
@@ -356,7 +360,7 @@ bool canUseIntellectPower(const Entity& source, const Entity& target) {
         !source.turn.standardActionUsed &&
         hostileLiving(source, target) &&
         canReceiveCondition(target.character, CONDITION_CONFUSED) &&
-        getEntityGridDistance(source, target) <= 4 &&
+        getCombatDistanceTiles(source, target) <= 4 &&
         hasLineOfSightBetweenFootprintsAt(source, source.x, source.y,
             target);
 }
@@ -424,7 +428,7 @@ int tryAbolethDomination(Entity& source, Entity& target, int saveRoll) {
         hasCondition(target.character,CONDITION_ABOLETH_DOMINATION_IMMUNE) ||
         hasCondition(target.character,CONDITION_ABOLETH_DOMINATED) ||
         hasCondition(source.character,CONDITION_ABOLETH_DOMINATION_COOLDOWN) ||
-        getEntityGridDistance(source,target)>5 ||
+        getCombatDistanceTiles(source,target)>5 ||
         !hasLineOfSightBetweenFootprintsAt(source,source.x,source.y,target))
         return -1;
     if (!addCondition(source.character,
@@ -739,7 +743,7 @@ BeholderRayResult tryBeholderRay(Entity& source, Entity& target,
          source.monsterID != MONSTER_ELDER_BEHOLDER) ||
         source.turn.standardActionUsed || !hostileLiving(source,target) ||
         isEntityInBeholderAntimagic(target) ||
-        getEntityGridDistance(source,target)>6 ||
+        getCombatDistanceTiles(source,target)>6 ||
         !hasLineOfSightBetweenFootprintsAt(source,source.x,source.y,target))
         return result;
     const Condition* indexCondition=getCondition(source.character,

@@ -23,7 +23,9 @@
 #include "characters/conditions.h"
 #include "session/party_registry.h"
 #include "data/entities.h"
+#include "data/entityspawn.h"
 #include "data/progression.h"
+#include "map/worlditems.h"
 #include <limits>
 #include "runtime.h"
 #include "Arduino.h"
@@ -34,6 +36,10 @@
 #include "map/activemap.h"
 #include "map/interaction.h"
 #include "dungeon/combat.h"
+#include "dungeon/dungeonthemes.h"
+#include "dungeon/monstervariants.h"
+#include "dungeon/combatpolicy.h"
+#include "dungeon/monsterscripts.h"
 #include "graphics/messagelog.h"
 #include "graphics/charcreationscreen.h"
 #include "input/menu.h"
@@ -155,6 +161,45 @@ int digitalRead(int pin) { return pin>=0 && pin<64?pins[pin]:HIGH; }
 void digitalWrite(int pin,int value) { if(pin>=0 && pin<64) pins[pin]=value; }
 void pinMode(int pin,int mode) { if(mode==INPUT_PULLUP) digitalWrite(pin,HIGH); }
 namespace pfme { namespace runtime {
+namespace {
+struct CombatEventRecord {
+    uint32_t at=0,encounter=0,turn=0;
+    char kind[20]{},actor[16]{},detail[40]{};
+};
+constexpr uint32_t COMBAT_EVENT_CAPACITY=16;
+struct CombatEventHistory {
+    CombatEventRecord entries[COMBAT_EVENT_CAPACITY]{};
+    uint32_t next=0,lastWatchdogAt=0;
+    char lastWatchdogReason[64]{};
+};
+CombatEventHistory combatEvents[NATIVE_WORLD_CAPACITY]{};
+std::string combatEntityId(const Entity* entity) {
+    if (!entity) return {};
+    if (entity->type==ENTITY_PLAYER) return "p:"+std::to_string(entity->nativeControllerID);
+    const uint8_t room=nativeEntityRoom(entity);
+    uint8_t count=0;const Entity* entries=nativeAdminRoomEntities(room,count);
+    if(!entries&&room==NATIVE_FOREST_ROOM)
+        entries=getActiveMapEntities(count);
+    for(uint8_t i=0;entries&&i<count;++i)if(entries+i==entity)
+        return "m:"+std::to_string(room)+":"+std::to_string(i)+":"+
+            std::to_string(entity->adminEntitySerial);
+    return {};
+}
+}
+void recordNativeCombatEvent(const char* kind,const Entity* actor,const char* detail) {
+    if(!nativeRoomsActive())return;
+    auto& history=combatEvents[nativeWorldIndex()];
+    auto& record=history.entries[history.next++%COMBAT_EVENT_CAPACITY];
+    record.at=nowMs;record.encounter=combat.encounterSerial;record.turn=combat.turnSerial;
+    const std::string actorId=combatEntityId(actor);
+    std::snprintf(record.kind,sizeof(record.kind),"%s",kind?kind:"");
+    std::snprintf(record.actor,sizeof(record.actor),"%s",actorId.c_str());
+    std::snprintf(record.detail,sizeof(record.detail),"%s",detail?detail:"");
+    if(kind&&std::strcmp(kind,"watchdog")==0){
+        history.lastWatchdogAt=nowMs;
+        std::snprintf(history.lastWatchdogReason,sizeof(history.lastWatchdogReason),"%s",detail?detail:"");
+    }
+}
 void initialize(uint32_t seed) {
     if(initialized) throw std::logic_error("Only one production runtime per process");
     initialized=true; pins.fill(HIGH); randomSeed(seed);
@@ -240,6 +285,535 @@ bool browserPresentation(uint8_t id,uint64_t since,BrowserPresentation& out) {
         out.party.push_back(std::move(item));
     }
     selectController(id);return true;
+}
+bool adminEditCharacter(uint8_t id,const std::string& field,uint32_t value) {
+    if(!isValidController(id)||!bound[id].connected||!selectController(id))return false;
+    Entity* actor=nativeActor(id);
+    Character& character=actor?actor->character:player;
+    if(field=="hp") {
+        if(character.state!=STATE_ALIVE&&character.state!=STATE_UNCONSCIOUS)return false;
+        // Zero HP is only valid for an already unconscious character; setting
+        // an alive combatant to zero here would bypass defeat processing.
+        if(value>static_cast<uint32_t>(character.health.maxHP)||
+           (value==0&&character.state==STATE_ALIVE))return false;
+    }else if(field=="mp") {
+        if(value>static_cast<uint32_t>(character.magic.maxMP))return false;
+    }else if(field!="gold")return false;
+    const Character before=character;
+    if(field=="hp") {character.health.currentHP=static_cast<int>(value);updateCharacterStateFromHP(character);}
+    else if(field=="mp")character.magic.currentMP=static_cast<int>(value);
+    else character.inventory.gold=value;
+    if(actor)player=character;
+    bound[id].state->character=character;
+    if(!flushAccountCharacter(id)) {
+        character=before;player=before;bound[id].state->character=before;return false;
+    }
+    recordBrowserMessage(id,"An administrator updated your character.");
+    needsRedraw=true;renderController();storeController();return true;
+}
+bool adminCharacterDetails(uint8_t id,AdminCharacterDetails& out) {
+    if(!isValidController(id)||!bound[id].connected||!selectController(id))return false;
+    const Entity* actor=nativeActor(id);const Character& c=actor?actor->character:player;
+    out=AdminCharacterDetails{};out.character=characterView(id);
+    out.baseAbilities[0]=c.abilities.strength;out.baseAbilities[1]=c.abilities.dexterity;
+    out.baseAbilities[2]=c.abilities.constitution;out.baseAbilities[3]=c.abilities.intelligence;
+    out.baseAbilities[4]=c.abilities.wisdom;out.baseAbilities[5]=c.abilities.charisma;
+    out.bab=getBaseAttackBonus(c.characterClass,c.level);
+    out.fortitude=getFortitudeSave(c);out.reflex=getReflexSave(c);out.will=getWillSave(c);
+    out.meleeAttack=getMeleeAttackBonus(c);out.rangedAttack=getRangedAttackBonus(c);
+    const auto append=[&](std::vector<AdminItemView>& rows,uint8_t slot,const ItemInstance& instance,uint8_t quantity){
+        AdminItemView row;row.slot=slot;row.itemId=static_cast<uint8_t>(instance.itemID);
+        row.quantity=quantity;row.enhancement=instance.enhancementBonus;row.properties=instance.weaponProperties;
+        const Item* definition=getItem(instance.itemID);
+        char name[80]{};formatItemInstanceName(instance,name,sizeof(name));row.name=name;
+        if(definition){row.description=definition->description?definition->description:"";row.stackable=definition->stackable;
+            row.equippable=isSupportedEquipmentSlot(getEquipmentSlot(instance.itemID));}
+        rows.push_back(std::move(row));
+    };
+    for(uint8_t slot=0;slot<c.inventory.itemCount;++slot)
+        append(out.inventory,slot,c.inventory.slots[slot].item,c.inventory.slots[slot].quantity);
+    for(uint8_t slot=0;slot<NUM_EQUIPMENT_SLOTS;++slot)if(isSupportedEquipmentSlot(static_cast<EquipmentSlot>(slot)))
+        append(out.equipment,slot,c.equipment.equipped[slot],c.equipment.equipped[slot].itemID==ITEM_NONE?0:1);
+    return true;
+}
+bool adminMutateCharacter(uint8_t id,const AdminMutation& m,std::string& error) {
+    error="InvalidRequest";
+    if(!isValidController(id)||!bound[id].connected||!selectController(id)){error="CharacterUnavailable";return false;}
+    Entity* actor=nativeActor(id);Character& live=actor?actor->character:player;
+    Character changed=live;
+    const bool itemOperation=m.operation.rfind("item_",0)==0;
+    if(combat.active && (itemOperation||m.operation=="level"||m.operation=="xp"||
+                         m.operation=="str"||m.operation=="dex"||m.operation=="con"||
+                         m.operation=="int"||m.operation=="wis"||m.operation=="cha")) {
+        error="CombatBusy";return false;
+    }
+    if(m.operation=="level"||m.operation=="xp") {
+        if(changed.level<1||changed.level>MAX_CHARACTER_LEVEL||
+           getLevelForExperience(changed.xp)!=changed.level){error="InvalidProgressionState";return false;}
+        if(m.operation=="level") {
+            if(m.value<1||m.value>MAX_CHARACTER_LEVEL){error="InvalidValue";return false;}
+            if(m.value<changed.level){error="UnsafeLevelDecrease";return false;}
+            if(getLevelForExperience(changed.xp)>m.value){error="InvalidProgressionState";return false;}
+            if(m.value>changed.level) {
+                const uint32_t threshold=getExperienceForLevel(static_cast<uint8_t>(m.value));
+                awardExperience(changed,threshold>changed.xp?threshold-changed.xp:0);
+                if(changed.level!=m.value){error="InvalidProgressionState";return false;}
+            }
+        }else {
+            if(getLevelForExperience(m.value)<changed.level){error="UnsafeLevelDecrease";return false;}
+            if(m.value>=changed.xp)awardExperience(changed,m.value-changed.xp);
+            else changed.xp=m.value; // A reduction within the same level changes no milestones.
+            if(changed.level!=getLevelForExperience(changed.xp)){error="InvalidProgressionState";return false;}
+        }
+    }else if(m.operation=="str"||m.operation=="dex"||m.operation=="con"||
+             m.operation=="int"||m.operation=="wis"||m.operation=="cha") {
+        if(m.value<1||m.value>40){error="InvalidValue";return false;}
+        uint8_t* score=m.operation=="str"?&changed.abilities.strength:
+                       m.operation=="dex"?&changed.abilities.dexterity:
+                       m.operation=="con"?&changed.abilities.constitution:
+                       m.operation=="int"?&changed.abilities.intelligence:
+                       m.operation=="wis"?&changed.abilities.wisdom:&changed.abilities.charisma;
+        *score=static_cast<uint8_t>(m.value);
+        if(m.operation=="con") {
+            changed.health.maxHP=getMaxHP(changed);
+            if(changed.health.maxHP<1){error="InvalidValue";return false;}
+            updateCharacterStateFromHP(changed);
+        }
+        if(m.operation=="int"||m.operation=="wis"){
+            refreshCharacterMagicProgression(changed);
+            if(changed.magic.maxMP<0||changed.magic.currentMP<0){error="InvalidValue";return false;}
+        }
+        if(m.operation=="cha" && changed.characterClass==CLASS_CLERIC) {
+            changed.classAbilities.channelEnergyMax=getMaxChannelEnergyUses(changed);
+            if(changed.classAbilities.channelEnergyCurrent>changed.classAbilities.channelEnergyMax)
+                changed.classAbilities.channelEnergyCurrent=changed.classAbilities.channelEnergyMax;
+        }
+    }else if(itemOperation) {
+        if(m.operation=="item_add") {
+            if(m.value==0||m.value>=ITEM_COUNT||m.quantity==0){error="InvalidItem";return false;}
+            const ItemID idToAdd=static_cast<ItemID>(m.value);
+            if(!isValidItemInstance(makeItemInstance(idToAdd))){error="InvalidItem";return false;}
+            const bool added=isUniqueWeapon(idToAdd)?
+                (m.quantity==1&&grantUniqueWeapon(changed,idToAdd)):
+                addInventoryItem(changed.inventory,makeItemInstance(idToAdd),m.quantity);
+            if(!added){error="InventoryFullOrDuplicate";return false;}
+        }else {
+            const ItemInstance expected{static_cast<ItemID>(m.itemId),m.enhancement,m.properties};
+            if(m.operation=="item_unequip") {
+                if(m.slot>=NUM_EQUIPMENT_SLOTS||!isSupportedEquipmentSlot(static_cast<EquipmentSlot>(m.slot))||
+                   changed.equipment.equipped[m.slot]!=expected){error="StaleItem";return false;}
+                if(!unequipItem(changed,static_cast<EquipmentSlot>(m.slot))){error="InventoryFull";return false;}
+            }else {
+                if(m.slot>=changed.inventory.itemCount||changed.inventory.slots[m.slot].item!=expected||
+                   !isValidItemInstance(expected)){error="StaleItem";return false;}
+                const auto& slot=changed.inventory.slots[m.slot];
+                if(m.operation=="item_remove") {
+                    if(m.quantity==0||m.quantity>slot.quantity||
+                       !removeInventoryItem(changed.inventory,expected,m.quantity)){error="InvalidQuantity";return false;}
+                }else if(m.operation=="item_quantity") {
+                    const Item* definition=getItem(expected.itemID);
+                    if(!definition||!definition->stackable||m.quantity==0){error="InvalidQuantity";return false;}
+                    if(m.quantity>slot.quantity) {
+                        if(!addInventoryItem(changed.inventory,expected,m.quantity-slot.quantity)){error="InventoryFullOrDuplicate";return false;}
+                    }else if(m.quantity<slot.quantity) {
+                        if(!removeInventoryItem(changed.inventory,expected,slot.quantity-m.quantity)){error="InvalidQuantity";return false;}
+                    }
+                }else if(m.operation=="item_equip") {
+                    const EquipResult result=equipItemWithResult(changed,expected);
+                    if(result!=EQUIP_SUCCESS){error=result==EQUIP_TWO_HANDED_CONFLICT?"EquipmentConflict":"EquipUnavailable";return false;}
+                }else return false;
+            }
+        }
+    }else return false;
+    const Character before=live;live=changed;if(actor)player=changed;bound[id].state->character=changed;
+    if(!flushAccountCharacter(id)){
+        live=before;player=before;bound[id].state->character=before;error="SaveFailed";return false;
+    }
+    recordBrowserMessage(id,"An administrator updated your character.");
+    needsRedraw=true;renderController();storeController();error.clear();return true;
+}
+bool adminMap(uint8_t id,uint8_t requestedRoom,AdminMapView& out,std::string& error){
+    if(!isValidController(id)||!bound[id].connected||!selectController(id)||
+       gameState!=GAME_DUNGEON||!dungeon.runActive||!nativeActor(id)){
+        error="DungeonUnavailable";return false;
+    }
+    const uint8_t actorRoom=nativeActorRoom(id);
+    const uint8_t room=requestedRoom==UINT8_MAX?actorRoom:requestedRoom;
+    uint8_t count=0;const Entity* entities=nativeAdminRoomEntities(room,count);
+    if(room>=dungeon.roomCount||!entities){error="RoomUnavailable";return false;}
+    out=AdminMapView{};out.room=room;out.actorRoom=actorRoom;
+    out.encounterLevel=dungeon.encounterLevel;
+    out.roomType=static_cast<uint8_t>(dungeon.rooms[room].type);
+    out.actorX=nativeActor(id)->x;out.actorY=nativeActor(id)->y;
+    out.width=ROOM_WIDTH;out.height=ROOM_HEIGHT;
+    for(uint8_t candidate=0;candidate<dungeon.roomCount;++candidate){
+        uint8_t ignored=0;if(nativeAdminRoomEntities(candidate,ignored))out.rooms.push_back(candidate);
+    }
+    const DungeonRoom& current=dungeon.rooms[room];
+    const auto& secret = current.secret;
+    if (secret.kind != SECRET_NONE && secret.tile < ROOM_WIDTH * ROOM_HEIGHT) {
+        const char* kind = secret.kind == SECRET_BRANCH ? "Secret passage" :
+            secret.kind == SECRET_POOL ? "Underground pool" :
+            secret.kind == SECRET_CACHE ? "Hidden cache" : "Environmental discovery";
+        const char* state = secret.state == SECRET_HIDDEN ? "Concealed" :
+            secret.state == SECRET_REVEALED ? "Revealed" : "Opened or collected";
+        out.environment.push_back({uint8_t(secret.tile % ROOM_WIDTH),
+            uint8_t(secret.tile / ROOM_WIDTH), 0, kind, state});
+    }
+    for (const auto& trap : current.traps) if (isEnvironmentalPit(trap)) {
+        const char* state = trap.triggered ? "Open" : trap.disabled ? "Disabled" :
+            trap.discovered ? "Revealed" : "Concealed";
+        out.environment.push_back({uint8_t(trap.x), uint8_t(trap.y),
+            getCollapsingPitDepthFeet(trap), getTrapDefinition(trap.id)->name, state});
+    }
+    for(uint8_t y=0;y<ROOM_HEIGHT;++y)for(uint8_t x=0;x<ROOM_WIDTH;++x){
+        const TileType tile=current.map.tiles[y][x];
+        out.tiles.push_back(static_cast<uint8_t>(tile));
+        const bool trap=getTrapAt(current,x,y)!=nullptr;
+        const bool furniture=getDungeonFurnitureAt(current,x,y)!=nullptr;
+        const bool fountain=isHealingFountainTile(current,x,y);
+        const bool floor=tile==TILE_FLOOR||tile==TILE_RUBBLE||tile==TILE_BARREL_DEBRIS;
+        out.flags.push_back(static_cast<uint8_t>((floor&&!trap&&!furniture&&!fountain?1:0)|
+            (trap?2:0)|(furniture?4:0)|(fountain?8:0)|(tile==TILE_DOOR?16:0)));
+    }
+    for(uint8_t index=0;index<count;++index){const Entity& e=entities[index];if(!e.active)continue;
+        AdminMapEntity row;row.index=index;row.x=e.x;row.y=e.y;
+        row.width=getEntityTileWidth(e);row.height=getEntityTileHeight(e);
+        if(e.type==ENTITY_PLAYER){row.kind="player";row.name=e.character.name;row.controller=e.nativeControllerID;}
+        else if(e.type==ENTITY_MONSTER){row.kind="monster";row.monsterId=static_cast<uint8_t>(e.monsterID);
+            row.name=getEntityName(&e);row.entityId=combatEntityId(&e);row.adminPlaced=e.adminSpawned;
+            row.alive=e.character.state==STATE_ALIVE&&e.character.health.currentHP>0;}
+        else if(e.type==ENTITY_LOOT){row.kind="item";row.name="Loose loot";
+            if(const InventorySlot* slot=getDroppedWorldItem(e)){
+                row.itemId=static_cast<uint8_t>(slot->item.itemID);row.quantity=slot->quantity;
+                char name[80]{};formatItemInstanceName(slot->item,name,sizeof(name));row.name=name;
+                row.adminPlaced=e.adminPlaced;
+            }}
+        else if(e.type==ENTITY_CHEST){row.kind="chest";row.name="Chest";}
+        else{row.kind="other";row.name="Object";}
+        out.entities.push_back(std::move(row));
+    }
+    error.clear();return true;
+}
+bool adminMapAction(uint8_t id,const AdminMapMutation& m,std::string& error){
+    if(!isValidController(id)||!bound[id].connected||!selectController(id)||
+       gameState!=GAME_DUNGEON||!dungeon.runActive||!nativeActor(id)){
+        error="DungeonUnavailable";return false;
+    }
+    if(menuState.isOpen||isInventoryMenuOpen()||isCharacterSheetVisible()){
+        error="InteractionBusy";return false;
+    }
+    bool success=false;
+    if(m.operation=="player_move")success=nativeAdminMovePlayer(dungeon,id,m.fromRoom,m.fromX,m.fromY,
+        m.room,m.x,m.y,error);
+    else if(m.operation=="monster_move")success=nativeAdminMoveMonster(dungeon,m.room,m.index,
+        static_cast<MonsterID>(m.monsterId),m.fromX,m.fromY,m.x,m.y,error);
+    else if(m.operation=="item_place"){
+        uint8_t placedIndex=0;
+        success=nativeAdminPlaceItem(dungeon,m.room,m.x,m.y,
+            static_cast<ItemID>(m.itemId),m.quantity,placedIndex,error);
+    }
+    else if(m.operation=="item_remove")success=nativeAdminRemoveItem(dungeon,m.room,m.index,
+        static_cast<ItemID>(m.itemId),m.x,m.y,error);
+    else error="InvalidRequest";
+    if(!success)return false;
+    clearInteractionEntityReferences();
+    backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;needsRedraw=true;
+    renderController();storeController();error.clear();return true;
+}
+bool adminMonsterAction(uint8_t id,const AdminMonsterMutation& m,
+                        AdminMonsterResult& out,std::string& error){
+    out=AdminMonsterResult{};
+    if(!isValidController(id)||!bound[id].connected||!selectController(id)||
+       gameState!=GAME_DUNGEON||!dungeon.runActive||!nativeActor(id)){
+        error="DungeonUnavailable";return false;
+    }
+    if(m.room>=dungeon.roomCount){error="RoomUnavailable";return false;}
+    uint8_t count=0;const Entity* entries=nativeAdminRoomEntities(m.room,count);
+    if(!entries){error="RoomUnavailable";return false;}
+    if(menuState.isOpen||isInventoryMenuOpen()||isCharacterSheetVisible()||combat.inspecting){
+        error="InteractionBusy";return false;
+    }
+    const unsigned world=nativeWorldIndex();
+    if(combat.active){
+        for(PlayerID peer=0;peer<NATIVE_CONTROLLER_CAPACITY;++peer)
+            if(bound[peer].state&&bound[peer].connected&&nativeControllerWorld(peer)==world){
+                selectController(peer);
+                const bool busy=menuState.isOpen||isInventoryMenuOpen()||
+                    isCharacterSheetVisible()||combat.inspecting;
+                if(busy){selectController(id);error="InteractionBusy";return false;}
+            }
+        selectController(id);
+    }
+    if(m.operation=="spawn"||m.operation=="spawn_join"){
+        const bool join=m.operation=="spawn_join";
+        if(join){
+            if(!combat.active){error="NoEncounter";return false;}
+            uint8_t encounterRoom=NO_ROOM;
+            for(uint8_t i=0;i<combat.combatantCount;++i){
+                Entity* actor=combat.initiativeOrder[i];
+                if(actor&&actor->type==ENTITY_MONSTER){encounterRoom=nativeEntityRoom(actor);break;}
+            }
+            if(encounterRoom==NO_ROOM&&getCurrentCombatant())
+                encounterRoom=nativeEntityRoom(getCurrentCombatant());
+            if(encounterRoom!=m.room){error="EncounterRoomMismatch";return false;}
+        }else if(combat.active){error="EncounterActive";return false;}
+        std::vector<Entity*> created;
+        if(!nativeAdminSpawnMonsters(dungeon,m.room,m.x,m.y,
+            static_cast<MonsterID>(m.monsterId),static_cast<MonsterVariant>(m.variant),
+            m.quantity,join,created,error))return false;
+        for(Entity* monster:created){
+            out.created.push_back({combatEntityId(monster),getEntityName(monster),
+                m.room,monster->x,monster->y});
+            recordNativeCombatEvent(join?"admin_join":"admin_spawn",monster,
+                join?"joined active encounter":"spawned in room");
+        }
+    }else if(m.operation=="remove"){
+        if(m.entityId.empty()){error="StaleEntity";return false;}
+        uint8_t index=UINT8_MAX;
+        for(uint8_t i=0;i<count;++i)if(entries[i].active&&
+            entries[i].type==ENTITY_MONSTER&&combatEntityId(&entries[i])==m.entityId){
+            index=i;break;
+        }
+        if(index==UINT8_MAX){error="StaleEntity";return false;}
+        const Entity& monster=entries[index];
+        out.removed={m.entityId,getEntityName(&monster),m.room,monster.x,monster.y};
+        if(!nativeAdminRemoveMonster(dungeon,m.room,index,
+            monster.adminEntitySerial,error))return false;
+        recordNativeCombatEvent("admin_remove",nullptr,"removed without rewards");
+    }else if(m.operation=="start"){
+        if(combat.active){error="EncounterActive";return false;}
+        if(m.room!=nativeActorRoom(id)||m.selectedIds.empty()){
+            error="EncounterRoomMismatch";return false;
+        }
+        std::vector<std::string> actual,selectedIds=m.selectedIds;
+        for(uint8_t i=0;i<count;++i)if(entries[i].active&&
+            entries[i].type==ENTITY_MONSTER&&
+            entries[i].character.state==STATE_ALIVE&&
+            entries[i].character.health.currentHP>0)
+            actual.push_back(combatEntityId(&entries[i]));
+        std::sort(actual.begin(),actual.end());
+        std::sort(selectedIds.begin(),selectedIds.end());
+        if(actual.empty()||actual!=selectedIds){error="StaleEncounterSelection";return false;}
+        startCombat();
+        if(!combat.active){error="EncounterStartFailed";return false;}
+        recordNativeCombatEvent("admin_start",nullptr,"selected room encounter");
+    }else{error="InvalidRequest";return false;}
+    for(PlayerID peer=0;peer<NATIVE_CONTROLLER_CAPACITY;++peer)if(bound[peer].state&&
+        nativeControllerWorld(peer)==world){
+        selectController(peer);
+        bound[peer].targeting=TargetingView{};
+        bound[peer].inspecting=false;bound[peer].inspected=-1;
+        combat.inspecting=false;combat.inspectedEntityIndex=-1;
+        backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;
+        needsRedraw=true;renderController();storeController();
+    }
+    selectController(id);out.encounterActive=combat.active;
+    error.clear();return true;
+}
+void adminMonsterCatalog(uint16_t offset,std::vector<AdminMonsterDefinition>& out,
+                         uint16_t& next){
+    out.clear();next=UINT16_MAX;
+    uint16_t cursor=offset;
+    while(cursor<MONSTER_COUNT&&out.size()<20){
+        const auto id=static_cast<MonsterID>(cursor++);
+        const Monster* monster=getMonster(id);
+        if(!monster||monster->hitDice==0)continue;
+        Entity footprint{};
+        if(!initializeMonsterDefinitionState(footprint,id))continue;
+        AdminMonsterDefinition row;
+        row.monsterId=static_cast<uint8_t>(id);row.name=monster->name;
+        row.cr=static_cast<uint8_t>(monster->challengeRating);
+        row.role=monster->isBoss?DUNGEON_MONSTER_BOSS:DUNGEON_MONSTER_NORMAL;
+        row.width=getEntityTileWidth(footprint);
+        row.height=getEntityTileHeight(footprint);
+        row.theme="Unassigned / debug";
+        for(unsigned themeId=ENCOUNTER_GOBLIN;themeId<=ENCOUNTER_SPIDER;++themeId){
+            const auto candidate=static_cast<EncounterTheme>(themeId);
+            const auto* definition=getDungeonThemeDefinition(candidate);
+            if(!definition||!dungeonThemeContainsMonster(candidate,id))continue;
+            row.themeId=static_cast<uint8_t>(candidate);
+            row.theme=encounterThemeName(candidate);
+            const DungeonMonsterPool pools[]={definition->common,definition->elite,
+                definition->boss,definition->supporting};
+            for(const auto& pool:pools)for(unsigned i=0;i<pool.count;++i)
+                if(pool.entries[i].id==id){
+                    if(row.minLevel==0||pool.entries[i].minimumLevel<row.minLevel)
+                        row.minLevel=pool.entries[i].minimumLevel;
+                    if(pool.entries[i].role==DUNGEON_MONSTER_BOSS||
+                       (row.role!=DUNGEON_MONSTER_BOSS&&pool.entries[i].role>row.role))
+                        row.role=pool.entries[i].role;
+                }
+            break;
+        }
+        row.variants.push_back(MONSTER_STANDARD);
+        for(unsigned tier=MONSTER_VETERAN;tier<=MONSTER_LEGENDARY;++tier)
+            if(monsterVariantEligible(id,static_cast<MonsterVariant>(tier),20))
+                row.variants.push_back(static_cast<uint8_t>(tier));
+        out.push_back(std::move(row));
+    }
+    if(cursor<MONSTER_COUNT)next=cursor;
+}
+bool adminCombat(uint8_t id,AdminCombatView& out,std::string& error) {
+    if(!isValidController(id)||!bound[id].connected||!selectController(id)){
+        error="CharacterUnavailable";return false;
+    }
+    out=AdminCombatView{};out.partyWorld=static_cast<uint8_t>(nativeWorldIndex());
+    PartySnapshot party{};nativePartySnapshot(id,party);
+    out.partyId=party.id.high||party.id.low?
+        std::to_string(party.id.high)+":"+std::to_string(party.id.low):
+        "solo:"+std::to_string(id);
+    const auto& history=combatEvents[nativeWorldIndex()];
+    out.lastWatchdogAt=history.lastWatchdogAt;
+    out.lastWatchdogReason=history.lastWatchdogReason;
+    const uint32_t used=std::min(history.next,COMBAT_EVENT_CAPACITY);
+    for(uint32_t i=0;i<used;++i){const auto& row=history.entries[(history.next-used+i)%COMBAT_EVENT_CAPACITY];
+        out.events.push_back({row.at,row.encounter,row.turn,row.kind,row.actor,row.detail});
+    }
+    if(!combat.active){error.clear();return true;}
+    out.active=true;out.encounter=combat.encounterSerial;out.turn=combat.turnSerial;
+    out.turnStartedAt=combat.turnStartedAt;
+    out.elapsedMs=combat.turnSerial?nowMs-combat.turnStartedAt:0;
+    out.round=combat.combatRound;out.phase=static_cast<uint8_t>(combat.phase);
+    out.currentIndex=combat.currentTurnIndex;
+    Entity* current=getCurrentCombatant();out.actorId=combatEntityId(current);
+    if(out.actorId.empty())out.actorId="none";
+    out.actorMonster=current&&current->type==ENTITY_MONSTER;
+    out.turnOwner=current&&current->type==ENTITY_PLAYER?
+        "controller "+std::to_string(current->nativeControllerID):"server AI";
+    out.watchdogArmed=out.actorMonster&&combat.enemyTurnWatchdog.armed&&
+        combat.enemyTurnWatchdogActor==current;
+    out.watchdogTimeoutMs=PFME_ENEMY_TURN_WATCHDOG_MS;
+    out.watchdogHardLimitMs=PFME_ENEMY_TURN_HARD_LIMIT_MS;
+    out.watchdogActiveMs=out.watchdogArmed?nowMs-combat.enemyTurnWatchdog.activeSince:0;
+    out.watchdogPendingKind=out.watchdogArmed?combat.enemyTurnWatchdog.pendingKind:0;
+    out.watchdogPendingMs=out.watchdogArmed&&out.watchdogPendingKind?
+        nowMs-combat.enemyTurnWatchdog.pendingSince:0;
+    unsigned hostiles=0;
+    for(uint8_t i=0;i<combat.combatantCount;++i){const Entity* e=combat.initiativeOrder[i];
+        if(!e)continue;
+        AdminCombatantView row;row.entityId=combatEntityId(e);row.name=getEntityName(e);
+        row.controller=e->type==ENTITY_PLAYER?e->nativeControllerID:INVALID_PLAYER_ID;
+        row.monster=e->type==ENTITY_MONSTER;row.monsterId=static_cast<uint8_t>(e->monsterID);
+        row.room=nativeEntityRoom(e);row.x=e->x;row.y=e->y;
+        row.hp=e->character.health.currentHP;row.maxHp=e->character.health.maxHP;
+        row.alive=e->active&&e->character.state==STATE_ALIVE&&row.hp>0;
+        row.defeated=!row.alive;row.disconnected=!row.monster&&row.controller<NATIVE_CONTROLLER_CAPACITY&&
+            !bound[row.controller].connected;
+        row.unableToAct=!canCharacterAct(e->character);
+        row.movement=e->turn.movementRemaining;row.standardAvailable=!e->turn.standardActionUsed;
+        row.aiState=static_cast<uint8_t>(e->turn.monsterState);
+        row.aware=e->awareOfPlayer;row.visible=e->visibleToPlayer;
+        row.conditions=conditionSummary(e->character);
+        out.order.push_back(std::move(row));
+        if(isLivingHostileForCombat(*e))++hostiles;
+    }
+    out.canComplete=hostiles==0&&combat.phase==COMBAT_TURN&&
+        !combat.attackResolutionPending&&!combat.abilityResolutionPending&&
+        !isMonsterAttackResolving()&&combat.turnStartConditionPhase==TURN_START_CONDITION_NONE;
+    out.inconsistent=combat.combatantCount==0||combat.currentTurnIndex>=combat.combatantCount||
+        !current||out.actorId=="none";
+    if(out.inconsistent)out.warning="Initiative has no valid current actor.";
+    else if(hostiles==0&&!out.canComplete)out.warning="No living hostiles; pending resolution or initiative transition.";
+    error.clear();return true;
+}
+bool adminCombatMonster(uint8_t id,const std::string& entityId,AdminAiView& out,std::string& error){
+    AdminCombatView snapshot;
+    if(!adminCombat(id,snapshot,error))return false;
+    if(!snapshot.active){error="NoEncounter";return false;}
+    Entity* monster=nullptr;
+    for(uint8_t i=0;i<combat.combatantCount;++i){Entity* candidate=combat.initiativeOrder[i];
+        if(candidate&&candidate->type==ENTITY_MONSTER&&combatEntityId(candidate)==entityId){monster=candidate;break;}
+    }
+    if(!monster){error="StaleEntity";return false;}
+    out=AdminAiView{};out.available=true;out.entityId=entityId;
+    out.name=getEntityName(monster);out.monsterId=static_cast<uint8_t>(monster->monsterID);
+    out.aiState=static_cast<uint8_t>(monster->turn.monsterState);
+    out.x=monster->x;out.y=monster->y;out.aware=monster->awareOfPlayer;
+    out.movement=monster->turn.movementRemaining;
+    out.standardAvailable=!monster->turn.standardActionUsed;
+    out.moveAvailable=monster->turn.movementRemaining>0&&!monster->turn.moveActionUsed;
+    out.inEncounter=isCombatParticipant(*monster);
+    out.canAct=canCharacterAct(monster->character);
+    out.detectionRange=COMBAT_DETECTION_RANGE;
+    out.conditions=conditionSummary(monster->character);
+    if(monster->monster){
+        if(const Item* weapon=getItem(monster->monster->weapon))out.attacks=weapon->name;
+        for(AbilityID ability:monster->monster->specialAbilities)if(ability!=ABILITY_NONE){
+            if(!out.attacks.empty())out.attacks+=", ";out.attacks+=getAbilityName(ability);
+        }
+    }
+    for(uint8_t i=0;i<monster->character.magic.knownAbilityCount;++i){
+        if(i)out.spells+=", ";out.spells+=getAbilityName(monster->character.magic.knownAbilities[i]);
+    }
+    const uint8_t room=nativeEntityRoom(monster);
+    const bool boundRoom=room<MAX_ROOMS?bindNativeWorldRoom(dungeon,room):
+        room==NATIVE_FOREST_ROOM&&nativeActorRoom(id)==NATIVE_FOREST_ROOM;
+    if(boundRoom){
+        uint8_t count=0;Entity* entries=getActiveMapEntities(count);
+        Entity* target=entries?getPlayerEntity(entries,count):nullptr;
+        if(target){out.targetId=combatEntityId(target);out.targetX=target->x;out.targetY=target->y;
+            out.targetValid=target->active&&target->character.state==STATE_ALIVE&&target->character.health.currentHP>0;
+            out.distance=getEntityGridDistance(*monster,*target);
+            out.lineOfSight=hasLineOfSightBetweenFootprintsAt(*monster,monster->x,monster->y,*target);
+            out.targetDetected=monster->awareOfPlayer&&out.targetValid;
+            out.pathAvailable=out.targetValid&&diagnoseMonsterMeleePath(monster,target);
+        }
+        bindNativeRoom(dungeon,id);
+    }
+    const auto& history=combatEvents[nativeWorldIndex()];
+    for(uint32_t i=0;i<std::min(history.next,COMBAT_EVENT_CAPACITY);++i){
+        const auto& event=history.entries[(history.next-1-i)%COMBAT_EVENT_CAPACITY];
+        if(event.encounter!=combat.encounterSerial||entityId!=event.actor)continue;
+        if(out.lastResult.empty()&&std::strcmp(event.kind,"ai_result")==0)out.lastResult=event.detail;
+        if(out.lastAttempt.empty()&&std::strcmp(event.kind,"ai_attempt")==0)out.lastAttempt=event.detail;
+    }
+    error.clear();return true;
+}
+bool adminCombatAction(uint8_t id,const std::string& action,uint32_t encounter,uint32_t turn,
+                       const std::string& actorId,bool confirmed,AdminCombatView& out,std::string& error){
+    if(!adminCombat(id,out,error))return false;
+    if(!combat.active){error="NoEncounter";return false;}
+    const std::string actualActor=combatEntityId(getCurrentCombatant());
+    if(combat.encounterSerial!=encounter||combat.turnSerial!=turn||
+       (actualActor.empty()?"none":actualActor)!=actorId){error="StaleTurn";return false;}
+    if(action=="force_end"){
+        Entity* current=getCurrentCombatant();
+        if(combat.phase!=COMBAT_TURN||!current||combat.attackResolutionPending||
+           combat.abilityResolutionPending||isMonsterAttackResolving()||
+           combat.turnStartConditionPhase!=TURN_START_CONDITION_NONE||
+           combat.buletteLeapActive||combat.manticoreVolleyActive||
+           combat.openingAttackInProgress||combat.attackType!=COMBAT_ATTACK_NONE||
+           (current->type==ENTITY_PLAYER&&
+            (menuState.isOpen||isInventoryMenuOpen()||combat.inspecting))){
+            error="ResolutionPending";return false;
+        }
+        if(current->type==ENTITY_PLAYER&&!confirmed){error="ConfirmationRequired";return false;}
+        recordNativeCombatEvent("admin_force_end",current,"turn forfeited");
+        if(current->type==ENTITY_PLAYER){
+            const PlayerID owner=current->nativeControllerID;
+            if(!isValidController(owner)||!selectController(owner)){error="CharacterUnavailable";return false;}
+            endPlayerTurn();selectController(id);
+        }else{
+            current->turn.moveActionUsed=true;current->turn.standardActionUsed=true;
+            current->turn.movementRemaining=0;nextTurn();
+        }
+    }else if(action=="complete"){
+        if(!out.canComplete){error="HostilesRemainOrResolutionPending";return false;}
+        recordNativeCombatEvent("admin_complete",nullptr,"resolved empty encounter");
+        if(!finishCombatIfNoHostiles()){error="HostilesRemainOrResolutionPending";return false;}
+    }else if(action=="resync"){
+        recordNativeCombatEvent("admin_resync",getCurrentCombatant(),"refresh client views");
+    }else{error="InvalidRequest";return false;}
+    const PlayerID original=selected;
+    const unsigned world=nativeWorldIndex();
+    for(PlayerID peer=0;peer<NATIVE_CONTROLLER_CAPACITY;++peer)if(bound[peer].state&&
+        nativeControllerWorld(peer)==world){
+        selectController(peer);backgroundNeedsRedraw=true;redrawType=REDRAW_FULL;
+        needsRedraw=true;renderController();storeController();
+    }
+    if(isValidController(original))selectController(original);
+    return adminCombat(id,out,error);
 }
 void switchNativeWorldRandom(unsigned previous,unsigned next){worldRng[previous]=rng;rng=worldRng[next];}
 uint32_t audioTime() {return multiController?audioMs:nowMs;}
@@ -447,7 +1021,8 @@ bool clearNativeCombatMapEffects() {
     if(ownerRoom<MAX_ROOMS)participatingRooms[ownerRoom]=true;
     for(uint8_t room=0;room<dungeon.roomCount;++room)
       if(participatingRooms[room] && bindNativeWorldRoom(dungeon,room)) {
-        found=true;clearCombatMapEffects();updateCurrentDungeonRoomCompletion(dungeon);
+        found=true;clearCombatMapEffects();
+        if(!combat.adminRemovedFinalHostile)updateCurrentDungeonRoomCompletion(dungeon);
     }
     if(!found)clearCombatMapEffects();
     bindNativeRoom(dungeon,owner);clearing=false;return true;

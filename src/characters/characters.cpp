@@ -707,7 +707,15 @@ int getSkillBonus(const Character& character,
 {
     AbilityScore ability = getSkillAbility(skill);
 
-        SkillAptitude aptitude =
+    // Pathfinder armor check penalties apply to physical traversal skills.
+    // ItemInstance preserves masterwork adjustments; both worn slots count.
+    const int armorCheckPenalty =
+        (skill == SKILL_CLIMB || skill == SKILL_ACROBATICS)
+            ? getItemArmorCheckPenalty(character.equipment.equipped[SLOT_ARMOR]) +
+              getItemArmorCheckPenalty(character.equipment.equipped[SLOT_SHIELD])
+            : 0;
+
+    SkillAptitude aptitude =
         getSkillAptitude(character.characterClass,
                          skill);
 
@@ -715,6 +723,7 @@ int getSkillBonus(const Character& character,
                         character.level)
          + getAbilityModifier(character,
                               ability)
+         + armorCheckPenalty
          - (hasCondition(character, CONDITION_SICKENED) ? 2 : 0)
          - (ability == ABILITY_INTELLIGENCE &&
             hasCondition(character, CONDITION_MENTAL_IMPAIRMENT) ? 2 : 0)

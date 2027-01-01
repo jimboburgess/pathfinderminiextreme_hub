@@ -24,7 +24,10 @@ enum TrapID : uint8_t
     TRAP_WEB,
     TRAP_SLEEP,
     TRAP_COLOR_SPRAY,
-    TRAP_COLLAPSING_PIT
+    TRAP_COLLAPSING_PIT,
+    TRAP_CONCEALED_PIT,
+    TRAP_SPIKE_PIT,
+    TRAP_WEAK_LEDGE
 };
 
 enum SuspicionType : uint8_t
@@ -102,6 +105,15 @@ struct TrapInstance
     SuspicionType suspicion = SUSPICION_NONE;
     uint8_t controlGroup = 0;
 };
+
+bool isEnvironmentalPit(const TrapInstance& trap);
+bool placeEnvironmentalPit(DungeonRoom& room, uint8_t level, uint32_t seed);
+bool triggerEnvironmentalPit(Entity& actor, TrapInstance& trap, int reflexRoll = 0,
+                             int approachDropFeet = 0);
+bool resolveEnvironmentalPitLanding(Entity& actor, int approachDropFeet);
+bool enterOpenEnvironmentalPit(Entity& actor, int x, int y, bool spendMovement);
+void applyEnvironmentalPitSpikes(Entity& actor, const TrapInstance& trap);
+bool attemptEnvironmentalPitEscape(Entity& actor, bool inCombat, int roll = 0);
 
 // Rendering derives directly from persistent trap state; no visual state is
 // stored separately in the dungeon runtime.

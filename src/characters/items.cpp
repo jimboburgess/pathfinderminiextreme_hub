@@ -241,6 +241,11 @@ const Item itemDatabase[] =
     { "Empty Glass Flask", ITEMTYPE_TRADE_GOOD, 9, 2, 1, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "A clear, stoppered empty glass flask." },
     { "Fishing Pole", ITEMTYPE_ADVENTURING_GEAR, 20, 2, 2, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "A simple wooden pole for fishing." },
     { "Fishing Tackle", ITEMTYPE_ADVENTURING_GEAR, 21, 2, 1, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "Hooks, line, floats, and sinkers in a box." },
+    { "Scroll of Fly", ITEMTYPE_SCROLL, SCROLL_FLY, 375, 0, ICON_SCROLL, true, true, RARITY_RARE, THEME_ANY, "Teaches Fly to a Wizard after study." },
+    { "Climber's Kit", ITEMTYPE_ADVENTURING_GEAR, 22, 80, 5, ICON_MISC, false, false, RARITY_UNCOMMON, THEME_ANY, "Grants +2 on Climb checks." },
+    { "Piton", ITEMTYPE_ADVENTURING_GEAR, 23, 1, 0, ICON_MISC, true, false, RARITY_COMMON, THEME_ANY, "Hammer one into suitable stone to make a rope anchor." },
+    { "Ladder (10 ft)", ITEMTYPE_ADVENTURING_GEAR, 24, 2, 20, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "A 10-foot ladder for short ledges." },
+    { "Wooden Plank (10 ft)", ITEMTYPE_ADVENTURING_GEAR, 25, 1, 10, ICON_MISC, false, false, RARITY_COMMON, THEME_ANY, "Bridges a single open pit tile with two solid banks." },
 
 };
 
@@ -255,6 +260,7 @@ const Scroll scrollDatabase[] =
 	{ ABILITY_SLEEP, 1 },
 	{ ABILITY_GREASE, 1 }
 	,{ ABILITY_CURE_LIGHT_WOUNDS, 1 }
+	,{ ABILITY_FLY, 5 }
 };
 
 static_assert(
@@ -1041,14 +1047,17 @@ bool useFlyPotion(Character& character, int rounds)
     const Condition* previous = getCondition(character, CONDITION_FLYING);
     const int previousRounds = previous != nullptr
         ? previous->roundsRemaining : -1;
-    if (!addCondition(character, CONDITION_FLYING, 0, rounds))
+    const int previousAltitude = previous != nullptr ? previous->value : 0;
+    if (!addCondition(character, CONDITION_FLYING,
+                      previousAltitude > 0 ? previousAltitude : 1, rounds))
         return false;
     if (!removeItem(character, ITEM_POTION_FLY, 1))
     {
         if (previousRounds < 0)
             removeCondition(character, CONDITION_FLYING);
         else
-            addCondition(character, CONDITION_FLYING, 0, previousRounds);
+            addCondition(character, CONDITION_FLYING,
+                         previousAltitude, previousRounds);
         return false;
     }
 

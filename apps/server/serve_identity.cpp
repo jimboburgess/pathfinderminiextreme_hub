@@ -66,7 +66,8 @@ bool parseServePolicy(std::string_view text,ServeSnapshot& result) {
         json::parse_options options;options.max_depth=4;
         auto value=json::parse(text,{},options);if(!value.is_object())return false;
         const auto& object=value.as_object();
-        if(object.size()!=3 || !object.contains("version") || !object.contains("revision") || !object.contains("users"))return false;
+        if((object.size()!=3 && object.size()!=4) || !object.contains("version") || !object.contains("revision") || !object.contains("users") ||
+           (object.size()==4 && !object.contains("admins")))return false;
         uint64_t version=0;ServeSnapshot candidate;
         if(!positive(object.at("version"),version)||version!=1 || !positive(object.at("revision"),candidate.revision) || !object.at("users").is_array())return false;
         const auto& users=object.at("users").as_array();if(users.size()>32)return false;
@@ -78,6 +79,14 @@ bool parseServePolicy(std::string_view text,ServeSnapshot& result) {
             if(!printable(login,254)||!printable(principal,64)||!std::all_of(principal.begin(),principal.end(),[](unsigned char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_';}) ||
                !candidate.users.emplace(login,principal).second || !principals.insert(principal).second)return false;
             candidate.authorizationRevisions.emplace(login,candidate.revision);
+        }
+        if(object.contains("admins")) {
+            if(!object.at("admins").is_array()||object.at("admins").as_array().size()>32)return false;
+            for(const auto& item:object.at("admins").as_array()) {
+                if(!item.is_string())return false;
+                const std::string login(item.as_string());
+                if(!candidate.users.count(login)||!candidate.admins.insert(login).second)return false;
+            }
         }
         result=std::move(candidate);return true;
     } catch(...) {return false;}
@@ -96,6 +105,9 @@ bool serveLeaseValid(const ServeSnapshot& current,const ServeLease& lease,ServeC
     return lease.revision!=0 && lease.revision<=current.revision && now<lease.expires &&
            user!=current.users.end()&&user->second==lease.principal &&
            generation!=current.authorizationRevisions.end()&&generation->second==lease.revision;
+}
+bool serveAdminAllowed(const ServeSnapshot& current,const ServeLease& lease,ServeClock::time_point now) {
+    return serveLeaseValid(current,lease,now) && current.admins.count(lease.login)!=0;
 }
 ServePolicy::ServePolicy(std::string path):path_(std::move(path)) {refresh();if(!healthy_)throw std::runtime_error("invalid admission policy");}
 void ServePolicy::refresh() {
@@ -119,4 +131,9 @@ bool ServePolicy::admit(std::string_view login,ServeLease& lease) {
     lease={it->first,it->second,snapshot_.authorizationRevisions.at(it->first),ServeClock::now()+std::chrono::seconds(lifetime)};return true;
 }
 bool ServePolicy::valid(const ServeLease& lease) const {return healthy_&&serveLeaseValid(snapshot_,lease,ServeClock::now());}
+bool ServePolicy::admin(const ServeLease& lease) {
+    // Re-read for every privileged request so revocation is effective before mutation.
+    nextRead_={};refresh();
+    return healthy_&&serveAdminAllowed(snapshot_,lease,ServeClock::now());
+}
 }

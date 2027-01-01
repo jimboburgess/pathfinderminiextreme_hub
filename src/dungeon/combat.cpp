@@ -12,6 +12,9 @@
 #include "multiplayer/multiplayer_activity.h"
 #include "abilityresolver.h"
 #include "combatpolicy.h"
+#include "elevationcombat.h"
+#include "flight.h"
+#include "dungeon/forcedmovement.h"
 #include "actioneconomy.h"
 #include "characters/combat_rules.h"
 #include "loot.h"
@@ -42,6 +45,7 @@
 #include "input/menu.h"
 
 Combat combat;
+static uint32_t nextEncounterSerial = 0;
 
 bool dismissAbolethImages() {
     Entity* actor=getActiveMapPlayer();
@@ -144,7 +148,7 @@ bool canMonsterReachTarget(const Entity& attacker, const Entity& target)
     if (!attacker.active || !target.active || attacker.monster == nullptr ||
         attacker.character.state != STATE_ALIVE ||
         target.character.state != STATE_ALIVE) return false;
-    const int distance = getEntityGridDistance(attacker, target);
+    const int distance = getCombatDistanceTiles(attacker, target);
     // Close for a bite instead of repeating a harmless tentacle attempt
     // against an opponent whose paralysis is already active.
     if (attacker.monsterID == MONSTER_CARRION_CRAWLER &&
@@ -152,9 +156,7 @@ bool canMonsterReachTarget(const Entity& attacker, const Entity& target)
             CONDITION_PARALYZED)) return false;
     const int reach = attacker.monster->naturalReachTiles > 1 ?
         attacker.monster->naturalReachTiles : 1;
-    return distance >= 1 && distance <= reach &&
-        (distance == 1 || hasLineOfSightBetweenFootprintsAt(
-            attacker, attacker.x, attacker.y, target));
+    return canCombatMeleeReach(attacker, target, reach);
 }
 
 uint8_t tryDarkmantleShroud(Entity& source, Entity* entities, uint8_t count)
@@ -281,7 +283,7 @@ static int rollCombatInitiative(Entity& entity);
 
 static int gridDistanceToTile(const Entity* entity, int tileX, int tileY)
 {
-    return std::max(abs(entity->x - tileX), abs(entity->y - tileY));
+    return getCombatDistanceToTile(*entity, tileX, tileY);
 }
 
 static bool isChannelEnergyCreature(const Entity& entity)
@@ -304,7 +306,7 @@ static bool isValidChannelEnergyTarget(
             target.character.state == STATE_UNCONSCIOUS) &&
            target.character.health.currentHP <
                target.character.health.maxHP &&
-           getEntityGridDistance(cleric, target) <= ability->rangeTiles;
+           getCombatDistanceTiles(cleric, target) <= ability->rangeTiles;
 }
 
 static SoundEffect getAttackSound(
@@ -350,11 +352,8 @@ static bool getVisibleTargetTile(
             int candidateX = target->x + offsetX;
             int candidateY = target->y + offsetY;
 
-            if (!hasLineOfSight(
-                    attacker->x,
-                    attacker->y,
-                    candidateX,
-                    candidateY))
+            if (!hasLineOfSightFromFootprintAt(*attacker,
+                    attacker->x, attacker->y, candidateX, candidateY))
             {
                 continue;
             }
@@ -386,8 +385,14 @@ static bool isValidRangedTarget(const Entity* player, const Entity* target)
     int targetX = 0;
     int targetY = 0;
 
-    return getVisibleTargetTile(player, target, targetX, targetY) &&
-           getCoverBetween(*player, *target) != COVER_TOTAL;
+    if (!getVisibleTargetTile(player, target, targetX, targetY) ||
+        getCoverBetween(*player, *target) == COVER_TOTAL)
+        return false;
+    const Weapon* weapon = getWeapon(
+        player->character.equipment.equipped[SLOT_RANGED_WEAPON].itemID);
+    return weapon == nullptr || weapon->rangeIncrement <= 0 ||
+           getCombatDistanceToTile(*player, targetX, targetY) * 5 <=
+               weapon->rangeIncrement * 10;
 }
 
 static bool isPlayerSideCharacter(const Entity& entity)
@@ -421,6 +426,8 @@ static bool isValidAbilitySelectionTarget(
     const Ability* ability = getAbility(combat.selectedAbility);
     if (ability == nullptr)
         return false;
+    if (ability->id == ABILITY_BULL_RUSH)
+        return canBullRush(*caster, *target);
 
     const bool hostile =
         isAbilityEffectHostileToTarget(*ability, target->character);
@@ -436,14 +443,14 @@ static bool isValidAbilitySelectionTarget(
 
     if (ability->delivery == DELIVERY_TOUCH && target != caster)
     {
-        return getEntityGridDistance(*caster, *target) <= 1 &&
+        return getCombatDistanceTiles(*caster, *target) <= 1 &&
                hasLineOfSightBetweenFootprintsAt(
                    *caster, caster->x, caster->y, *target);
     }
 
     if (hostile)
     {
-        return getEntityGridDistance(*caster, *target) <=
+        return getCombatDistanceTiles(*caster, *target) <=
                    ability->rangeTiles &&
                hasLineOfSightBetweenFootprintsAt(
                    *caster, caster->x, caster->y, *target) &&
@@ -587,7 +594,7 @@ static bool selectNextEntityTarget(
                     index - entityCount];
             if (furniture.type == FURNITURE_BARREL &&
                 hasLineOfSight(player->x, player->y,
-                               furniture.x, furniture.y))
+                               furniture.x, furniture.y, true))
             {
                 combat.selectedTargetIndex = index;
                 combat.selectedFurnitureX = furniture.x;
@@ -1073,6 +1080,7 @@ CombatDamageResult applyCombatDamage(Entity& target, int damage,
         result.levelReached = defeatResult.levelReached;
     }
 
+    dropIncapacitatedFlight(target);
     return result;
 }
 
@@ -1109,6 +1117,17 @@ void presentAbilityResolution(
         return;
     }
 
+    if (abilityID == ABILITY_BULL_RUSH) {
+        requestCombatTileRedraw();
+        if (combat.active) {
+            combat.abilityResolutionPending = true;
+            combat.abilityCaster = &caster;
+            combat.abilityEndedCombat = isCombatThreatResolved();
+            combat.abilityResultTime = millis();
+            if (caster.type == ENTITY_PLAYER) combat.waitingForPlayer = false;
+        }
+        return;
+    }
     const char* abilityName = getAbilityName(abilityID);
     char message[128];
 
@@ -1830,7 +1849,7 @@ static void updateMonsterAttack()
                         (canMonsterReachTarget(*monster, entities[i]) ||
                          (monster->monsterID == MONSTER_TARRASQUE &&
                           combat.monsterIterativeAttackIndex == 4 &&
-                          getEntityGridDistance(*monster, entities[i]) <= 4 &&
+                          getCombatDistanceTiles(*monster, entities[i]) <= 4 &&
                           hasLineOfSightBetweenFootprintsAt(*monster,
                               monster->x, monster->y, entities[i])))) {
                         nextTarget = &entities[i];
@@ -1972,10 +1991,53 @@ bool addCombatReinforcement(Entity& monster)
 
     monster.character.initiative = rollCombatInitiative(monster);
     monster.reinforcementJoinedRound = combat.combatRound;
-    combat.initiativeOrder[combat.combatantCount++] = &monster;
-    sortInitiative();
+    // Inserting after the current actor retains the already-played segment and
+    // never changes turn ownership. The reinforcement waits until next round.
+    uint8_t insertion = combat.currentTurnIndex + 1;
+    while (insertion < combat.combatantCount &&
+           combat.initiativeOrder[insertion]->character.initiative >=
+               monster.character.initiative)
+        ++insertion;
+    for (uint8_t i = combat.combatantCount; i > insertion; --i)
+        combat.initiativeOrder[i] = combat.initiativeOrder[i - 1];
+    combat.initiativeOrder[insertion] = &monster;
+    ++combat.combatantCount;
     return true;
 }
+
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+bool adminCombatRosterChangeSafe()
+{
+    return combat.active && combat.phase == COMBAT_TURN &&
+        !combat.attackResolutionPending && !combat.abilityResolutionPending &&
+        !isMonsterAttackResolving() &&
+        combat.turnStartConditionPhase == TURN_START_CONDITION_NONE &&
+        !combat.buletteLeapActive && !combat.manticoreVolleyActive &&
+        !combat.openingAttackInProgress &&
+        combat.attackType == COMBAT_ATTACK_NONE;
+}
+
+bool adminRemoveCombatMonster(Entity& monster)
+{
+    if (!adminCombatRosterChangeSafe() || !isCombatParticipant(monster))
+        return false;
+    const bool wasCurrent = getCurrentCombatant() == &monster;
+    releaseAberrationGrabsFrom(monster);
+    if (monster.monsterID == MONSTER_ABOLETH ||
+        monster.monsterID == MONSTER_ANCIENT_ABOLETH)
+        clearAbolethIllusions(monster);
+    markEntityFootprintDirty(monster);
+    removeCombatantFromInitiative(monster);
+    removeEntity(monster);
+    combat.selectedTargetIndex = -1;
+    combat.inspecting = false;
+    // Administrative removal is never a defeat: it grants no XP or loot.
+    if (!hasLivingCombatMonster()) combat.adminRemovedFinalHostile = true;
+    if (finishCombatIfNoHostiles()) return true;
+    if (wasCurrent) nextTurn();
+    return true;
+}
+#endif
 
 static uint8_t getLivingEnemyCombatantCount()
 {
@@ -2081,6 +2143,9 @@ void startCombat()
 
     clearCombatMapEffects();
     combat.active = true;
+    combat.encounterSerial = ++nextEncounterSerial;
+    combat.turnSerial = 0;
+    combat.turnStartedAt = 0;
 
     findCombatants();
     {
@@ -2122,6 +2187,10 @@ void startCombat()
               : SoundEffect::DUNGEON_THEME);
     rollInitiative();
     sortInitiative();
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("initiative",nullptr,"order determined");
+#endif
     applyFlatFootedToCombatants();
 
     combat.phase = COMBAT_INITIATIVE;
@@ -2154,6 +2223,10 @@ void startCombat()
     combat.turnStartActionPrevented = false;
     combat.openingAttackInProgress = false;
     combat.openingAttackWasAmbush = false;
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("encounter_start",nullptr,"initiative rolled");
+#endif
 
     combat.iterativeAttackActive = false;
     combat.iterativeAttackIndex = 0;
@@ -2376,6 +2449,12 @@ void resetActions(Entity* entity)
 {
     if (entity == nullptr)
         return;
+    ++combat.turnSerial;
+    combat.turnStartedAt = millis();
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("turn_start",entity,"actor became current");
+#endif
     combat.enemyTurnWatchdogActor = entity->type == ENTITY_MONSTER
         ? entity : nullptr;
     combat.enemyTurnWatchdog = EnemyTurnWatchdog{};
@@ -2436,8 +2515,11 @@ void resetActions(Entity* entity)
                 confusedByGibbering |= resolveGibbering(entities[i],
                     *entity, i, rollDie(20)) == ABERRATION_APPLIED;
     }
+    const uint8_t priorFlightAltitude = getFlightAltitudeLevels(*entity);
     ConditionTurnResult result =
         processConditionsAtTurnStart(entity->character);
+    settleExpiredFlight(*entity, priorFlightAltitude);
+    dropIncapacitatedFlight(*entity);
     if (result.petrificationRecovered) {
         playAbilityProjectile(ANIM_STONE_CRACK, DAMAGE_NONE,
             entity->x, entity->y, entity->x, entity->y);
@@ -2821,7 +2903,18 @@ void runMonsterTurn(Entity* monster)
                 }
             }
 
+            #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+            if (pfme::runtime::nativeRoomsActive())
+                pfme::runtime::recordNativeCombatEvent("ai_attempt",monster,"run monster script");
+            #endif
             runMonsterScript(monster);
+            #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+            if (pfme::runtime::nativeRoomsActive())
+                pfme::runtime::recordNativeCombatEvent("ai_result",monster,
+                    isMonsterAttackResolving()?"attack started":
+                    combat.abilityResolutionPending?"ability started":
+                    monster->turn.standardActionUsed?"action spent":"no valid action");
+            #endif
 
             if (isMonsterAttackResolving())
             {
@@ -2913,6 +3006,10 @@ void nextTurn()
 
     const bool currentWasRemoved = combat.currentTurnRemoved;
     Entity* previous = currentWasRemoved ? nullptr : getCurrentCombatant();
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("turn_complete",previous,"next initiative actor");
+#endif
     if (previous != nullptr)
     {
         if (previous->type == ENTITY_MONSTER)
@@ -3040,6 +3137,12 @@ bool checkEnemyTurnWatchdog()
             pendingKind ? "animation_stall" : "inactivity",
         static_cast<unsigned>(pendingKind), static_cast<unsigned>(pendingPhase),
         static_cast<unsigned>(combat.combatRound));
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("watchdog",watched,
+            combat.enemyTurnWatchdog.hardLimitReached(now)?"hard limit":
+            pendingKind?"animation stalled":"inactivity");
+#endif
     combat.monsterAttackPhase = MONSTER_ATTACK_NONE;
     combat.attackingMonster = nullptr;
     combat.monsterAttackTarget = nullptr;
@@ -3416,6 +3519,10 @@ void updateCombat()
 
 void endCombat()
 {
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if (pfme::runtime::nativeRoomsActive())
+        pfme::runtime::recordNativeCombatEvent("encounter_end",nullptr,"combat complete");
+#endif
     clearCombatMapEffects();
     clearCombatFlatFootedConditions();
     uint8_t activeCount = 0;
@@ -3459,7 +3566,11 @@ void endCombat()
     uint32_t experiencePerCharacter = combat.experienceGained;
     bool victory = combat.victoryPending || areAllCombatMonstersDefeated();
 
-    if (gameState == GAME_DUNGEON)
+    if (gameState == GAME_DUNGEON
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+        && !combat.adminRemovedFinalHostile
+#endif
+        )
         updateCurrentDungeonRoomCompletion(dungeon);
 
     if (experiencePerCharacter > 0)
@@ -3498,6 +3609,18 @@ void endCombat()
     backgroundNeedsRedraw = true;
     redrawType = REDRAW_FULL;
     needsRedraw = true;
+}
+
+bool finishCombatIfNoHostiles()
+{
+    if (!combat.active || combat.phase == COMBAT_INITIATIVE ||
+        combat.attackResolutionPending || combat.abilityResolutionPending ||
+        isMonsterAttackResolving() ||
+        combat.turnStartConditionPhase != TURN_START_CONDITION_NONE ||
+        hasLivingCombatMonster()) return false;
+    if (!completeCombatIfThreatResolved()) return false;
+    endCombat();
+    return true;
 }
 
 bool isCombatActive()
@@ -3604,7 +3727,7 @@ bool canPlayerAttackOutsideCombat(CombatAttackType attackType)
     for (uint8_t i = 0; entities != nullptr && i < count; i++)
     {
         const bool validGeometry = attackType == COMBAT_ATTACK_MELEE
-            ? getEntityGridDistance(*player, entities[i]) <= 1
+            ? canCombatMeleeReach(*player, entities[i], 1)
             : isValidRangedTarget(player, &entities[i]);
 
         if ((isLivingHostileForCombat(entities[i]) ||
@@ -3623,9 +3746,11 @@ bool canPlayerAttackOutsideCombat(CombatAttackType attackType)
         {
             if (furniture.type != FURNITURE_BARREL) continue;
             const bool validGeometry = attackType == COMBAT_ATTACK_MELEE
-                ? gridDistanceToTile(player, furniture.x, furniture.y) <= 1
+                ? getCombatDistanceToTile(*player, furniture.x, furniture.y) <= 1 &&
+                  hasLineOfSightFromFootprintAt(*player, player->x,
+                      player->y, furniture.x, furniture.y)
                 : hasLineOfSight(player->x, player->y,
-                                 furniture.x, furniture.y);
+                                 furniture.x, furniture.y, true);
             if (validGeometry) return true;
         }
     }
@@ -3701,7 +3826,9 @@ Entity* getSelectedAttackTarget()
                     target=&entities[i]; break;
                 }
 
-        return target != nullptr && target->revealedToPlayer &&
+        return target != nullptr &&
+               canCombatMeleeReach(*player, *target, 1) &&
+               target->revealedToPlayer &&
                (areHostile(*player, *target) ||
                 isBertramRiddleman(*target)) &&
                target->character.state == STATE_ALIVE
@@ -3742,7 +3869,13 @@ bool getSelectedAttackFurniture(int& x, int& y)
     }
     const DungeonFurnitureInstance* furniture = getDungeonFurnitureAt(
         dungeon.rooms[dungeon.currentRoom], x, y);
-    return furniture != nullptr && furniture->type == FURNITURE_BARREL;
+    return furniture != nullptr && furniture->type == FURNITURE_BARREL &&
+           (combat.attackType == COMBAT_ATTACK_MELEE
+               ? getCombatDistanceToTile(*player, x, y) <= 1 &&
+                 hasLineOfSightFromFootprintAt(*player, player->x,
+                                              player->y, x, y)
+               : hasLineOfSightFromFootprintAt(*player, player->x,
+                                               player->y, x, y));
 }
 
 static void markAttackCursorDirty()
@@ -3806,6 +3939,29 @@ void confirmPlayerAttack()
     int furnitureY = -1;
     const bool furnitureSelected =
         getSelectedAttackFurniture(furnitureX, furnitureY);
+
+    if (player && !target && !furnitureSelected &&
+        combat.attackType == COMBAT_ATTACK_RANGED &&
+        combat.selectedTargetIndex >= 0) {
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        if (entities && combat.selectedTargetIndex < count) {
+            Entity& candidate = entities[combat.selectedTargetIndex];
+            if (!candidate.active ||
+                candidate.character.state != STATE_ALIVE ||
+                !candidate.revealedToPlayer ||
+                (!areHostile(*player, candidate) &&
+                 !isBertramRiddleman(candidate)))
+                setGameMessage("No target selected.");
+            else if (!hasLineOfSightBetweenFootprintsAt(*player, player->x,
+                                                        player->y, candidate) ||
+                     getCoverBetween(*player, candidate) == COVER_TOTAL)
+                setGameMessage("Line of sight is blocked.");
+            else setGameMessage("Target is out of range.");
+            needsRedraw = true;
+            return;
+        }
+    }
 
     if (isMultiplayerCombatActive())
     {
@@ -3876,7 +4032,17 @@ void confirmPlayerAttack()
     if (player == nullptr || target == nullptr ||
         !canCharacterAct(player->character))
     {
-        setGameMessage("No target selected.");
+        if (player && combat.attackType == COMBAT_ATTACK_MELEE) {
+            uint8_t count = 0;
+            Entity* entities = getActiveMapEntities(count);
+            const int x = player->x + directionOffsets[moveDirection].dx;
+            const int y = player->y + directionOffsets[moveDirection].dy;
+            Entity* adjacent = entities ? getEntityAt(entities, count, x, y) : nullptr;
+            setGameMessage(adjacent &&
+                !canCombatMeleeReach(*player, *adjacent, 1)
+                ? "Target is beyond your melee reach."
+                : "No target selected.");
+        } else setGameMessage("No target selected.");
         needsRedraw = true;
         return;
     }
@@ -3951,11 +4117,16 @@ void confirmPlayerAttack()
 
     if (isAbolethImage(*target)) {
         const int roll = rollDie(20);
-        const int bonus = combat.attackType == COMBAT_ATTACK_MELEE
+        const int bonus = (combat.attackType == COMBAT_ATTACK_MELEE
             ? getMeleeAttackBonus(player->character)
-            : getRangedAttackBonus(player->character);
+            : getRangedAttackBonus(player->character)) +
+            getElevationAttackModifier(*player, *target);
+        const CoverLevel cover = combat.attackType == COMBAT_ATTACK_RANGED
+            ? getCoverBetween(*player, *target)
+            : static_cast<CoverLevel>(getElevationLedgeCover(*player, *target));
         const bool hit = roll == 20 ||
-            (roll != 1 && roll + bonus >= getEntityArmorClass(*target));
+            (roll != 1 && roll + bonus >= getEntityArmorClass(*target) +
+                getCoverArmorClassBonus(cover));
         if (hit) {
             playAbilityImpactFlash(IMPACT_CONDITION,DAMAGE_FORCE,
                 target->x,target->y);
@@ -4011,7 +4182,7 @@ void confirmPlayerAttack()
         getVisibleTargetTile(player, target, targetX, targetY);
 
         int targetDistanceFeet =
-            gridDistanceToTile(player, targetX, targetY) * 5;
+            getCombatDistanceToTile(*player, targetX, targetY) * 5;
         int incrementsBeyondFirst =
             (targetDistanceFeet - 1) / weapon->rangeIncrement;
 
@@ -4041,10 +4212,12 @@ void confirmPlayerAttack()
     const int iterativePenalty = iterativeBAB - bab;
     int attackBonus = normalAttackBonus + powerAttackPenalty +
         iterativePenalty;
-    const int totalAttackBonus = attackBonus + rangePenalty;
-    const int coverBonus = combat.attackType == COMBAT_ATTACK_RANGED
-        ? getCoverArmorClassBonus(getCoverBetween(*player, *target))
-        : 0;
+    const int elevationBonus = getElevationAttackModifier(*player, *target);
+    const int totalAttackBonus = attackBonus + rangePenalty + elevationBonus;
+    const int coverBonus = getCoverArmorClassBonus(
+        combat.attackType == COMBAT_ATTACK_RANGED
+            ? getCoverBetween(*player, *target)
+            : static_cast<CoverLevel>(getElevationLedgeCover(*player, *target)));
     const int targetArmorClass = getEntityArmorClass(
         *target,
         (target->turn.fullDefense ? 4 : 0) + coverBonus);
@@ -4081,10 +4254,15 @@ void confirmPlayerAttack()
 
     char message[64];
 
-    snprintf(message, sizeof(message), "Attack %+d: %s! (%d)",
+    snprintf(message, sizeof(message), "Attack %+d%s: %s! (%d)%s",
              totalAttackBonus,
+             elevationBonus > 0 ? " high +1" :
+                 elevationBonus < 0 ? " low -1" : "",
              criticalConfirmed ? "Critical" : (hit ? "Hit" : "Miss"),
-             total);
+             total,
+             combat.attackType == COMBAT_ATTACK_RANGED &&
+                 getElevationLedgeCover(*player, *target) == 1
+                 ? " ledge cover" : "");
 
     setGameMessage(message);
 
@@ -4369,7 +4547,7 @@ static bool isEligibleTurnUndeadTarget(
     return target.active && target.type == ENTITY_MONSTER &&
            target.character.state == STATE_ALIVE &&
            areHostile(cleric, target) && isUndeadCreature(target) &&
-           getEntityGridDistance(cleric, target) <= ability.rangeTiles &&
+           getCombatDistanceTiles(cleric, target) <= ability.rangeTiles &&
            hasLineOfSightBetweenFootprintsAt(
                cleric, cleric.x, cleric.y, target);
 }
@@ -5716,7 +5894,7 @@ void beginMonsterAttack(
          !(monster->monsterID == MONSTER_TARRASQUE &&
            combat.monsterIterativeAttackActive &&
            combat.monsterIterativeAttackIndex == 5 &&
-           getEntityGridDistance(*monster, *target) <= 4 &&
+           getCombatDistanceTiles(*monster, *target) <= 4 &&
            hasLineOfSightBetweenFootprintsAt(*monster,
                monster->x, monster->y, *target))))
     {
@@ -5745,7 +5923,7 @@ void beginMonsterAttack(
         monster->monsterID == MONSTER_TARRASQUE;
     const uint8_t classicStrike = combat.monsterIterativeAttackActive
         ? combat.monsterIterativeAttackIndex :
-        tarrasqueNatural && getEntityGridDistance(*monster,*target) > 2
+        tarrasqueNatural && getCombatDistanceTiles(*monster,*target) > 2
             ? 5 : 0;
     const ClassicNaturalAttackProfile classicProfile =
         classicNaturalAttackProfile(monster->monsterID, classicStrike);
@@ -5833,7 +6011,7 @@ void beginMonsterAttack(
     if (weapon->type == WEAPON_RANGED && weapon->rangeIncrement > 0)
     {
         int distanceFeet =
-            getEntityGridDistance(*monster, *target) * 5;
+            getCombatDistanceTiles(*monster, *target) * 5;
         int incrementsBeyondFirst =
             (distanceFeet - 1) / weapon->rangeIncrement;
 
@@ -5858,11 +6036,13 @@ void beginMonsterAttack(
             getEffectiveHitDice(*monster), effectiveBAB) : 0;
     const int totalAttackBonus = iterativeBAB + abilityModifier +
         itemAttackBonus + getConditionAttackModifier(monster->character) +
-        rangePenalty + powerAttackPenalty;
+        rangePenalty + powerAttackPenalty +
+        getElevationAttackModifier(*monster, *target);
 
-    const int coverBonus = attackType == COMBAT_ATTACK_RANGED
-        ? getCoverArmorClassBonus(getCoverBetween(*monster, *target))
-        : 0;
+    const int coverBonus = getCoverArmorClassBonus(
+        attackType == COMBAT_ATTACK_RANGED
+            ? getCoverBetween(*monster, *target)
+            : static_cast<CoverLevel>(getElevationLedgeCover(*monster, *target)));
     const int targetArmorClass = supernaturalAttackTargetAC(
         *monster, *target,
         (target->turn.fullDefense ? 4 : 0) + coverBonus);
@@ -5905,7 +6085,7 @@ void beginMonsterAttack(
         (attackType == COMBAT_ATTACK_MELEE &&
         monster->monster != nullptr &&
         monster->monster->biteDamageSides > 0 &&
-        getEntityGridDistance(*monster, *target) == 1 &&
+        getCombatDistanceTiles(*monster, *target) == 1 &&
         (hasCondition(target->character, CONDITION_PARALYZED) ||
          (monster->monsterID == MONSTER_OWLBEAR &&
           hasCondition(target->character, CONDITION_ABERRATION_GRABBED)) ||

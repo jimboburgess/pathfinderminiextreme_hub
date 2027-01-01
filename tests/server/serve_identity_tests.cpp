@@ -14,6 +14,15 @@ int main(){try {
     check(!serveLeaseValid(policy,lease,now+std::chrono::seconds(900)),"absolute expiration at exact deadline");
     check(!serveLeaseValid(policy,lease,now+std::chrono::seconds(901)),"expired lease cannot replay");
     ServeLease friendLease{"friend@example.com","friend",1,now+std::chrono::seconds(900)};
+    ServeSnapshot adminPolicy;
+    check(parseServePolicy(R"({"version":1,"revision":5,"users":[{"login":"owner@example.com","principal":"owner"},{"login":"friend@example.com","principal":"friend"}],"admins":["owner@example.com"]})",adminPolicy),"explicit admin policy");
+    auto adminLease=lease;adminLease.revision=5;
+    check(serveAdminAllowed(adminPolicy,adminLease,now),"explicit administrator grant");
+    check(!serveAdminAllowed(adminPolicy,friendLease,now),"ordinary user denied");
+    ServeSnapshot revokedAdmin;
+    check(parseServePolicy(R"({"version":1,"revision":6,"users":[{"login":"owner@example.com","principal":"owner"},{"login":"friend@example.com","principal":"friend"}],"admins":[]})",revokedAdmin),"admin revocation policy");
+    retainUnchangedServeAuthorizations(adminPolicy,revokedAdmin);
+    check(serveLeaseValid(revokedAdmin,adminLease,now)&&!serveAdminAllowed(revokedAdmin,adminLease,now),"admin revoked without revoking ordinary session");
     ServeSnapshot removed;
     check(parseServePolicy(R"({"version":1,"revision":2,"users":[{"login":"owner@example.com","principal":"owner"}]})",removed),"remove only friend");
     retainUnchangedServeAuthorizations(policy,removed);

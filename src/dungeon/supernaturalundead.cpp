@@ -3,6 +3,7 @@
 #include "characters/conditions.h"
 #include "data/dice.h"
 #include "data/entitytraits.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/monstervariants.h"
 #include "map/activemap.h"
 
@@ -91,7 +92,7 @@ UndeadEffectResult resolveGhastStench(Entity& ghast, Entity& target,
         !target.active || target.character.state != STATE_ALIVE ||
         ghast.character.team == target.character.team ||
         target.character.team == TEAM_NEUTRAL ||
-        getEntityGridDistance(ghast, target) > 2)
+        getCombatDistanceTiles(ghast, target) > 2)
         return UNDEAD_EFFECT_NONE;
     if (isUndeadCreature(target) ||
         !canReceiveCondition(target.character, CONDITION_SICKENED))

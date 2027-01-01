@@ -1,9 +1,12 @@
 #include "abilityresolver.h"
+#include "dungeon/flight.h"
+#include "dungeon/forcedmovement.h"
 
 #include <algorithm>
 
 #include "map/activemap.h"
 #include "combat.h"
+#include "elevationcombat.h"
 #include "furniture.h"
 #include "npcs.h"
 #include "map/mapeffects.h"
@@ -212,6 +215,9 @@ void addModifierEffect(ConditionModifiers& modifiers,
                        const AbilityEffectData& effect,
                        const Entity& caster)
 {
+    // Fly's positive marker makes the existing timed-buff resolver accept it;
+    // flight changes movement mode, not walking speed.
+    if (effect.conditionType == CONDITION_FLYING) return;
     const int amount = getEffectAmount(effect, caster);
     switch (effect.effect)
     {
@@ -666,7 +672,7 @@ bool isTileInOriginRadiusArea(
            abs(tileX - centerX) <= ability.areaRadiusTiles &&
            abs(tileY - centerY) <= ability.areaRadiusTiles &&
            !isTileBlockingSight(getActiveMapTile(tileX, tileY)) &&
-           hasLineOfSight(centerX, centerY, tileX, tileY);
+           hasLineOfSight(centerX, centerY, tileX, tileY, true);
 }
 
 uint8_t collectRadiusAreaTiles(
@@ -739,7 +745,7 @@ bool isAbilityTargetTileInRange(
         return ability->target == TARGET_ALLY;
     }
 
-    if (getEntityGridDistanceToTile(caster, tileX, tileY) > range)
+    if (getCombatDistanceToTile(caster, tileX, tileY) > range)
     {
         return false;
     }
@@ -777,7 +783,7 @@ bool isTileInCenteredAbilityArea(
     const Ability* ability = getAbility(abilityID);
     if (ability == nullptr || ability->rangeTiles == 0 ||
         !isInsideActiveMap(tileX, tileY) ||
-        getEntityGridDistanceToTile(caster, tileX, tileY) >
+        getCombatDistanceToTile(caster, tileX, tileY) >
             ability->rangeTiles)
     {
         return false;
@@ -800,6 +806,7 @@ bool isAbilitySupported(AbilityID abilityID)
     }
 
     if (abilityID == ABILITY_TURN_UNDEAD ||
+        abilityID == ABILITY_BULL_RUSH ||
         abilityID == ABILITY_THROW_HEALING_POTION)
         return true;
 
@@ -834,7 +841,7 @@ bool canCharacterAccessAbility(
 {
     const Ability* ability = getAbility(abilityID);
     return ability != nullptr &&
-        (knowsAbility(character, abilityID) ||
+        (abilityID == ABILITY_BULL_RUSH || knowsAbility(character, abilityID) ||
          (character.characterClass == CLASS_CLERIC &&
           ability->type == ABILITY_DIVINE &&
           ability->category == ABILITY_CATEGORY_SPELL &&
@@ -925,7 +932,7 @@ bool isTileInDirectionalAbilityAreaFromSource(
         !isInsideActiveMap(sourceX, sourceY) || !isInsideActiveMap(tileX, tileY) ||
         (sourceX == tileX && sourceY == tileY) ||
         isTileBlockingSight(getActiveMapTile(tileX, tileY)) ||
-        !hasLineOfSight(sourceX, sourceY, tileX, tileY))
+        !hasLineOfSight(sourceX, sourceY, tileX, tileY, true))
         return false;
     const DirectionOffset& offset = directionOffsets[direction];
     const int rx = tileX - sourceX;
@@ -1287,6 +1294,9 @@ bool applyAbilityModifierCondition(
     const ConditionType conditionType = getModifierCondition(*ability);
     if (conditionType == CONDITION_NONE)
         return false;
+    const Condition* priorFlight = conditionType == CONDITION_FLYING
+        ? getCondition(target, CONDITION_FLYING) : nullptr;
+    const int priorAltitude = priorFlight ? priorFlight->value : 0;
 
     ConditionModifiers modifiers;
     int duration = 0;
@@ -1306,8 +1316,13 @@ bool applyAbilityModifierCondition(
     Condition* storedCondition = getCondition(target, conditionType);
     if (storedCondition != nullptr)
     {
-        storedCondition->value = conditionType == CONDITION_HASTED
-            ? 1 : getEffectAmount(ability->effects[0], caster);
+        if (conditionType == CONDITION_FLYING) {
+            storedCondition->value = priorAltitude > 0 ? priorAltitude : 1;
+            removeCondition(target, CONDITION_PIT_BOTTOM);
+        } else {
+            storedCondition->value = conditionType == CONDITION_HASTED
+                ? 1 : getEffectAmount(ability->effects[0], caster);
+        }
     }
 
     if (appliedCondition != nullptr)
@@ -1324,6 +1339,12 @@ AbilityResult validateAbility(
     AbilityCastSource source,
     DamageType selectedDamageType)
 {
+    if (abilityID == ABILITY_BULL_RUSH) {
+        if (!combat.active || source != AbilityCastSource::NORMAL)
+            return ABILITY_RESULT_INVALID_CASTER;
+        return target && canBullRush(caster, *target)
+            ? ABILITY_RESULT_SUCCESS : ABILITY_RESULT_INVALID_TARGET;
+    }
     const Ability* ability = getAbility(abilityID);
 
     if (ability == nullptr)
@@ -1346,6 +1367,9 @@ AbilityResult validateAbility(
         return ABILITY_RESULT_INVALID_CASTER;
     }
 
+    if (abilityID == ABILITY_FLY && source != AbilityCastSource::SCROLL &&
+        caster.character.level < 5)
+        return ABILITY_RESULT_INVALID_CASTER;
     if (isEntityInBeholderAntimagic(caster) &&
         (ability->type == ABILITY_ARCANE ||
          ability->type == ABILITY_DIVINE ||
@@ -1373,6 +1397,8 @@ AbilityResult validateAbility(
 
     const bool hostileToTarget =
         isAbilityEffectHostileToTarget(*ability, resolvedTarget->character);
+    if (abilityID == ABILITY_FLY && !canBeginFlight(*resolvedTarget))
+        return ABILITY_RESULT_INVALID_TARGET;
     if (hostileToTarget && isBertramRiddleman(*resolvedTarget))
         return ABILITY_RESULT_INVALID_TARGET;
     if ((hostileToTarget &&
@@ -1389,7 +1415,7 @@ AbilityResult validateAbility(
         if (!canSee(caster))
             return ABILITY_RESULT_NO_LINE_OF_SIGHT;
 
-        if (getEntityGridDistance(caster, *resolvedTarget) >
+        if (getCombatDistanceTiles(caster, *resolvedTarget) >
             ability->rangeTiles)
         {
             return ABILITY_RESULT_OUT_OF_RANGE;
@@ -1408,7 +1434,7 @@ AbilityResult validateAbility(
     if (ability->delivery == DELIVERY_TOUCH &&
         resolvedTarget != &caster)
     {
-        if (getEntityGridDistance(caster, *resolvedTarget) > 1)
+        if (!canCombatMeleeReach(caster, *resolvedTarget, 1))
             return ABILITY_RESULT_OUT_OF_RANGE;
         if (!hasLineOfSightBetweenFootprintsAt(
                 caster, caster.x, caster.y, *resolvedTarget))
@@ -1447,6 +1473,12 @@ AbilityResolution resolveAbility(
     if (resolution.result != ABILITY_RESULT_SUCCESS)
         return resolution;
 
+    if (abilityID == ABILITY_BULL_RUSH) {
+        const auto rush = resolveBullRush(caster, *target);
+        resolution.damage = rush.movement.damage;
+        resolution.targetDefeated = target->character.state == STATE_DEAD;
+        return resolution;
+    }
     const Ability* ability = getAbility(abilityID);
     Entity* resolvedTarget = ability->target == TARGET_SELF
         ? &caster
@@ -1501,9 +1533,10 @@ AbilityResolution resolveAbility(
     {
         resolution.attackRoll.required = true;
         resolution.attackRoll.roll = rollDie(20);
-        resolution.attackRoll.bonus = requiresRangedTouchAttack
+        resolution.attackRoll.bonus = (requiresRangedTouchAttack
             ? getRangedTouchAttackBonus(caster.character)
-            : getMeleeTouchAttackBonus(caster.character);
+            : getMeleeTouchAttackBonus(caster.character)) +
+            getElevationAttackModifier(caster, *resolvedTarget);
         resolution.attackRoll.total = resolution.attackRoll.roll +
                                       resolution.attackRoll.bonus;
         resolution.attackRoll.targetAC =
@@ -1816,7 +1849,7 @@ AbilityResult validateAbilityAt(
     if (!isInsideActiveMap(targetX, targetY))
         return ABILITY_RESULT_INVALID_TARGET;
 
-    if (getEntityGridDistanceToTile(caster, targetX, targetY) >
+    if (getCombatDistanceToTile(caster, targetX, targetY) >
         ability->rangeTiles)
     {
         return ABILITY_RESULT_OUT_OF_RANGE;

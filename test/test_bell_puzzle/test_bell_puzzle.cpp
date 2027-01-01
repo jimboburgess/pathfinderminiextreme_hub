@@ -23,7 +23,7 @@ const RoomConnection* getRoomConnection(const DungeonRoom& room, Direction direc
         if (room.connections[i].direction == direction) return &room.connections[i];
     return nullptr;
 }
-bool validateRoomConnectivity(const DungeonRoom&) { return true; }
+bool validateRoomConnectivity(const DungeonRoom&, bool) { return true; }
 TrapInstance* getTrapAt(DungeonRoom&, int, int) { return nullptr; }
 const TrapInstance* getTrapAt(const DungeonRoom&, int, int) { return nullptr; }
 bool isHealingFountainTile(const DungeonRoom&, int, int) { return false; }

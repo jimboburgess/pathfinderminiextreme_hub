@@ -352,7 +352,8 @@ const WeightedLootEntry chestMediumLoot[] =
     { ITEM_PEARL, 25 },
     { ITEM_RUBY, 20 },
     { ITEM_SCROLL_SLEEP, 10 },
-    { ITEM_SCROLL_CURE_LIGHT_WOUNDS, 10 }
+    { ITEM_SCROLL_CURE_LIGHT_WOUNDS, 10 },
+    { ITEM_SCROLL_FLY, 3 }
 };
 
 const WeightedLootEntry chestLargeLoot[] =
@@ -365,7 +366,8 @@ const WeightedLootEntry chestLargeLoot[] =
     { ITEM_GOLDEN_IDOL, 10 },
     { ITEM_SCROLL_GREASE, 10 },
     { ITEM_SCROLL_MAGIC_MISSILE, 10 },
-    { ITEM_SCROLL_CURE_LIGHT_WOUNDS, 10 }
+    { ITEM_SCROLL_CURE_LIGHT_WOUNDS, 10 },
+    { ITEM_SCROLL_FLY, 10 }
 };
 
 bool isNaturalArmor(ItemID item)

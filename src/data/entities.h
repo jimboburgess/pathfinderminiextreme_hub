@@ -71,6 +71,12 @@ struct Entity
     MonsterID monsterID = MONSTER_NONE;
     MonsterVariant monsterVariant = MONSTER_STANDARD;
     const Monster* monster = nullptr;
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    // Live admin references distinguish a reused room slot from its former occupant.
+    // Dungeon rooms are process-resident; no on-disk entity identifier is changed.
+    uint32_t adminEntitySerial = 0;
+    bool adminSpawned = false;
+#endif
     HydraState hydra{};
     bool awareOfPlayer = false;
     bool revealedToPlayer = false;
@@ -111,8 +117,11 @@ struct Entity
     // Guarded reward chests stay inactive while their Mimic is alive.
     bool mimicDisguised = false;
     bool mimicGuarded = false;
-    // Shared discovery state; observer visibility is tracked separately.
+    // Shared discovery state; revealedToPlayer is an observer visibility cache.
     bool mimicDetected = false;
+    // Distinguishes console-created floor drops from ordinary loot. Room
+    // persistence carries this bit; pickups clear it with the entity.
+    bool adminPlaced = false;
 
     const uint16_t* sprite = nullptr;
 

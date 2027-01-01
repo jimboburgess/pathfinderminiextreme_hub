@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "characters/items.h"
 #include "dungeon/traps.h"
+#include "dungeon/secrets.h"
 #include "map/searchdescriptions.h"
 
 struct DungeonRoom;
@@ -42,9 +43,15 @@ struct SearchOutcome {
     uint16_t gold = 0;
     TrapID discoveredTrap = TRAP_NONE;
     bool mimicDetected = false;
+    SecretObservation secret = SECRET_NOTHING;
     SearchScene scene = SearchScene::UNKNOWN;
     SearchContext context = SearchContext::NEARBY;
     uint32_t cosmeticSeed = 0;
+    // Read-only H2 terrain inspection, populated from authoritative room data.
+    uint8_t elevationFeet = 0;
+    uint8_t elevationTransition = 0;
+    uint8_t elevationUphill = 0;
+    uint8_t verticalDropFeet = 0;
 };
 
 enum class DisableResult : uint8_t {

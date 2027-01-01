@@ -6,6 +6,7 @@
 #include "dungeon/abilityresolver.h"
 #include "dungeon/actioneconomy.h"
 #include "dungeon/combat.h"
+#include "dungeon/elevationcombat.h"
 #include "graphics/tiles.h"
 #include "graphics/actionpose.h"
 #include "map/activemap.h"
@@ -101,7 +102,7 @@ bool isHealingPotionThrowTargetTile(
     const Entity& thrower, int targetX, int targetY)
 {
     return isInsideActiveMap(targetX, targetY) &&
-           getEntityGridDistanceToTile(thrower, targetX, targetY) <=
+           getCombatDistanceToTile(thrower, targetX, targetY) <=
                THROWN_POTION_RANGE_TILES &&
            isAbilityTargetTileInRange(
                thrower, ABILITY_THROW_HEALING_POTION, targetX, targetY) &&
@@ -141,7 +142,7 @@ ThrownPotionResolution resolveThrownHealingPotion(
         resolution.result = WorldItemResult::INVALID_TARGET;
         return resolution;
     }
-    if (getEntityGridDistanceToTile(thrower, targetX, targetY) >
+    if (getCombatDistanceToTile(thrower, targetX, targetY) >
         THROWN_POTION_RANGE_TILES)
     {
         resolution.result = WorldItemResult::OUT_OF_RANGE;
@@ -167,9 +168,11 @@ ThrownPotionResolution resolveThrownHealingPotion(
 
     resolution.consumed = true;
     triggerEntityActionPose(thrower);
-    resolution.attackTotal = attackRoll + getRangedAttackBonus(thrower.character);
+    const int attackBonus = getRangedAttackBonus(thrower.character) +
+        getElevationAttackModifier(thrower, *resolution.target);
+    resolution.attackTotal = attackRoll + attackBonus;
     resolution.hit = squareTargetRangedAttackHits(
-        attackRoll, getRangedAttackBonus(thrower.character));
+        attackRoll, attackBonus);
     if (resolution.hit)
     {
         resolution.healing = healCharacter(
@@ -240,7 +243,8 @@ WorldItemResult pickupWorldItem(Entity& actor, Entity& drop)
             : WorldItemResult::NOT_ACTING;
 
     const ItemInstance item = slot->item;
-    if (!addItem(actor.character, item, 1))
+    const uint8_t quantity = slot->quantity;
+    if (!addItem(actor.character, item, quantity))
         return WorldItemResult::INVENTORY_FULL;
     if (combat.active)
     {

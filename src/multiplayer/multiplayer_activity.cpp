@@ -24,6 +24,12 @@
 #include "dungeon/bellpuzzle.h"
 #include "dungeon/brazierpuzzle.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/roomgen.h"
+#include "dungeon/elevation.h"
+#include "dungeon/elevationcombat.h"
+#include "dungeon/elevationmovement.h"
+#include "dungeon/flight.h"
+#include "dungeon/forcedmovement.h"
 #include "dungeon/furniture.h"
 #include "dungeon/loot.h"
 #include "dungeon/monsterscripts.h"
@@ -81,7 +87,7 @@ constexpr uint32_t READY_RETRY_MS = 500;
 constexpr uint32_t START_REPEAT_MS = 700;
 constexpr uint8_t START_REPEAT_COUNT = 4;
 constexpr uint32_t DEBUG_SUMMARY_INTERVAL_MS = 5000;
-constexpr uint8_t WORLD_SNAPSHOT_VERSION = 6;
+constexpr uint8_t WORLD_SNAPSHOT_VERSION = 8;
 constexpr uint8_t DUNGEON_GRAPH_VERSION = 2;
 constexpr uint8_t WORLD_ENTITY_RECORD_SIZE = 10;
 
@@ -793,10 +799,11 @@ bool spawnPlayersForLoadedDungeonRoom(uint8_t roomID)
         if (!isParticipant(playerID)) continue;
         const Participant& participant = runtime.participants[playerID];
         if (participant.spawn.roomID != roomID) continue;
-        if (spawnPlayerFromState(participantCharacter(playerID),
-                                 participant.spawn.x,
-                                 participant.spawn.y) == nullptr)
-            return false;
+        Entity* actor = spawnPlayerFromState(participantCharacter(playerID),
+                                             participant.spawn.x,
+                                             participant.spawn.y);
+        if (!actor) return false;
+        fitFlightToRoom(*actor, dungeon.rooms[roomID].map);
     }
     return true;
 }
@@ -1054,15 +1061,19 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
     if (dungeon.currentRoom >= dungeon.roomCount) return false;
     const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
     BufferWriter writer(destination, capacity);
-    if (!writer.u8(3)) return false;
+    if (!writer.u8(8)) return false;
 
     uint8_t trapCount = 0;
+    const auto publicTrap = [](const TrapInstance& trap) {
+        return trap.id != TRAP_NONE && (trap.discovered ||
+            trap.triggered || trap.disabled || trap.destroyed);
+    };
     for (const TrapInstance& trap : room.traps)
-        if (isTrapVisibleToParty(trap)) ++trapCount;
+        if (publicTrap(trap)) ++trapCount;
     if (!writer.u8(trapCount)) return false;
     for (const TrapInstance& trap : room.traps)
     {
-        if (!isTrapVisibleToParty(trap)) continue;
+        if (!publicTrap(trap)) continue;
         const uint8_t flags =
             (trap.discovered ? 1 : 0) | (trap.disabled ? 2 : 0) |
             (trap.triggered ? 4 : 0) | (trap.charging ? 8 : 0) |
@@ -1175,18 +1186,71 @@ bool encodeRoomDetailSnapshot(uint8_t* destination, size_t capacity, size_t& siz
         if (!writer.u8(digit)) return false;
     if (!writer.u8(room.numberPuzzle.requiredLength)) return false;
 
+    // Use whichever scan order best compresses the room. Broad slopes
+    // and terraces run along either axis and should fit the existing buffer.
+    constexpr int tileCount = ROOM_WIDTH * ROOM_HEIGHT;
+    const auto tileAt = [&](int index, uint8_t order) {
+        return order == 1 ? room.map.elevation[index % ROOM_HEIGHT][index / ROOM_HEIGHT] :
+                            room.map.elevation[index / ROOM_WIDTH][index % ROOM_WIDTH];
+    };
+    int runs[2] = {1, 1};
+    for (uint8_t order = 0; order < 2; ++order)
+        for (int i = 1; i < tileCount; ++i)
+            if (tileAt(i, order) != tileAt(i - 1, order)) ++runs[order];
+    uint8_t order = runs[1] < runs[0] ? 1 : 0;
+    if (runs[order] * 2 >= tileCount) order = 2;
+    if (!writer.u8(order)) return false;
+    if (order == 2) {
+        for (int i = 0; i < tileCount; ++i)
+            if (!writer.u8(tileAt(i, order))) return false;
+    } else {
+        for (int first = 0; first < tileCount;) {
+            int past = first + 1;
+            const uint8_t tile = tileAt(first, order);
+            while (past < tileCount && tileAt(past, order) == tile) ++past;
+            if (!writer.u8(static_cast<uint8_t>(past - first)) || !writer.u8(tile))
+                return false;
+            first = past;
+        }
+    }
+
+    if (!writer.u8(room.map.ceilingLevel)) return false;
+    uint8_t gear[1 + 3 * MAX_TERRAIN_GEAR]{};
+    if (!encodeVisibleTerrainGear(room, gear)) return false;
+    for (uint8_t i = 0; i < 1 + 3 * gear[0]; ++i)
+        if (!writer.u8(gear[i])) return false;
+    if (!writer.u8(static_cast<uint8_t>(room.map.slopeSurface))) return false;
+    if (!writer.u8(dungeon.roomCount) || !writer.u8(room.type) ||
+        !writer.u8(room.encounterTheme) || !writer.u8(room.shape) ||
+        !writer.u8(room.dungeonX) || !writer.u8(room.dungeonY) ||
+        !writer.u8(room.north) ||
+        !writer.u8(room.east) || !writer.u8(room.south) || !writer.u8(room.west) ||
+        !writer.u8(room.connectionCount)) return false;
+    for (uint8_t i = 0; i < room.connectionCount; ++i) {
+        const auto& edge = room.connections[i];
+        if (!writer.u8(edge.direction) || !writer.u8(edge.x) || !writer.u8(edge.y))
+            return false;
+    }
+    const bool revealed = room.secret.kind != SECRET_NONE &&
+        room.secret.state != SECRET_HIDDEN;
+    if (!writer.u8(revealed ? room.secret.kind : uint8_t(SECRET_NONE)))
+        return false;
+    if (revealed && (!writer.u8(room.secret.tile) ||
+        !writer.u8(room.secret.state) || !writer.u8(room.secret.destination)))
+        return false;
     size = writer.size();
     return true;
 }
 
 bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
 {
-    if (runtime.currentRoom >= dungeon.roomCount) return false;
+    if (runtime.currentRoom >= MAX_ROOMS) return false;
     DungeonRoom& room = dungeon.rooms[runtime.currentRoom];
     BufferReader reader(source, size);
     uint8_t version = 0;
     uint8_t count = 0;
-    if (!reader.u8(version) || (version != 2 && version != 3) ||
+    if (!reader.u8(version) || (version < 2 || version > 8) ||
+        (version < 8 && runtime.currentRoom >= dungeon.roomCount) ||
         !reader.u8(count) ||
         count > MAX_TRAPS_PER_ROOM) return false;
     for (TrapInstance& trap : room.traps) trap = TrapInstance{};
@@ -1208,7 +1272,7 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
             !reader.u16(hp) || !reader.u8(flags) ||
             !reader.u8(trap.chargingCombatRound) ||
             !reader.u8(suspicion) || !reader.u8(trap.controlGroup) ||
-            id > TRAP_COLLAPSING_PIT || direction >= 8 ||
+            id > TRAP_WEAK_LEDGE || direction >= 8 ||
             suspicion > SUSPICION_DISTURBED_DUST) return false;
         trap.id = static_cast<TrapID>(id);
         trap.x = static_cast<int8_t>(x);
@@ -1410,6 +1474,91 @@ bool applyRoomDetailSnapshot(const uint8_t* source, size_t size)
     if (!reader.u8(room.numberPuzzle.requiredLength) ||
         room.numberPuzzle.requiredLength > NUMBER_STATEFUL_MAX_STEPS)
         return false;
+    clearRoomElevation(room.map);
+    if (version >= 7) {
+        uint8_t order = 0;
+        if (!reader.u8(order) || order > 2) return false;
+        constexpr int tileCount = ROOM_WIDTH * ROOM_HEIGHT;
+        for (int i = 0; i < tileCount;) {
+            uint8_t amount = 1, packed = 0;
+            if ((order != 2 && !reader.u8(amount)) || !reader.u8(packed) ||
+                amount == 0 || i + amount > tileCount) return false;
+            for (int j = 0; j < amount; ++j, ++i) {
+                const int x = order == 1 ? i / ROOM_HEIGHT : i % ROOM_WIDTH;
+                const int y = order == 1 ? i % ROOM_HEIGHT : i / ROOM_WIDTH;
+                if (!setTileElevation(room.map, x, y, packed & 7,
+                        static_cast<ElevationTransition>((packed >> 3) & 7),
+                        static_cast<Direction>((packed >> 6) * 2))) return false;
+            }
+        }
+    } else if (version >= 4) {
+        uint8_t elevatedCount = 0;
+        if (!reader.u8(elevatedCount) ||
+            elevatedCount > ROOM_WIDTH * ROOM_HEIGHT) return false;
+        for (uint8_t index = 0; index < elevatedCount; ++index) {
+            uint8_t tileIndex = 0, packed = 0;
+            if (!reader.u8(tileIndex) || !reader.u8(packed) ||
+                tileIndex >= ROOM_WIDTH * ROOM_HEIGHT) return false;
+            const uint8_t x = tileIndex % ROOM_WIDTH;
+            const uint8_t y = tileIndex / ROOM_WIDTH;
+            if (room.map.elevation[y][x] != 0 ||
+                !setTileElevation(room.map, x, y, packed & 7,
+                    static_cast<ElevationTransition>((packed >> 3) & 7),
+                    static_cast<Direction>((packed >> 6) * 2))) return false;
+        }
+    }
+    if (version >= 5 &&
+        (!reader.u8(room.map.ceilingLevel) || room.map.ceilingLevel < 1 ||
+         room.map.ceilingLevel > 12)) return false;
+    uint8_t gear[1 + 3 * MAX_TERRAIN_GEAR]{};
+    if (version >= 6) {
+        if (!reader.u8(gear[0]) || gear[0] > MAX_TERRAIN_GEAR) return false;
+        for (uint8_t i = 1; i < 1 + 3 * gear[0]; ++i)
+            if (!reader.u8(gear[i])) return false;
+    }
+    if (!decodeVisibleTerrainGear(room, gear, 1 + 3 * gear[0])) return false;
+    if (version >= 7) {
+        uint8_t surface = 0;
+        if (!reader.u8(surface) || surface > ELEVATION_SLIPPERY_STONE) return false;
+        room.map.slopeSurface = static_cast<ElevationSurface>(surface);
+    }
+    room.secret = RoomSecret{};
+    if (version >= 8) {
+        uint8_t roomCount = 0, connections = 0, type = 0, theme = 0;
+        uint8_t shape = 0, graphX = 0, graphY = 0;
+        if (!reader.u8(roomCount) || roomCount > MAX_ROOMS ||
+            runtime.currentRoom >= roomCount ||
+            !reader.u8(type) || type > ROOM_BOSS ||
+            !reader.u8(theme) || !reader.u8(shape) || shape > SHAPE_ENTRANCE ||
+            !reader.u8(graphX) || !reader.u8(graphY) ||
+            !reader.u8(room.north) || !reader.u8(room.east) ||
+            !reader.u8(room.south) || !reader.u8(room.west) ||
+            !reader.u8(connections) || connections > MAX_ROOM_CONNECTIONS)
+            return false;
+        room.type = static_cast<RoomType>(type);
+        room.encounterTheme = static_cast<EncounterTheme>(theme);
+        room.shape = static_cast<RoomShape>(shape);
+        room.dungeonX = static_cast<int8_t>(graphX);
+        room.dungeonY = static_cast<int8_t>(graphY);
+        for (const uint8_t link : {room.north, room.east, room.south, room.west})
+            if (link != NO_ROOM && link >= roomCount) return false;
+        room.connectionCount = 0;
+        for (uint8_t i = 0; i < connections; ++i) {
+            uint8_t direction = 0, x = 0, y = 0;
+            if (!reader.u8(direction) || !reader.u8(x) || !reader.u8(y) ||
+                !addRoomConnection(room, static_cast<Direction>(direction), x, y))
+                return false;
+        }
+        if (!reader.u8(room.secret.kind) || room.secret.kind > SECRET_POOL)
+            return false;
+        if (room.secret.kind != SECRET_NONE &&
+            (!reader.u8(room.secret.tile) || room.secret.tile >= ROOM_WIDTH * ROOM_HEIGHT ||
+             !reader.u8(room.secret.state) || room.secret.state < SECRET_REVEALED ||
+             room.secret.state > SECRET_OPEN || !reader.u8(room.secret.destination) ||
+             (room.secret.destination != NO_ROOM && room.secret.destination >= roomCount)))
+            return false;
+        dungeon.roomCount = roomCount;
+    }
     return reader.finished();
 }
 
@@ -1522,6 +1671,11 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
                 ((entity.loot.itemCount > 0 || entity.loot.gold > 0) ? 4 : 0) |
                 ((entity.mimicDisguised && entity.mimicDetected) ? 16 : 0);
         if (isAbolethImage(entity)) flags |= 8;
+        if (entity.type == ENTITY_MONSTER &&
+            hasCondition(entity.character, CONDITION_PRONE)) flags |= 32;
+        const Condition* pit = entity.type == ENTITY_MONSTER
+            ? getCondition(entity.character, CONDITION_PIT_BOTTOM) : nullptr;
+        if (pit) flags |= 64;
         if (!writer.u8(static_cast<uint8_t>(entity.type)) ||
             !writer.u8(entity.x) || !writer.u8(entity.y) ||
             !writer.u16(subtype) || !writer.u8(flags) ||
@@ -1536,6 +1690,11 @@ bool encodeWorldSnapshot(uint8_t* destination, size_t capacity, size_t& size)
                 CONDITION_BEHOLDER_ANTIMAGIC_FACING) : nullptr;
         if (!writer.u8(facing ? static_cast<uint8_t>(facing->value) : 255))
             return false;
+        const Condition* flying = entity.type == ENTITY_MONSTER
+            ? getCondition(entity.character, CONDITION_FLYING) : nullptr;
+        if (!writer.u8(flying ? static_cast<uint8_t>(flying->value) : 0) ||
+            !writer.u16(flying ? flying->roundsRemaining : 0)) return false;
+        if (pit && !writer.u8(pit->value)) return false;
         if (entity.monsterID == MONSTER_HYDRA) {
             uint8_t packed[9]{};
             packHydraHeads(entity, packed);
@@ -1577,8 +1736,7 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
     uint8_t height = 0;
     uint8_t entityCount = 0;
     if (!reader.u8(version) ||
-        (version != 3 && version != 4 && version != 5 &&
-         version != WORLD_SNAPSHOT_VERSION) ||
+        (version < 3 || version > WORLD_SNAPSHOT_VERSION) ||
         !reader.u8(width) || !reader.u8(height) || !reader.u8(entityCount) ||
         entityCount > MAX_ENTITIES - 1)
         return false;
@@ -1605,6 +1763,8 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         gameState = GAME_DUNGEON;
     }
 
+    // The room detail stage has already applied elevation. The world stage
+    // owns tile IDs and entities and must preserve the room's geometry metadata.
     for (uint8_t y = 0; y < height; ++y)
     {
         for (uint8_t x = 0; x < width; ++x)
@@ -1634,6 +1794,8 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
         uint16_t maxHP = 0;
         uint16_t currentMP = 0;
         uint8_t antimagicFacing = 255;
+        uint8_t flightAltitude = 0;
+        uint16_t flightRounds = 0;
         if (!reader.u8(typeValue) || !reader.u8(x) || !reader.u8(y) ||
             !reader.u16(subtype) || !reader.u8(flags) ||
             !reader.u16(currentHP) || !reader.u16(maxHP) ||
@@ -1642,6 +1804,13 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
             return false;
         if (version >= 4 && !reader.u16(currentMP)) return false;
         if (version >= 5 && !reader.u8(antimagicFacing)) return false;
+        if (version >= 7 &&
+            (!reader.u8(flightAltitude) || !reader.u16(flightRounds) ||
+             flightAltitude > 12)) return false;
+        uint8_t pitDepth = 0;
+        if (version >= 8 && (flags & 64) &&
+            (!reader.u8(pitDepth) || pitDepth < 5 ||
+             pitDepth > 20 || pitDepth % 5 != 0)) return false;
         uint8_t hydraPacked[9]{};
         if (version >= 6 && (subtype & 0xff) == MONSTER_HYDRA)
             for (uint8_t& byte : hydraPacked)
@@ -1655,6 +1824,20 @@ bool applyWorldSnapshot(const uint8_t* source, size_t size)
                 version >= 4
                     ? static_cast<MonsterVariant>(subtype >> 8)
                     : MONSTER_STANDARD)) return false;
+        if (type == ENTITY_MONSTER && version >= 7) {
+            if (flags & 32)
+                addCondition(entity->character, CONDITION_PRONE, 0, 0);
+            if (pitDepth)
+                addCondition(entity->character, CONDITION_PIT_BOTTOM, pitDepth, 0);
+            if (Condition* flying = getCondition(entity->character,
+                                                 CONDITION_FLYING)) {
+                flying->value = flightAltitude;
+                flying->roundsRemaining = flightRounds;
+            } else if (flightAltitude || flightRounds) {
+                addCondition(entity->character, CONDITION_FLYING,
+                             flightAltitude, flightRounds);
+            }
+        }
         if (type == ENTITY_MONSTER && entity->monsterID == MONSTER_HYDRA &&
             version >= 6)
             unpackHydraHeads(*entity, hydraPacked);
@@ -2429,6 +2612,10 @@ void sendAuthoritativePosition(
     position.y = entity->y;
     position.facing = static_cast<uint8_t>(facing);
     position.movementSequence = movementSequence;
+    position.hasFlightState = true;
+    position.flightAltitude = getFlightAltitudeLevels(*entity);
+    if (const Condition* flight = getCondition(entity->character, CONDITION_FLYING))
+        position.flightRounds = flight->roundsRemaining;
     uint8_t bytes[24] = {};
     size_t size = 0;
     if (encodePlayerPosition(position, bytes, sizeof(bytes), size))
@@ -2695,6 +2882,22 @@ void applyPositionUpdate(const PlayerPositionPayload& position)
     markEntityFootprintDirty(*entity);
     entity->x = position.x;
     entity->y = position.y;
+    if (position.hasFlightState) {
+        if (position.flightRounds > 0) {
+            if (Condition* flight = getCondition(entity->character,
+                                                 CONDITION_FLYING)) {
+                flight->value = position.flightAltitude;
+                flight->roundsRemaining = position.flightRounds;
+            } else {
+                addCondition(entity->character, CONDITION_FLYING,
+                             position.flightAltitude, position.flightRounds);
+            }
+        } else {
+            removeCondition(entity->character, CONDITION_FLYING);
+        }
+        copyCharacterToNetwork(position.playerID, entity->character,
+                               participantCharacter(position.playerID));
+    }
     if (moved) triggerEntityWalkPose(*entity);
     markEntityFootprintDirty(*entity);
     if (position.playerID == multiplayerSession.getLocalPlayerID())
@@ -3310,10 +3513,31 @@ void processMoveRequest(
         }
         combat.waitingForPlayer = true;
     }
+    const uint8_t descentMode = request.direction / 8;
+    const Direction requestedDirection =
+        static_cast<Direction>(request.direction % 8);
     bool roomChanged = false;
-    tryMovePlayerAuthoritative(
-        dungeon, sender, static_cast<Direction>(request.direction),
-        false, roomChanged);
+    if (descentMode != 0) {
+        if (runtime.type != MultiplayerActivityType::DUNGEON ||
+            isMultiplayerCombatActive()) return;
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        Entity* actor = entities ? getPlayerEntityByOwner(
+            entities, count, sender) : nullptr;
+        if (!actor) return;
+        if (descentMode >= 3) {
+            if (descentMode == 5) landFlyingEntity(*actor, false);
+            else changeFlightAltitude(*actor, descentMode == 3 ? 1 : -1,
+                                      false);
+        } else {
+            const DirectionOffset step = directionOffsets[requestedDirection];
+            attemptExplicitElevationDescent(*actor,
+                dungeon.rooms[dungeon.currentRoom].map,
+                actor->x + step.dx, actor->y + step.dy,
+                descentMode == 2, false);
+        }
+    } else tryMovePlayerAuthoritative(
+        dungeon, sender, requestedDirection, false, roomChanged);
     checkAuthoritativeRoomCombat(sender);
     if (combatSlot != nullptr)
     {
@@ -3337,7 +3561,7 @@ void processMoveRequest(
     capturePlayersInLoadedDungeonRoom();
     sendAuthoritativePosition(
         sender, request.clientMovementSequence,
-        static_cast<Direction>(request.direction));
+        requestedDirection);
     if (runtime.type == MultiplayerActivityType::DUNGEON &&
         senderRoom != hostRoom)
         restoreHostDungeonRoom();
@@ -4574,20 +4798,23 @@ bool resolveMultiplayerAttack(
             ? SLOT_RANGED_WEAPON : SLOT_MELEE_WEAPON;
         const ItemInstance& item = actor->character.equipment.equipped[slot];
         const Weapon* weapon = getWeapon(item.itemID);
-        const int dx = abs(static_cast<int>(actor->x) - request.targetX);
-        const int dy = abs(static_cast<int>(actor->y) - request.targetY);
         bool valid = furniture != nullptr &&
             furniture->type == FURNITURE_BARREL && weapon != nullptr;
-        if (!ranged) valid = valid && dx <= 1 && dy <= 1;
+        if (!ranged) valid = valid &&
+            getCombatDistanceToTile(*actor, request.targetX,
+                                    request.targetY) <= 1 &&
+            hasLineOfSightFromFootprintAt(*actor, actor->x, actor->y,
+                                          request.targetX, request.targetY);
         else
         {
-            const int distanceFeet = std::max(dx, dy) * 5;
+            const int distanceFeet = getCombatDistanceToTile(*actor,
+                request.targetX, request.targetY) * 5;
             const int increments = weapon != nullptr &&
                 weapon->rangeIncrement > 0
                     ? (distanceFeet - 1) / weapon->rangeIncrement : 10;
             valid = valid && canSee(*actor) && increments < 10 &&
                 hasLineOfSight(actor->x, actor->y,
-                               request.targetX, request.targetY);
+                               request.targetX, request.targetY, true);
         }
         if (!valid)
         {
@@ -4627,11 +4854,10 @@ bool resolveMultiplayerAttack(
         restoreHostDungeonRoom();
         return false;
     }
-    const int dx = abs(static_cast<int>(actor->x) - target->x);
-    const int dy = abs(static_cast<int>(actor->y) - target->y);
     if (!ranged &&
         (actor->monster != nullptr ?
-            !canMonsterReachTarget(*actor, *target) : (dx > 1 || dy > 1)))
+            !canMonsterReachTarget(*actor, *target) :
+            !canCombatMeleeReach(*actor, *target, 1)))
     {
         restoreHostDungeonRoom();
         return false;
@@ -4650,7 +4876,7 @@ bool resolveMultiplayerAttack(
     const bool tarrasqueNatural = !ranged &&
         actor->monsterID == MONSTER_TARRASQUE;
     const bool tarrasqueTailOnly = tarrasqueNatural &&
-        getEntityGridDistance(*actor,*target) > 2;
+        getCombatDistanceTiles(*actor,*target) > 2;
     const TarrasqueAttackProfile tarrasqueFirst =
         tarrasqueAttackProfile(tarrasqueTailOnly ? 5 : 0);
     const ClassicNaturalAttackProfile classicProfile =
@@ -4711,12 +4937,13 @@ bool resolveMultiplayerAttack(
     {
         if (!canSee(*actor) ||
             !hasLineOfSightBetweenFootprintsAt(
-                *actor, actor->x, actor->y, *target))
+                *actor, actor->x, actor->y, *target) ||
+            getCoverBetween(*actor, *target) == COVER_TOTAL)
         {
             restoreHostDungeonRoom();
             return false;
         }
-        const int distanceFeet = getEntityGridDistance(*actor, *target) * 5;
+        const int distanceFeet = getCombatDistanceTiles(*actor, *target) * 5;
         const int increments = weapon->rangeIncrement > 0
             ? (distanceFeet - 1) / weapon->rangeIncrement : 10;
         if (increments >= 10)
@@ -4744,9 +4971,13 @@ bool resolveMultiplayerAttack(
           getConditionAttackModifier(actor->character) + powerAttackPenalty
         : (ranged ? getRangedAttackBonus(actor->character)
                   : getMeleeAttackBonus(actor->character))) + rangePenalty -
-                  (tarrasqueTailOnly ? 5 : 0);
+                  (tarrasqueTailOnly ? 5 : 0) +
+                  getElevationAttackModifier(*actor, *target);
+    const int coverBonus = getCoverArmorClassBonus(ranged
+        ? getCoverBetween(*actor, *target)
+        : static_cast<CoverLevel>(getElevationLedgeCover(*actor, *target)));
     const int armorClass = supernaturalAttackTargetAC(*actor, *target,
-        target->turn.fullDefense ? 4 : 0);
+        (target->turn.fullDefense ? 4 : 0) + coverBonus);
     const bool automaticConfirmation = fighterAutomaticallyConfirmsCritical(
         actor->character, *weapon);
     const uint8_t threatMinimum = tarrasqueNatural ? tarrasqueFirst.threat :
@@ -4790,7 +5021,7 @@ bool resolveMultiplayerAttack(
     const bool aberrationBite = tarrasqueNatural ||
         (actor->monster != nullptr && !ranged &&
         actor->monster->biteDamageSides > 0 &&
-        getEntityGridDistance(*actor, *target) == 1 &&
+        getCombatDistanceTiles(*actor, *target) == 1 &&
         (hasCondition(target->character, CONDITION_PARALYZED) ||
          (actor->monsterID == MONSTER_OTYUGH &&
           hasCondition(target->character, CONDITION_ABERRATION_GRABBED))));
@@ -5058,7 +5289,7 @@ bool resolveMultiplayerAttack(
                         entities[i].character.team != actor->character.team &&
                         (canMonsterReachTarget(*actor, entities[i]) ||
                          (tarrasqueNatural && index == 5 &&
-                          getEntityGridDistance(*actor,entities[i]) <= 4 &&
+                          getCombatDistanceTiles(*actor,entities[i]) <= 4 &&
                           hasLineOfSightBetweenFootprintsAt(*actor,
                               actor->x,actor->y,entities[i])))) {
                         nextTarget = &entities[i];
@@ -5076,7 +5307,9 @@ bool resolveMultiplayerAttack(
                 ? monsterBAB - (tarrasqueNatural && index == 5 ? 5 : 0) :
                 classicNatural ? monsterBAB - 5 :
                 calculateSequenceAttackBAB(monsterBAB, index, 0);
-            const int iterativeBonus = bonus + iterativeBAB - monsterBAB;
+            const int iterativeBonus = bonus + iterativeBAB - monsterBAB +
+                getElevationAttackModifier(*actor, *nextTarget) -
+                getElevationAttackModifier(*actor, *target);
             const int strikeArmorClass =
                 buletteLeap || actor->monsterID == MONSTER_HYDRA ||
                     tarrasqueNatural ?
@@ -5374,10 +5607,18 @@ bool resolveMultiplayerAbility(
         return false;
     }
     const AbilityID abilityID = static_cast<AbilityID>(request.abilityID);
-      if (actor->type == ENTITY_MONSTER
+    if (abilityID == ABILITY_BULL_RUSH &&
+        (openingAction || findCombatSlot(request.actor) !=
+            multiplayerCombat->currentTurnIndex || (actor->type == ENTITY_MONSTER &&
+            (!target || !prefersBullRush(*actor, *target)))))
+    {
+        restoreHostDungeonRoom();
+        return false;
+    }
+      if (abilityID != ABILITY_BULL_RUSH && (actor->type == ENTITY_MONSTER
               ? (actor->monster == nullptr ||
                  !monsterHasSpecialAbility(*actor->monster, abilityID))
-              : !canCharacterAccessAbility(actor->character, abilityID))
+              : !canCharacterAccessAbility(actor->character, abilityID)))
     {
         if (outcome != nullptr) *outcome = ABILITY_RESULT_INVALID_ABILITY;
         restoreHostDungeonRoom();
@@ -5442,7 +5683,10 @@ bool resolveMultiplayerAbility(
     char message[SHARED_MESSAGE_TEXT_SIZE] = {};
     const bool advanceAfterAction = !openingAction &&
         shouldAdvanceAfterStandardAction(combatSlot.moveActionUsed);
-      if (result.healing > 0)
+      if (abilityID == ABILITY_BULL_RUSH)
+          snprintf(message, sizeof(message), "%s uses Bull Rush.",
+              combatantDisplayName(request.actor, actor));
+      else if (result.healing > 0)
           snprintf(message, sizeof(message), "%s casts %s: heals %d HP.",
               combatantDisplayName(request.actor, actor),
               getAbilityName(abilityID), result.healing);
@@ -5573,6 +5817,23 @@ void resolveAuthoritativeExplorationAbility(
         restoreHostDungeonRoom();
         completeExplorationAbility(
             sender, command.actionSequence, ABILITY_RESULT_INVALID_CASTER);
+        return;
+    }
+    if (isTerrainGearCommand(command.abilityID)) {
+        const auto action = static_cast<TerrainGearAction>(
+            command.abilityID - TERRAIN_GEAR_COMMAND_BASE);
+        const auto result = command.damageType == actorRef.roomID
+            ? useTerrainGear(*actor, action, command.targetX, command.targetY, false)
+            : TerrainGearResult::Invalid;
+        if (result == TerrainGearResult::Success) {
+            saveCombatRoomAndRestoreHost(actorRef.roomID);
+            scheduleRoomRefreshForClients(actorRef.roomID);
+            publishExplorationActionEvent(actorRef, command.actionSequence);
+        } else restoreHostDungeonRoom();
+        publishSharedGameplayMessage(terrainGearResultMessage(action, result));
+        completeExplorationAbility(sender, command.actionSequence,
+            result == TerrainGearResult::Invalid ? ABILITY_RESULT_INVALID_TARGET :
+                                                  ABILITY_RESULT_SUCCESS);
         return;
     }
     if (command.abilityID == EXPLORATION_SEARCH_ACTION_ID ||
@@ -5872,6 +6133,11 @@ bool processAuthoritativeCombatAction(
     switch (request.action)
     {
         case MultiplayerCombatActionType::MOVE:
+        case MultiplayerCombatActionType::CLIMB_DOWN:
+        case MultiplayerCombatActionType::JUMP_DOWN:
+        case MultiplayerCombatActionType::FLY_ASCEND:
+        case MultiplayerCombatActionType::FLY_DESCEND:
+        case MultiplayerCombatActionType::FLY_LAND:
         {
             if (!prepareCombatantRoom(request.actor)) return false;
             Entity* actor = resolveVisibleCombatant(request.actor);
@@ -5888,9 +6154,25 @@ bool processAuthoritativeCombatAction(
             actor->turn.standardActionUsed = slot.standardActionUsed;
             combat.waitingForPlayer = true;
             bool roomChanged = false;
-            const bool moved = tryMovePlayerAuthoritative(
-                dungeon, sender, static_cast<Direction>(request.direction),
-                false, roomChanged);
+            bool moved = false;
+            if (request.action == MultiplayerCombatActionType::MOVE)
+                moved = tryMovePlayerAuthoritative(
+                    dungeon, sender, static_cast<Direction>(request.direction),
+                    false, roomChanged);
+            else if (request.action >= MultiplayerCombatActionType::FLY_ASCEND) {
+                moved = request.action == MultiplayerCombatActionType::FLY_LAND
+                    ? landFlyingEntity(*actor, true)
+                    : changeFlightAltitude(*actor,
+                        request.action == MultiplayerCombatActionType::FLY_ASCEND
+                            ? 1 : -1, true);
+            } else {
+                const DirectionOffset step = directionOffsets[request.direction];
+                moved = attemptExplicitElevationDescent(*actor,
+                    dungeon.rooms[dungeon.currentRoom].map,
+                    actor->x + step.dx, actor->y + step.dy,
+                    request.action == MultiplayerCombatActionType::JUMP_DOWN,
+                    true);
+            }
             slot.movementRemaining = actor->turn.movementRemaining;
             slot.moveActionUsed = actor->turn.moveActionUsed;
             slot.standardActionUsed = actor->turn.standardActionUsed;
@@ -5972,6 +6254,39 @@ bool processAuthoritativeCombatAction(
                 MultiplayerCombatantRef{},result>0
                     ? "Aboleth illusions are dispelled!"
                     : "The Aboleth illusions remain.",true);
+        }
+        case MultiplayerCombatActionType::TERRAIN_GEAR:
+        {
+            if (!isTerrainGearCommand(request.abilityID) ||
+                request.damageType != request.actor.roomID ||
+                !prepareCombatantRoom(request.actor)) return false;
+            Entity* actor = resolveVisibleCombatant(request.actor);
+            if (!actor) { restoreHostDungeonRoom(); return false; }
+            auto& slot = multiplayerCombat->slots[multiplayerCombat->currentTurnIndex];
+            actor->turn.turnActive = true;
+            actor->turn.standardActionUsed = slot.standardActionUsed;
+            actor->turn.moveActionUsed = slot.moveActionUsed;
+            actor->turn.movementRemaining = slot.movementRemaining;
+            const auto action = static_cast<TerrainGearAction>(
+                request.abilityID - TERRAIN_GEAR_COMMAND_BASE);
+            const auto result = useTerrainGear(*actor, action, request.targetX,
+                                               request.targetY, true);
+            if (result == TerrainGearResult::Invalid) {
+                restoreHostDungeonRoom();
+                return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                    MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                    MultiplayerCombatantRef{}, terrainGearResultMessage(action, result));
+            }
+            slot.standardActionUsed = actor->turn.standardActionUsed;
+            slot.moveActionUsed = actor->turn.moveActionUsed;
+            slot.movementRemaining = actor->turn.movementRemaining;
+            const bool finished = slot.standardActionUsed && slot.moveActionUsed;
+            saveCombatRoomAndRestoreHost(request.actor.roomID);
+            scheduleRoomRefreshForClients(request.actor.roomID);
+            if (finished) advanceMultiplayerTurn();
+            return emitCombatEvent(NetworkPacketType::COMBAT_ACTION_RESULT,
+                MultiplayerCombatEventType::ACTION_RESULT, request.actor,
+                MultiplayerCombatantRef{}, terrainGearResultMessage(action, result), true);
         }
         case MultiplayerCombatActionType::SEARCH:
         {
@@ -6186,6 +6501,38 @@ void failParticipantLoad(PlayerID playerID)
     MP_DEBUGF("Activity participant %u removed due load failure\n", playerID);
 }
 }
+
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+size_t dungeonRoomDetailSizeForTest()
+{
+    uint8_t detail[MULTIPLAYER_SNAPSHOT_BUFFER_SIZE]{};
+    size_t size = 0;
+    return encodeRoomDetailSnapshot(detail, sizeof(detail), size) ? size : 0;
+}
+
+bool roundTripDungeonRoomSnapshotsForTest()
+{
+    if (dungeon.currentRoom >= dungeon.roomCount) return false;
+    uint8_t detail[MULTIPLAYER_SNAPSHOT_BUFFER_SIZE]{};
+    uint8_t world[MULTIPLAYER_SNAPSHOT_BUFFER_SIZE]{};
+    size_t detailSize = 0, worldSize = 0;
+    const auto oldType = runtime.type;
+    const uint8_t oldRoom = runtime.currentRoom;
+    runtime.type = MultiplayerActivityType::DUNGEON;
+    runtime.currentRoom = dungeon.currentRoom;
+    const bool encoded = encodeRoomDetailSnapshot(detail, sizeof(detail), detailSize) &&
+                         encodeWorldSnapshot(world, sizeof(world), worldSize);
+    bool ok = false;
+    if (encoded) {
+        clearRoomElevation(dungeon.rooms[runtime.currentRoom].map);
+        ok = applyRoomDetailSnapshot(detail, detailSize) &&
+             applyWorldSnapshot(world, worldSize);
+    }
+    runtime.type = oldType;
+    runtime.currentRoom = oldRoom;
+    return ok;
+}
+#endif
 
 void initializeMultiplayerActivity()
 {
@@ -6675,6 +7022,11 @@ bool handleMultiplayerLocalMove(uint8_t direction, bool& moved)
             dungeon.currentRoom < dungeon.roomCount)
         {
             const DungeonRoom& room = dungeon.rooms[dungeon.currentRoom];
+            // Non-flat movement may require an authoritative skill roll or
+            // involuntary descent; never predict its destination locally.
+            if (room.map.elevation[local->y][local->x] != 0 ||
+                room.map.elevation[targetY][targetX] != 0)
+                simpleTile = false;
             const TrapInstance* pit =
                 getTriggeredCollapsingPitAt(room, targetX, targetY);
             const TrapInstance* currentPit =
@@ -7058,6 +7410,92 @@ bool requestMultiplayerCombatMove(uint8_t direction)
     return submitMultiplayerCombatRequest(request);
 }
 
+bool requestMultiplayerElevationDescent(bool jump)
+{
+    if (!isMultiplayerExplorationActive() ||
+        runtime.type != MultiplayerActivityType::DUNGEON ||
+        static_cast<uint8_t>(moveDirection) >= 8) return false;
+    if (isMultiplayerCombatActive()) {
+        if (!isLocalPlayersMultiplayerTurn()) return false;
+        MultiplayerCombatActionRequestPayload request{};
+        request.action = jump ? MultiplayerCombatActionType::JUMP_DOWN
+                              : MultiplayerCombatActionType::CLIMB_DOWN;
+        request.direction = static_cast<uint8_t>(moveDirection);
+        return submitMultiplayerCombatRequest(request);
+    }
+    const PlayerID local = runtime.localPlayerID;
+    const uint16_t sequence = ++runtime.localMovementSequence;
+    if (multiplayerSession.isHost()) {
+        refreshHostParticipantCharacters();
+        uint8_t count = 0;
+        Entity* entities = getActiveMapEntities(count);
+        Entity* actor = entities ? getPlayerEntityByOwner(
+            entities, count, local) : nullptr;
+        if (!actor) return false;
+        const DirectionOffset step = directionOffsets[moveDirection];
+        const bool attempted = attemptExplicitElevationDescent(*actor,
+            dungeon.rooms[dungeon.currentRoom].map,
+            actor->x + step.dx, actor->y + step.dy, jump, false);
+        if (!attempted) return false;
+        checkAuthoritativeRoomCombat(local);
+        capturePlayersInLoadedDungeonRoom();
+        refreshHostParticipantCharacters();
+        runtime.participants[local].lastMoveSequence = sequence;
+        runtime.participants[local].hasMoveSequence = true;
+        sendAuthoritativePosition(local, sequence, moveDirection);
+        return true;
+    }
+    PlayerMoveRequestPayload request{};
+    request.activityID = runtime.activityID;
+    request.direction = static_cast<uint8_t>(moveDirection) +
+        static_cast<uint8_t>(jump ? 16 : 8);
+    request.clientMovementSequence = sequence;
+    uint8_t bytes[16]{};
+    size_t size = 0;
+    return encodePlayerMoveRequest(request, bytes, sizeof(bytes), size) &&
+        sendToHost(NetworkPacketType::PLAYER_MOVE_REQUEST, bytes, size,
+                   NETWORK_FLAG_NONE);
+}
+
+bool requestMultiplayerFlightAction(uint8_t action)
+{
+    if (!isMultiplayerExplorationActive() ||
+        runtime.type != MultiplayerActivityType::DUNGEON || action > 2)
+        return false;
+    if (isMultiplayerCombatActive()) {
+        if (!isLocalPlayersMultiplayerTurn()) return false;
+        MultiplayerCombatActionRequestPayload request{};
+        constexpr MultiplayerCombatActionType actions[] = {
+            MultiplayerCombatActionType::FLY_ASCEND,
+            MultiplayerCombatActionType::FLY_DESCEND,
+            MultiplayerCombatActionType::FLY_LAND
+        };
+        request.action = actions[action];
+        return submitMultiplayerCombatRequest(request);
+    }
+    const PlayerID local = runtime.localPlayerID;
+    const uint16_t sequence = ++runtime.localMovementSequence;
+    if (multiplayerSession.isHost()) {
+        Entity* actor = getActiveMapPlayer();
+        if (!actor || !(action == 2 ? landFlyingEntity(*actor, false) :
+            changeFlightAltitude(*actor, action == 0 ? 1 : -1, false)))
+            return false;
+        capturePlayersInLoadedDungeonRoom();
+        refreshHostParticipantCharacters();
+        sendAuthoritativePosition(local, sequence, moveDirection);
+        return true;
+    }
+    PlayerMoveRequestPayload request{};
+    request.activityID = runtime.activityID;
+    request.direction = static_cast<uint8_t>((action + 3) * 8);
+    request.clientMovementSequence = sequence;
+    uint8_t bytes[16]{};
+    size_t size = 0;
+    return encodePlayerMoveRequest(request, bytes, sizeof(bytes), size) &&
+        sendToHost(NetworkPacketType::PLAYER_MOVE_REQUEST, bytes, size,
+                   NETWORK_FLAG_NONE);
+}
+
 bool requestMultiplayerDoubleMove()
 {
     MultiplayerCombatActionRequestPayload request{};
@@ -7182,6 +7620,25 @@ bool requestMultiplayerExplorationAbility(
         return false;
     }
     return true;
+}
+
+bool requestMultiplayerTerrainGear(uint8_t action, int8_t x, int8_t y)
+{
+    if (action >= static_cast<uint8_t>(TerrainGearAction::Count) ||
+        getMultiplayerActivityType() != MultiplayerActivityType::DUNGEON)
+        return false;
+    const uint8_t roomID = getMultiplayerPlayerRoom(multiplayerSession.getLocalPlayerID());
+    if (!isMultiplayerCombatActive())
+        return requestMultiplayerExplorationAbility(
+            TERRAIN_GEAR_COMMAND_BASE + action, nullptr, x, y,
+            static_cast<uint8_t>(moveDirection), roomID);
+    MultiplayerCombatActionRequestPayload request{};
+    request.action = MultiplayerCombatActionType::TERRAIN_GEAR;
+    request.abilityID = TERRAIN_GEAR_COMMAND_BASE + action;
+    request.targetX = x;
+    request.targetY = y;
+    request.damageType = roomID;
+    return submitMultiplayerCombatRequest(request);
 }
 
 bool requestMultiplayerExplorationSearch(int8_t x, int8_t y)
@@ -7388,6 +7845,8 @@ void updateMultiplayerCombat(uint32_t now)
             Entity* actor = resolveVisibleCombatant(*current);
             if (actor != nullptr) {
                 slot.supernaturalProcessed = true;
+                tickMultiplayerFlight(*actor);
+                dropIncapacitatedFlight(*actor);
                 getValidGrabber(*actor);
                 uint8_t auraCount = 0;
                 Entity* auraEntities = getActiveMapEntities(auraCount);
@@ -7492,6 +7951,8 @@ void updateMultiplayerCombat(uint32_t now)
     Entity* monster = resolveVisibleCombatant(*current);
     if (monster != nullptr && !currentSlot.supernaturalProcessed) {
         currentSlot.supernaturalProcessed = true;
+        tickMultiplayerFlight(*monster);
+        dropIncapacitatedFlight(*monster);
         if (monster->monsterID == MONSTER_BASILISK) {
             Condition* cooldown = getCondition(monster->character,
                 CONDITION_BASILISK_GAZE_COOLDOWN);
@@ -7712,6 +8173,13 @@ void updateMultiplayerCombat(uint32_t now)
         !tryMonsterDetectPlayer(*monster, *target))
     {
         target = nullptr;
+    }
+    if (target && monster && !moveOnlyTurn &&
+        !currentSlot.standardActionUsed && prefersBullRush(*monster, *target)) {
+        auto rush = request;
+        rush.action = MultiplayerCombatActionType::CAST_ABILITY;
+        rush.abilityID = ABILITY_BULL_RUSH;
+        if (resolveMultiplayerAbility(rush)) return;
     }
     if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
         monster->monsterID == MONSTER_RUST_MONSTER) {
@@ -8105,10 +8573,10 @@ void updateMultiplayerCombat(uint32_t now)
                 (monster->character.health.currentHP * 2 <
                      monster->character.health.maxHP &&
                  cast(monster, ABILITY_INFLICT_SERIOUS_WOUNDS)) ||
-                (getEntityGridDistance(*monster, *target) > 1 &&
+                (getCombatDistanceTiles(*monster, *target) > 1 &&
                  !hasCondition(target->character, CONDITION_BANE) &&
                  cast(target, ABILITY_BANE))) return;
-            if (getEntityGridDistance(*monster,*target) > 1 &&
+            if (getCombatDistanceTiles(*monster,*target) > 1 &&
                 validateAbilityAt(*monster,target->x,target->y,
                     ABILITY_SOUND_BURST) == ABILITY_RESULT_SUCCESS) {
                 uint8_t count = 0;
@@ -8242,7 +8710,7 @@ void updateMultiplayerCombat(uint32_t now)
             !hasCondition(monster->character,CONDITION_DRIDER_WEB_COOLDOWN) &&
             canMonsterUseWeb(monster->turn) &&
             monster->character.magic.currentMP>=web->mpCost &&
-            getEntityGridDistance(*monster,*target)>=2 &&
+            getCombatDistanceTiles(*monster,*target)>=2 &&
             findUsefulMonsterWebTarget(*monster,*target,webX,webY)) {
             MultiplayerCombatActionRequestPayload webRequest=request;
             webRequest.abilityID=ABILITY_WEB;
@@ -8283,7 +8751,7 @@ void updateMultiplayerCombat(uint32_t now)
             }
         }
         if (cast(target,ABILITY_MAGIC_MISSILE)) return;
-        if (getEntityGridDistance(*monster,*target)>=2 &&
+        if (getCombatDistanceTiles(*monster,*target)>=2 &&
             resolveMultiplayerAttack(request,true)) return;
     }
     if (target != nullptr && monster != nullptr && !moveOnlyTurn &&
@@ -8537,32 +9005,21 @@ void updateMultiplayerCombat(uint32_t now)
             publishSharedGameplayMessage("Tarrasque uses Rush!",
                 SharedMessageCategory::COMBAT);
         }
-        uint8_t steps = static_cast<uint8_t>(
-            max(1, static_cast<int>(currentSlot.movementRemaining)));
-        while (steps-- > 0 && !canMonsterReachTarget(*monster, *target))
-        {
-            const int dx = target->x == monster->x ? 0
-                : target->x > monster->x ? 1 : -1;
-            const int dy = target->y == monster->y ? 0
-                : target->y > monster->y ? 1 : -1;
-            int nextX = monster->x + dx;
-            int nextY = monster->y;
-            if (!canMonsterMoveTo(monster, nextX, nextY))
-            {
-                nextX = monster->x;
-                nextY = monster->y + dy;
-            }
-            if (!canMonsterMoveTo(monster, nextX, nextY)) break;
-            markEntityFootprintDirty(*monster);
-            monster->x = static_cast<uint8_t>(nextX);
-            monster->y = static_cast<uint8_t>(nextY);
+        uint8_t steps = currentSlot.movementRemaining;
+        while (steps-- > 0 && monster->turn.movementRemaining > 0) {
+            if (!moveMonsterForCombatTarget(*monster, *target, !moveOnlyTurn))
+                break;
             moved = true;
-            triggerEntityWalkPose(*monster, MONSTER_WALK_POSE_DURATION_MS);
-            markEntityFootprintDirty(*monster);
         }
-        if (moved) {
-            currentSlot.moveActionUsed = true;
-            currentSlot.movementRemaining = 0;
+        currentSlot.moveActionUsed = currentSlot.moveActionUsed || moved;
+        currentSlot.movementRemaining = monster->turn.movementRemaining;
+        if (moved) multiplayerCombat->enemyTurnWatchdog.noteProgress(now);
+        if (moved && !moveOnlyTurn && !currentSlot.standardActionUsed &&
+            prefersBullRush(*monster, *target)) {
+            auto rush = request;
+            rush.action = MultiplayerCombatActionType::CAST_ABILITY;
+            rush.abilityID = ABILITY_BULL_RUSH;
+            if (resolveMultiplayerAbility(rush)) return;
         }
         if (!moveOnlyTurn && canMonsterReachTarget(*monster, *target))
             resolved = resolveMultiplayerAttack(request, false);

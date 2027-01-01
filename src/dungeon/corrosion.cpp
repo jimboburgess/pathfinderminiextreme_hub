@@ -2,8 +2,10 @@
 
 #include "characters/conditions.h"
 #include "data/entitytraits.h"
+#include "dungeon/elevationcombat.h"
 #include "dungeon/monstervariants.h"
 #include "map/activemap.h"
+#include "map/mapeffects.h"
 
 CorrosionResult tryRustAntennae(Entity& rustMonster, Entity& target,
     int attackRoll, int saveRoll, EquipmentSlot* affectedSlot) {
@@ -11,7 +13,7 @@ CorrosionResult tryRustAntennae(Entity& rustMonster, Entity& target,
         rustMonster.turn.standardActionUsed || !rustMonster.active ||
         !target.active || target.character.state != STATE_ALIVE ||
         rustMonster.character.team == target.character.team ||
-        getEntityGridDistance(rustMonster, target) != 1)
+        !canCombatMeleeReach(rustMonster, target, 1))
         return CORROSION_UNAVAILABLE;
     const EquipmentSlot priorities[] = {SLOT_ARMOR, SLOT_SHIELD,
         SLOT_MELEE_WEAPON, SLOT_RANGED_WEAPON};
@@ -34,9 +36,12 @@ CorrosionResult tryRustAntennae(Entity& rustMonster, Entity& target,
     const int attackBonus = getMonsterVariantBAB(*rustMonster.monster,
         rustMonster.monsterVariant) +
         getAbilityModifier(rustMonster.character, ABILITY_DEXTERITY) +
-        getConditionAttackModifier(rustMonster.character);
+        getConditionAttackModifier(rustMonster.character) +
+        getElevationAttackModifier(rustMonster, target);
     if (attackRoll == 1 || (attackRoll != 20 &&
-        attackRoll + attackBonus < getTouchArmorClass(target.character)))
+        attackRoll + attackBonus < getTouchArmorClass(target.character) +
+            getCoverArmorClassBonus(static_cast<CoverLevel>(
+                getElevationLedgeCover(rustMonster, target)))))
         return CORROSION_MISSED;
     if (saveRoll == 20 || (saveRoll != 1 &&
         saveRoll + getEntitySavingThrowBonus(target, SAVE_REFLEX) >=

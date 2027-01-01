@@ -7,11 +7,31 @@ const privateTest=process.argv.includes('--serve');
 const alertTest=process.argv.includes('--alert');
 const emergencyTest=process.argv.includes('--emergency');
 const progressTest=process.argv.includes('--progress');
+const adminTest=process.argv.includes('--admin');
+const adminMapTest=process.argv.includes('--admin-map');
+const adminCombatTest=process.argv.includes('--admin-combat');
+const adminMonsterTest=process.argv.includes('--admin-monsters');
 const fixture=process.argv[3]&&!process.argv[3].startsWith('--')&&!privateTest&&!interactTest&&!textTest?JSON.parse(fs.readFileSync(process.argv[3],'utf8')):null;
 const expectedPixels=process.argv[4]&&!process.argv[4].startsWith('--')?fs.readFileSync(process.argv[4]):null;
 let now=0,nextTimer=1,lastPixels,socket,characterExists=false,socketCount=0,failOpens=0,browserStateRequests=0,stallPlay=false;
 let failEmergency=false;
 let progressionStage=0;
+let adminGranted=true,adminGold=75,adminLevel=4,adminXp=9000,adminItems=[];
+let mapPlayerX=3,mapPlayerY=3,mapMonsterX=6,mapMonsterY=6,mapDrop=null;
+let combatTurn=1,combatActor='m:0:1',combatActive=true;
+const fakeAdminCombat=()=>({active:combatActive,party_id:'solo:1',party_world:0,encounter:77,turn:combatTurn,round:2,phase:2,current_index:combatActor==='m:0:1'?0:1,
+  actor_id:combatActor,turn_owner:combatActor==='m:0:1'?'server AI':'controller 1',turn_started_at:100,elapsed_ms:900,
+  actor_monster:combatActor==='m:0:1',watchdog_armed:combatActor==='m:0:1',watchdog_timeout_ms:3000,
+  watchdog_hard_limit_ms:20000,watchdog_active_ms:800,last_watchdog_at:0,last_watchdog_reason:'',
+  can_complete:false,inconsistent:false,warning:'',order:[
+    {entity_id:'m:0:1',name:'Lesser Gray Ooze',room:0,x:6,y:6,hp:5,max_hp:5,monster:true,defeated:false,disconnected:false,unable_to_act:false,conditions:''},
+    {entity_id:'p:1',name:'Hero',room:0,x:3,y:3,hp:12,max_hp:30,monster:false,defeated:false,disconnected:false,unable_to_act:false,conditions:''}],
+  events:[{at:100,kind:'turn_start',actor:'m:0:1',detail:'actor became current'}]});
+const fakeAdminMap=()=>({room:0,actor_room:0,actor_x:mapPlayerX,actor_y:mapPlayerY,width:15,height:14,encounter_level:10,rooms:[0],
+  tiles:Array(210).fill(2),flags:Array(210).fill(1),entities:[
+    {index:0,x:mapPlayerX,y:mapPlayerY,width:1,height:1,controller:1,monster_id:0,item_id:0,quantity:0,kind:'player',name:'Hero',admin_placed:false},
+    {index:1,x:mapMonsterX,y:mapMonsterY,width:2,height:2,controller:255,monster_id:54,item_id:0,quantity:0,kind:'monster',name:'Owlbear',entity_id:'m:0:1:13',alive:true,admin_placed:false},
+    ...(mapDrop?[mapDrop]:[])]});
 const retryTest=process.argv.includes("--retry");
 function element(id){return elements[id]??={value:'',style:{},disabled:false,tagName:'DIV',clientWidth:1200,
   children:[],scrollTop:0,scrollHeight:0,clientHeight:120,innerHTML:'',
@@ -21,6 +41,10 @@ if(privateTest)element('connect').dataset={authMode:'serve'};
 element('secret').value='a'.repeat(64);element('secret').required=true;element('name').value='Tester';
 const controlButtons=['ccw','encoder','cw','a','b'].map(action=>element('control-'+action));
 element('controls').querySelectorAll=()=>controlButtons;
+const adminButtons=['hp','mp','gold'].map(field=>{const button=element('admin-'+field+'-button');button.dataset={adminField:field};return button;});
+const adminValueButtons=['level','xp','str','dex','con','int','wis','cha'].map(field=>{const button=element('admin-'+field+'-button');button.dataset={adminValue:field};return button;});
+element('developer-console').querySelectorAll=selector=>adminTest?(selector==='[data-admin-value]'?adminValueButtons:adminButtons):[];
+element('developer-console').hidden=true;
 const canvas=element('display');canvas.width=canvas.height=240;canvas.tagName='CANVAS';
 element('disconnect-overlay').hidden=true;
 element('messages').children=[{className:'empty',textContent:'Game messages will appear here.'}];
@@ -42,6 +66,49 @@ class Socket {
   constructor(url){++socketCount;this.url=url;socket=this;this.readyState=1;this.stall=false;queueMicrotask(()=>{if(failOpens>0){--failOpens;this.onerror?.();}else this.onopen?.();});}
   send(text){const request=JSON.parse(text);sent.push({...request,at:now});if((this.stall&&request.type!=='emergency_exit')||(failEmergency&&request.type==='emergency_exit')||(stallPlay&&request.type==='play')){this.blocked=request;return;}this.respond(request);}
   respond(request){let data={};
+    if(adminTest&&request.type.startsWith('admin_')&&request.type!=='admin_access'&&!adminGranted){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({v:1,id:request.id,ok:false,error:{code:'Forbidden'}})}));return;}
+    if(request.type==='admin_access')data={enabled:adminTest&&adminGranted};
+    if(request.type==='admin_roster')data={parties:[{id:'solo:1',players:[{controller:1,name:'Hero'}]}]};
+    if(request.type==='admin_catalog')data={offset:request.offset,next:null,items:[{item_id:49,name:'Longsword',description:'A standard sword.',stackable:false}]};
+    if(request.type==='admin_monster_catalog')data={offset:request.offset,next:null,monsters:[
+      {monster_id:54,name:'Owlbear',theme_id:4,theme:'Monster-Infested Caverns',min_level:5,cr:7,role:2,width:2,height:2,variants:[0,1,2,3]},
+      {monster_id:1,name:'Goblin',theme_id:1,theme:'Goblinoid Warrens',min_level:1,cr:2,role:0,width:1,height:1,variants:[0,1,2,3]}]};
+    if(request.type==='admin_monster_action'){
+      if(request.operation==='start')combatActive=true;
+      data={created:request.operation.startsWith('spawn')?
+      [{entity_id:'m:0:2:14',name:'Owlbear',room:0,x:request.x,y:request.y}]:[],
+      removed:request.operation==='remove'?{entity_id:request.entity_id,name:'Owlbear',room:0,x:6,y:6}:null,
+      encounter_active:combatActive};
+    }
+    if(request.type==='admin_map')data={map:fakeAdminMap()};
+    if(request.type==='admin_combat')data={combat:fakeAdminCombat()};
+    if(request.type==='admin_combat_monster')data={monster:{name:'Lesser Gray Ooze',entity_id:'m:0:1',monster_id:38,
+      ai_state:1,x:6,y:6,target_id:'p:1',target_x:3,target_y:3,distance:3,aware:false,
+      target_detected:false,target_valid:true,line_of_sight:true,path_available:true,detection_range:6,
+      movement:3,standard_available:true,can_act:true,conditions:'',attacks:'Pseudopod',spells:'',
+      last_attempt:'run monster script',last_result:'no valid action'}};
+    if(request.type==='admin_combat_action'){
+      if(request.action==='force_end'){combatTurn++;combatActor=combatActor==='m:0:1'?'p:1':'m:0:1';}
+      data={combat:fakeAdminCombat()};
+    }
+    if(request.type==='admin_map_action'){
+      if(request.operation==='player_move'){mapPlayerX=request.x;mapPlayerY=request.y;}
+      if(request.operation==='monster_move'){mapMonsterX=request.x;mapMonsterY=request.y;}
+      if(request.operation==='item_place')mapDrop={index:2,x:request.x,y:request.y,width:1,height:1,controller:255,
+        monster_id:0,item_id:request.item_id,quantity:request.quantity,kind:'item',name:'Longsword',admin_placed:true};
+      if(request.operation==='item_remove')mapDrop=null;
+      data={map:fakeAdminMap()};
+    }
+    if(request.type==='admin_mutate'){
+      if(request.operation==='level'){adminLevel=request.value;adminXp=15000;}
+      if(request.operation==='xp')adminXp=request.value;
+      if(request.operation==='item_add')adminItems=[{slot:0,item_id:request.value,quantity:request.quantity,enhancement:0,properties:0,name:'Longsword',description:'A standard sword.',stackable:false}];
+    }
+    if(request.type==='admin_character'||request.type==='admin_set'||request.type==='admin_mutate'){
+      if(request.type==='admin_set'&&request.field==='gold')adminGold=request.value;
+      data={character:{controller:1,name:'Hero',class:'Fighter',level:adminLevel,hp:12,max_hp:30,mp:5,max_mp:10,total_xp:adminXp,next_level_xp:adminLevel===4?15000:23000,gold:adminGold,
+        base_abilities:[16,14,13,10,12,8],derived:{bab:adminLevel,fortitude:4,reflex:2,will:1,melee_attack:7,ranged_attack:5,ac:16},inventory:adminItems,equipment:[]}};
+    }
     if(privateTest&&request.type==='reconnect'&&!characterExists){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({v:1,id:request.id,ok:false,error:{code:'NoCharacter'}})}));return;}
     if(request.type==='join'){characterExists=true;data=privateTest?{}:{reconnect_token:'b'.repeat(64)};}
     if(request.type==='leave')characterExists=false;
@@ -127,6 +194,99 @@ async function main(){
   assert.equal(lastPixels.length,230400);
   assert.match(element('character-panel').innerHTML,/Aric/);assert.match(element('character-panel').innerHTML,/31\/38/);assert.match(element('character-panel').innerHTML,/Move remaining/);assert.match(element('character-panel').innerHTML,/>4</);
   assert.match(element('character-panel').innerHTML,/\+1 Longsword/);assert.match(element('character-panel').innerHTML,/Chainmail/);
+  if(adminTest){
+    assert.equal(element('developer-console').hidden,false,'server grant reveals console');
+    await advance(3200);
+    assert.match(element('admin-target').innerHTML,/Hero/);
+    assert.match(element('admin-character').textContent,/Gold 75 GP/);
+    element('admin-gold').value='250';const edit=adminButtons[2].onclick();await advance(100);await edit;
+    assert(sent.some(r=>r.type==='admin_set'&&r.field==='gold'&&r.value===250),'browser sends bounded gold edit');
+    assert.match(element('admin-character').textContent,/Gold 250 GP/);
+    assert.match(element('admin-next-xp').textContent,/15,000/,'cumulative next-level threshold is visible');
+    assert.match(element('admin-catalog').innerHTML,/Longsword/,'catalog picker populated from server');
+    element('admin-level').value='5';const levelEdit=adminValueButtons[0].onclick();await advance(100);await levelEdit;
+    assert(sent.some(r=>r.type==='admin_mutate'&&r.operation==='level'&&r.value===5),'browser sends level mutation');
+    assert.match(element('admin-character').textContent,/Lv 5/);
+    element('admin-catalog').value='49';element('admin-add-quantity').value='1';
+    const itemEdit=element('admin-add-item').onclick();await advance(100);await itemEdit;
+    assert(sent.some(r=>r.type==='admin_mutate'&&r.operation==='item_add'&&r.value===49),'browser sends item mutation');
+    assert.match(element('admin-inventory').innerHTML,/Longsword/);
+    if(adminMapTest){
+      const opened=element('admin-tab-map').onclick();await advance(100);await opened;
+      assert.equal(element('admin-map-tab').hidden,false,'map tab opens');
+      assert.match(element('admin-map-heading').textContent,/15 x 14/,'real room dimensions shown');
+      assert.equal((element('admin-map-grid').innerHTML.match(/role="gridcell"/g)||[]).length,210,'all tiles rendered');
+      element('admin-map-grid').onclick({target:{closest:()=>({dataset:{x:'4',y:'4'}})}});
+      assert.match(element('admin-map-inspector').innerHTML,/X 4, Y 4/,'authoritative tile inspection');
+      const teleported=element('admin-map-teleport').onclick();await advance(100);await teleported;
+      assert(sent.some(r=>r.type==='admin_map_action'&&r.operation==='player_move'&&r.x===4&&r.y===4&&r.from_x===3),
+        'browser sends player teleport with old coordinates');
+      element('admin-map-grid').onclick({target:{closest:()=>({dataset:{x:'8',y:'8'}})}});
+      element('admin-map-entity').value='1';const moved=element('admin-map-move-monster').onclick();await advance(100);await moved;
+      assert(sent.some(r=>r.type==='admin_map_action'&&r.operation==='monster_move'&&r.index===1&&r.x===8),
+        'browser sends exact monster identity');
+      element('admin-map-catalog').value='49';element('admin-map-quantity').value='1';
+      element('admin-map-grid').onclick({target:{closest:()=>({dataset:{x:'5',y:'5'}})}});
+      const placed=element('admin-map-place-item').onclick();await advance(100);await placed;
+      assert.match(element('admin-map-inspector').innerHTML,/Longsword/,'placed floor item inspected');
+      element('admin-map-entity').value='2';const removed=element('admin-map-remove-item').onclick();await advance(100);await removed;
+      assert(sent.some(r=>r.type==='admin_map_action'&&r.operation==='item_remove'&&r.index===2),
+        'browser removes selected console item');
+    }
+    if(adminCombatTest){
+      const opened=element('admin-tab-combat').onclick();await advance(100);await opened;
+      assert.equal(element('admin-combat-tab').hidden,false,'combat tab opens');
+      assert.match(element('admin-combat-summary').textContent,/Encounter 77/);
+      assert.match(element('admin-combat-order').innerHTML,/Lesser Gray Ooze/);
+      assert.match(element('admin-combat-watchdog').textContent,/3000 ms/);
+      element('admin-combat-monster').value='m:0:1';
+      const inspected=element('admin-combat-monster').onchange();await advance(100);await inspected;
+      assert.match(element('admin-combat-ai').textContent,/aware false/);
+      const forced=element('admin-combat-force').onclick();await advance(100);await forced;
+      assert(sent.some(r=>r.type==='admin_combat_action'&&r.action==='force_end'&&r.encounter===77&&
+        r.turn===1&&r.actor_id==='m:0:1'&&!r.confirmed),'monster turn uses stale-safe token');
+      const playerForced=element('admin-combat-force').onclick();await advance(100);await playerForced;
+      assert(sent.some(r=>r.type==='admin_combat_action'&&r.action==='force_end'&&r.actor_id==='p:1'&&r.confirmed),
+        'player turn submits explicit confirmation');
+      const refreshed=element('admin-combat-resync').onclick();await advance(100);await refreshed;
+      assert(sent.some(r=>r.type==='admin_combat_action'&&r.action==='resync'),'client resync command sent');
+    }
+    if(adminMonsterTest){
+      combatActive=false;
+      const opened=element('admin-tab-monsters').onclick();await advance(100);await opened;
+      assert.equal(element('admin-monsters-tab').hidden,false,'monster tab opens');
+      assert.match(element('admin-monster-list').innerHTML,/Owlbear/,'server catalog is rendered');
+      element('admin-monster-search').value='goblin';element('admin-monster-search').oninput();
+      assert.match(element('admin-monster-list').innerHTML,/Goblin/,'catalog search filters by name');
+      assert.doesNotMatch(element('admin-monster-list').innerHTML,/Owlbear/,'search excludes other monsters');
+      element('admin-monster-search').value='';element('admin-monster-search').oninput();
+      element('admin-monster-theme').value='4';element('admin-monster-theme').onchange();
+      assert.doesNotMatch(element('admin-monster-list').innerHTML,/Goblin/,'theme filter uses registry metadata');
+      element('admin-monster-theme').value='';element('admin-monster-theme').onchange();
+      assert.equal((element('admin-monster-grid').innerHTML.match(/role="gridcell"/g)||[]).length,210,
+        'authoritative room tiles are rendered for spawning');
+      element('admin-monster-list').value='54';element('admin-monster-list').onchange();
+      assert.match(element('admin-monster-details').textContent,/2×2/,'footprint metadata visible');
+      element('admin-monster-variant').value='1';element('admin-monster-quantity').value='2';
+      element('admin-monster-grid').onclick({target:{closest:()=>({dataset:{x:'8',y:'8'}})}});
+      const spawned=element('admin-monster-spawn').onclick();await advance(100);await spawned;
+      assert(sent.some(r=>r.type==='admin_monster_action'&&r.operation==='spawn'&&r.monster_id===54&&
+        r.variant===1&&r.quantity===2&&r.x===8&&r.y===8),'group spawn carries selected registry ID and tile');
+      element('admin-monster-existing').value='m:0:1:13';
+      const removed=element('admin-monster-remove').onclick();await advance(100);await removed;
+      assert(sent.some(r=>r.type==='admin_monster_action'&&r.operation==='remove'&&
+        r.entity_id==='m:0:1:13'),'removal uses stable instance ID');
+      const started=element('admin-monster-start').onclick();await advance(100);await started;
+      assert(sent.some(r=>r.type==='admin_monster_action'&&r.operation==='start'&&
+        r.entity_ids.includes('m:0:1:13')),'start sends authoritative room monster selection');
+      const joined=element('admin-monster-join').onclick();await advance(100);await joined;
+      assert(sent.some(r=>r.type==='admin_monster_action'&&r.operation==='spawn_join'),
+        'active encounter uses the reinforcement operation');
+    }
+    adminGranted=false;await advance(3100);
+    assert.equal(element('developer-console').hidden,true,'revoked grant hides panel');
+    console.log('Developer Console: server grant, roster, progression, catalog, inventory and revocation UI passed.');return;
+  }
   if(progressTest){
     const panel=()=>element('character-panel').innerHTML;
     assert.match(panel(),/XP<\/dt><dd>14,900 \/ 15,000/);
@@ -240,6 +400,8 @@ async function main(){
     console.log('Automatic reconnect: deterministic first retry, ownership recovery, no Join replay and no duplicate-tab reconnect fight passed.');
   }
   if(privateTest){
+    assert.equal(element('developer-console').hidden,true,'ordinary authenticated user sees no console');
+    assert(!sent.some(r=>r.type==='admin_roster'||r.type==='admin_character'||r.type==='admin_set'),'ordinary browser sends no privileged requests');
     assert.equal(socket.url,'wss://game.test.ts.net/');assert.equal(element('secret').required,false);assert.equal(element('secret').closest().hidden,true);
     assert(sent.filter(r=>r.type==='authenticate').every(r=>!('secret' in r)&&!('identity' in r)));
     assert(sent.filter(r=>r.type==='reconnect').every(r=>!('token' in r)&&!('player_id' in r)));

@@ -8,6 +8,8 @@
 //
 
 #include "dungeon.h"
+#include "elevation.h"
+#include "elevationmovement.h"
 #ifdef PFME_NATIVE_CONTROLLER_CONTEXT
 #include "forest/forest.h"
 #endif
@@ -20,14 +22,17 @@
 #include "numbertilepuzzle.h"
 #include "mimic.h"
 #include "data/entityspawn.h"
+#include "dungeon/flight.h"
 #include "data/game.h"
 #include "combat.h"
+#include "aberrationabilities.h"
 #include "graphics/display.h"
 #include "graphics/messagelog.h"
 #include "town/merchant_demand.h"
 #include "map/awareness.h"
 #include "map/mapeffects.h"
 #include "map/interaction.h"
+#include "map/worlditems.h"
 #include "input/inventorymenu.h"
 #include "input/menu.h"
 #include "multiplayer/multiplayer_activity.h"
@@ -465,6 +470,67 @@ bool inflateRoomEntities(Dungeon& dungeon, const DungeonRoomRuntime& runtime)
     return true;
 }
 
+bool canPlaceRoomMonster(const DungeonRoom& room, const Entity& entity, int x, int y)
+{
+    const int width = getEntityTileWidth(entity), height = getEntityTileHeight(entity);
+    if (x < 1 || y < 1 || x + width >= ROOM_WIDTH || y + height >= ROOM_HEIGHT)
+        return false;
+    if (!hasElevationFootprintSupport(room.map, x, y, width, height))
+        return false;
+    for (int dy = 0; dy < height; ++dy)
+        for (int dx = 0; dx < width; ++dx) {
+            const int px = x + dx, py = y + dy;
+            if (!isDungeonFloorTerrain(room.map.tiles[py][px]) ||
+                isTerrainGap(room, px, py)) return false;
+            for (uint8_t i = 0; i < room.connectionCount && i < MAX_ROOM_CONNECTIONS; ++i) {
+                const auto& door = room.connections[i];
+                const auto offset = directionOffsets[(door.direction + 4) % 8];
+                if (px == door.x + offset.dx && py == door.y + offset.dy) return false;
+            }
+        }
+    return true;
+}
+
+static void fitElevatedRoomMonsters(Dungeon& dungeon, DungeonRoom& room)
+{
+    bool elevated = false;
+    for (const auto& row : room.map.elevation)
+        for (uint8_t tile : row)
+            if (tile) elevated = true;
+    if (!elevated) return;
+
+    for (uint8_t i = 0; i < dungeon.entityCount; ++i) {
+        Entity& monster = dungeon.entities[i];
+        if (!monster.active || monster.type != ENTITY_MONSTER || !monster.monster)
+            continue;
+        const int width = getEntityTileWidth(monster), height = getEntityTileHeight(monster);
+        const int preference = monster.monster->script == SCRIPT_RANGED ? 1 :
+            monster.character.creatureType == CREATURE_OOZE ? -1 : 0;
+        int bestScore = -32768, bestX = monster.x, bestY = monster.y;
+        for (int y = 1; y < ROOM_HEIGHT - height; ++y)
+            for (int x = 1; x < ROOM_WIDTH - width; ++x) {
+                const int distance = abs(x - int(monster.x)) + abs(y - int(monster.y));
+                ElevationTile tile;
+                getTileElevation(room.map, x, y, tile);
+                const int score = preference * int(tile.level) * 3 -
+                    distance - (distance > 3 ? 30 : 0);
+                if (score <= bestScore || !canPlaceRoomMonster(room, monster, x, y))
+                    continue;
+                bool occupied = false;
+                for (uint8_t j = 0; j < dungeon.entityCount && !occupied; ++j)
+                    if (j != i && dungeon.entities[j].active)
+                        for (int dy = 0; dy < height; ++dy)
+                            for (int dx = 0; dx < width; ++dx)
+                                if (entityOccupiesTile(dungeon.entities[j], x + dx, y + dy))
+                                    occupied = true;
+                if (!occupied) { bestScore = score; bestX = x; bestY = y; }
+            }
+        monster.x = static_cast<uint8_t>(bestX);
+        monster.y = static_cast<uint8_t>(bestY);
+        fitFlightToRoom(monster, room.map);
+    }
+}
+
 void initializeRoomEntities(
     Dungeon& dungeon,
     DungeonRoom& room,
@@ -657,6 +723,7 @@ void initializeRoomEntities(
             static_cast<uint8_t>(room.npcSpawn.y));
     }
 
+    fitElevatedRoomMonsters(dungeon, room);
     runtime.initialized = true;
 }
 
@@ -693,7 +760,7 @@ bool findSafePlayerEntry(
     {
         for (uint8_t x = 0; x < ROOM_WIDTH; x++)
         {
-            if (room.map.tiles[y][x] != TILE_FLOOR ||
+            if (room.map.tiles[y][x] != TILE_FLOOR || isTerrainGap(room, x, y) ||
                 getEntityAt(
                     dungeon.entities,
                     dungeon.entityCount,
@@ -837,10 +904,12 @@ void enterDungeon()
 
 void generateDungeon(
     Dungeon& dungeon,
-    DungeonPuzzleGenerationStatistics* puzzleStatistics)
+    DungeonPuzzleGenerationStatistics* puzzleStatistics,
+    ElevationGenerationStatistics* elevationStatistics)
 {
     if (puzzleStatistics != nullptr)
         *puzzleStatistics = DungeonPuzzleGenerationStatistics{};
+    if (elevationStatistics) *elevationStatistics = ElevationGenerationStatistics{};
     resetDungeonRun(dungeon);
     dungeon.currentRoom = 0;
 
@@ -1020,6 +1089,13 @@ void generateDungeon(
     }
 
     selectDungeonMimicDisguise(dungeon);
+    // Apply heights after geometry, puzzle dispatch, furniture and traps.
+    // This seed is consumed after existing content rolls to preserve their order.
+    const uint32_t elevationSeed = static_cast<uint32_t>(random(0x7fffffffL));
+    for (uint8_t i = 1; i < dungeon.roomCount; ++i)
+        generateRoomElevation(dungeon.rooms[i], elevationSeed ^ (0x9e3779b9u * i),
+                              elevationStatistics);
+    populateDungeonSecrets(dungeon, elevationSeed ^ 0xd8ec2a5fu);
     dungeon.runActive = true;
     dumpDungeonTopology(dungeon);
 
@@ -1112,6 +1188,7 @@ bool loadRoom(Dungeon& dungeon, RoomEntry entry)
         return false;
     }
 
+    clearAllElevationTraversal();
     clearMapEffects();
     clearActiveDungeonEntities(dungeon);
     dungeon.entities = dungeon.activeDungeonEntities;
@@ -1151,7 +1228,7 @@ bool loadRoom(Dungeon& dungeon, RoomEntry entry)
     // A surviving monster may have moved onto a doorway before the player
     // fled. Resume at the requested entrance when it is free, otherwise use
     // the nearest connected floor tile instead of overlapping an entity.
-    if (room.map.tiles[entryY][entryX] != TILE_FLOOR ||
+    if (room.map.tiles[entryY][entryX] != TILE_FLOOR || isTerrainGap(room, entryX, entryY) ||
         getEntityAt(
             dungeon.entities,
             dungeon.entityCount,
@@ -1180,6 +1257,7 @@ bool loadRoom(Dungeon& dungeon, RoomEntry entry)
 
     playerEntity->x = entryX;
     playerEntity->y = entryY;
+    fitFlightToRoom(*playerEntity, room.map);
 
     room.discovered = true;
     dungeon.loadedRoom = targetRoom;
@@ -1214,6 +1292,7 @@ void resetDungeonRun(Dungeon& dungeon)
     // An ordinary participant cannot discard the shared adventure.
     if(pfme::runtime::nativeRoomsActive() && dungeon.runActive)return;
 #endif
+    clearAllElevationTraversal();
     dungeon.runActive = false;
     dungeon.mimicGenerated = false;
     dungeon.entities = nullptr;
@@ -1260,6 +1339,9 @@ void resetDungeonRun(Dungeon& dungeon)
         dungeon.rooms[roomIndex].puzzleType = PUZZLE_NONE;
         dungeon.rooms[roomIndex].encounterTheme = ENCOUNTER_NONE;
         dungeon.rooms[roomIndex].puzzleBypassed = false;
+        clearRoomElevation(dungeon.rooms[roomIndex].map);
+        dungeon.rooms[roomIndex].secret = RoomSecret{};
+        for (auto& gear : dungeon.rooms[roomIndex].terrainGear) gear = TerrainGear{};
         dungeon.rooms[roomIndex].bellPuzzle = BellPuzzleState{};
         dungeon.rooms[roomIndex].numberPuzzle = NumberTilePuzzleState{};
         dungeon.rooms[roomIndex].brazierPuzzle = BrazierPuzzleState{};
@@ -1286,6 +1368,11 @@ void updateCurrentDungeonRoomCompletion(Dungeon& dungeon)
 {
     if (!dungeon.runActive || dungeon.loadedRoom >= dungeon.roomCount)
         return;
+#ifdef PFME_NATIVE_CONTROLLER_CONTEXT
+    if(pfme::runtime::nativeRoomsActive() &&
+       pfme::runtime::nativeAdminRoomCompletionSuppressed(dungeon.loadedRoom))
+        return;
+#endif
 
     updateRoomCompletion(dungeon, dungeon.loadedRoom);
 }
@@ -1325,7 +1412,8 @@ namespace pfme { namespace runtime {
 namespace {
 // One authoritative resident collection per room, not per player. Addresses
 // remain stable across view selection. Only actual travel moves an actor.
-struct ResidentRoom { Entity entities[MAX_ENTITIES]{};uint8_t count=0;bool ready=false; };
+struct ResidentRoom { Entity entities[MAX_ENTITIES]{};uint8_t count=0;bool ready=false;
+    bool adminCompletionSuppressed=false; };
 ResidentRoom partyResidentRooms[NATIVE_WORLD_CAPACITY][MAX_ROOMS];
 #define residentRooms partyResidentRooms[nativeWorldIndex()]
 struct ObserverEntity {
@@ -1448,6 +1536,223 @@ void bindNativeRoom(Dungeon& world,PlayerID id) {
     }
     else { world.entities=nullptr;world.entityCount=0;world.loadedRoom=NO_ROOM; }
 }
+const Entity* nativeAdminRoomEntities(uint8_t room,uint8_t& count) {
+    count=0;
+    if(room>=MAX_ROOMS||!residentRooms[room].ready)return nullptr;
+    count=residentRooms[room].count;
+    return residentRooms[room].entities;
+}
+bool nativeAdminRoomCompletionSuppressed(uint8_t room){
+    return room<MAX_ROOMS&&residentRooms[room].ready&&
+        residentRooms[room].adminCompletionSuppressed;
+}
+namespace {
+bool adminTileFree(const Dungeon& world,uint8_t room,const Entity* except,
+                   uint8_t x,uint8_t y,uint8_t width=1,uint8_t height=1) {
+    if(room>=world.roomCount||!residentRooms[room].ready||
+       x+width>ROOM_WIDTH||y+height>ROOM_HEIGHT)return false;
+    const auto& map=world.rooms[room];const auto& occupants=residentRooms[room];
+    for(unsigned dy=0;dy<height;++dy)for(unsigned dx=0;dx<width;++dx){
+        const int tx=x+dx,ty=y+dy;
+        const TileType tile=map.map.tiles[ty][tx];
+        if((tile!=TILE_FLOOR&&tile!=TILE_RUBBLE&&tile!=TILE_BARREL_DEBRIS)||
+           isHealingFountainTile(map,tx,ty)||getTrapAt(map,tx,ty)||
+           getDungeonFurnitureAt(map,tx,ty))return false;
+        for(unsigned i=0;i<occupants.count;++i){const Entity& occupant=occupants.entities[i];
+            if(&occupant!=except&&occupant.active&&entityOccupiesTile(occupant,tx,ty))return false;
+        }
+    }
+    return true;
+}
+}
+bool nativeAdminMovePlayer(Dungeon& world,PlayerID id,uint8_t fromRoom,uint8_t fromX,uint8_t fromY,
+                           uint8_t room,uint8_t x,uint8_t y,std::string& error){
+    if(combat.active){error="CombatBusy";return false;}
+    Entity* actor=nativeActor(id);
+    if(!actor||actor->type!=ENTITY_PLAYER||actorRooms[id]>=world.roomCount||
+       !world.runActive){error="CharacterUnavailable";return false;}
+    if(actorRooms[id]!=fromRoom||actor->x!=fromX||actor->y!=fromY){error="StaleEntity";return false;}
+    if(!adminTileFree(world,room,room==actorRooms[id]?actor:nullptr,x,y)){
+        error="BlockedTileOrRoom";return false;
+    }
+    const auto cohesion=nativeCohesionDecision(world,id,room);
+    if(!cohesion.allowed){error="PartyRoomConflict";return false;}
+    const uint8_t oldRoom=actorRooms[id];const uint8_t oldX=actor->x,oldY=actor->y;
+    if(room!=oldRoom){
+        auto& destination=residentRooms[room];
+        Entity* slot=findFreeEntity(destination.entities,destination.count);
+        if(!slot){if(destination.count>=MAX_ENTITIES){error="RoomFull";return false;}
+            slot=&destination.entities[destination.count++];}
+        saveNativeRoomView(world);
+        *slot=*actor;actor->active=false;slot->x=x;slot->y=y;
+        actors[id]=slot;actorRooms[id]=room;
+        partyAnchorRooms[nativeWorldIndex()]=cohesion.nextAnchor;
+        bindRoom(world,room);world.rooms[room].discovered=true;
+        closeInventoryMenu();clearInteractionEntityReferences();closeMenu();
+        resetAwarenessTimer();
+    }else{actor->x=x;actor->y=y;}
+    markTileDirty(oldX,oldY);markTileDirty(x,y);
+    return true;
+}
+bool nativeAdminMoveMonster(Dungeon& world,uint8_t room,uint8_t index,MonsterID expected,
+                            uint8_t fromX,uint8_t fromY,uint8_t x,uint8_t y,std::string& error){
+    if(combat.active){error="CombatBusy";return false;}
+    if(room>=world.roomCount||!residentRooms[room].ready||index>=residentRooms[room].count){
+        error="RoomUnavailable";return false;}
+    Entity& monster=residentRooms[room].entities[index];
+    if(!monster.active||monster.type!=ENTITY_MONSTER||monster.monsterID!=expected||
+       monster.x!=fromX||monster.y!=fromY){error="StaleEntity";return false;}
+    if(!adminTileFree(world,room,&monster,x,y,getEntityTileWidth(monster),getEntityTileHeight(monster))){
+        error="BlockedTileOrRoom";return false;}
+    markTileDirty(monster.x,monster.y);monster.x=x;monster.y=y;markTileDirty(x,y);
+    return true;
+}
+bool nativeAdminPlaceItem(Dungeon& world,uint8_t room,uint8_t x,uint8_t y,
+                          ItemID item,uint8_t quantity,uint8_t& index,std::string& error){
+    if(combat.active){error="CombatBusy";return false;}
+    const Item* definition=getItem(item);
+    if(!definition||item==ITEM_NONE||!isValidItemInstance(makeItemInstance(item))||
+       quantity==0||(quantity>1&&!definition->stackable)){error="InvalidItem";return false;}
+    if(!adminTileFree(world,room,nullptr,x,y)){error="BlockedTileOrRoom";return false;}
+    auto& destination=residentRooms[room];
+    Entity* drop=spawnEntity(destination.entities,destination.count,ENTITY_LOOT,x,y);
+    if(!drop){error="RoomFull";return false;}
+    drop->loot.generated=true;drop->loot.itemCount=1;
+    drop->loot.slots[0]={makeItemInstance(item),quantity};drop->adminPlaced=true;
+    index=static_cast<uint8_t>(drop-destination.entities);
+    if(world.loadedRoom==room)world.entityCount=destination.count;
+    markTileDirty(x,y);return true;
+}
+bool nativeAdminRemoveItem(Dungeon& world,uint8_t room,uint8_t index,ItemID expected,
+                           uint8_t x,uint8_t y,std::string& error){
+    if(combat.active){error="CombatBusy";return false;}
+    if(room>=world.roomCount||!residentRooms[room].ready||index>=residentRooms[room].count){
+        error="RoomUnavailable";return false;}
+    Entity& drop=residentRooms[room].entities[index];
+    const InventorySlot* slot=getDroppedWorldItem(drop);
+    if(!drop.adminPlaced||!slot||slot->item.itemID!=expected||drop.x!=x||drop.y!=y){
+        error="StaleEntity";return false;}
+    drop=Entity{};markTileDirty(x,y);return true;
+}
+bool nativeAdminSpawnMonsters(Dungeon& world,uint8_t room,uint8_t x,uint8_t y,
+    MonsterID id,MonsterVariant variant,uint8_t quantity,bool join,
+    std::vector<Entity*>& created,std::string& error){
+    created.clear();
+    if(room>=world.roomCount||!residentRooms[room].ready||!world.runActive){
+        error="RoomUnavailable";return false;
+    }
+    if(world.rooms[room].type==ROOM_ENTRANCE){error="SafeEntrance";return false;}
+    if((combat.active&&!join)||(!combat.active&&join)){
+        error="EncounterStateChanged";return false;
+    }
+    if(join&&(!adminCombatRosterChangeSafe()||
+        combat.combatantCount+quantity>MAX_COMBATANTS)){
+        error="ResolutionPending";return false;
+    }
+    const Monster* definition=getMonster(id);
+    if(quantity<1||quantity>5||!definition||definition->hitDice==0||
+       !monsterVariantEligible(id,variant,world.encounterLevel)){
+        error="InvalidMonsterOrVariant";return false;
+    }
+    Entity prototype{};
+    if(!initializeMonsterDefinitionState(prototype,id,variant)){
+        error="InvalidMonsterOrVariant";return false;
+    }
+    const uint8_t width=getEntityTileWidth(prototype);
+    const uint8_t height=getEntityTileHeight(prototype);
+    if(!adminTileFree(world,room,nullptr,x,y,width,height)){
+        error="BlockedTileOrRoom";return false;
+    }
+    auto& destination=residentRooms[room];
+    unsigned capacity=MAX_ENTITIES-destination.count;
+    for(unsigned i=0;i<destination.count;++i){
+        const Entity& existing=destination.entities[i];
+        if(!existing.active&&!(existing.type==ENTITY_CHEST&&existing.mimicGuarded)&&
+           !isCombatParticipant(existing))++capacity;
+    }
+    if(capacity<quantity){error="RoomFull";return false;}
+    struct Position{uint8_t x,y;};Position planned[5]{};
+    for(uint8_t n=0;n<quantity;++n){
+        bool found=false;
+        for(unsigned radius=0;radius<=6&&!found;++radius)
+            for(unsigned ty=0;ty<ROOM_HEIGHT&&!found;++ty)
+                for(unsigned tx=0;tx<ROOM_WIDTH;++tx){
+                    const unsigned distance=(tx>x?tx-x:x-tx)+(ty>y?ty-y:y-ty);
+                    if(distance!=radius||!adminTileFree(world,room,nullptr,
+                        static_cast<uint8_t>(tx),static_cast<uint8_t>(ty),width,height))continue;
+                    bool overlaps=false;
+                    for(uint8_t p=0;p<n;++p)
+                        if(tx<planned[p].x+width&&planned[p].x<tx+width&&
+                           ty<planned[p].y+height&&planned[p].y<ty+height){overlaps=true;break;}
+                    if(overlaps)continue;
+                    planned[n]={static_cast<uint8_t>(tx),static_cast<uint8_t>(ty)};
+                    found=true;break;
+                }
+        if(!found){error="NoSpawnTiles";return false;}
+    }
+    for(uint8_t n=0;n<quantity;++n){
+        Entity* monster=spawnMonster(destination.entities,destination.count,id,
+            planned[n].x,planned[n].y,variant);
+        if(!monster){
+            for(Entity* rolledBack:created)removeEntity(*rolledBack);
+            created.clear();error="SpawnFailed";return false;
+        }
+        monster->adminSpawned=true;
+        monster->awareOfPlayer=join;
+        created.push_back(monster);
+    }
+    if(join)for(Entity* monster:created)addCombatReinforcement(*monster);
+    destination.adminCompletionSuppressed=false;
+    if(world.entities==destination.entities)world.entityCount=destination.count;
+    if(world.loadedRoom==room)for(Entity* monster:created)
+        markTileDirty(monster->x,monster->y);
+    error.clear();return true;
+}
+bool nativeAdminRemoveMonster(Dungeon& world,uint8_t room,uint8_t index,
+    uint32_t serial,std::string& error){
+    if(room>=world.roomCount||!residentRooms[room].ready||
+       index>=residentRooms[room].count){error="RoomUnavailable";return false;}
+    Entity& monster=residentRooms[room].entities[index];
+    if(!monster.active||monster.type!=ENTITY_MONSTER||serial==0||
+       monster.adminEntitySerial!=serial){error="StaleEntity";return false;}
+    const bool guardedMimic=monster.monsterID==MONSTER_MIMIC;
+    const uint8_t oldX=monster.x,oldY=monster.y;
+    if(combat.active){
+        if(!adminCombatRosterChangeSafe()){error="ResolutionPending";return false;}
+        if(!isCombatParticipant(monster)){error="EncounterStateChanged";return false;}
+        if(!adminRemoveCombatMonster(monster)){error="ResolutionPending";return false;}
+    }else{
+        releaseAberrationGrabsFrom(monster);
+        if(monster.monsterID==MONSTER_ABOLETH||
+           monster.monsterID==MONSTER_ANCIENT_ABOLETH)
+            clearAbolethIllusions(monster);
+        removeEntity(monster);
+    }
+    if(guardedMimic){
+        auto& occupants=residentRooms[room];
+        for(unsigned i=0;i<occupants.count;++i){
+            Entity& chest=occupants.entities[i];
+            if(chest.type!=ENTITY_CHEST||!chest.mimicGuarded||
+               chest.x!=oldX||chest.y!=oldY)continue;
+            // Restore the original unopened reward chest. Administrative
+            // removal itself generates no treasure or Mimic corpse loot.
+            chest.mimicGuarded=false;chest.mimicDisguised=false;
+            chest.active=true;chest.opened=false;chest.sprite=chestclosed;
+            if(world.loadedRoom==room)markTileDirty(chest.x,chest.y);
+            break;
+        }
+    }
+    bool hasLivingMonster=false;
+    for(unsigned i=0;i<residentRooms[room].count;++i){
+        const Entity& candidate=residentRooms[room].entities[i];
+        if(candidate.active&&candidate.type==ENTITY_MONSTER&&
+           candidate.character.state==STATE_ALIVE&&
+           candidate.character.health.currentHP>0){hasLivingMonster=true;break;}
+    }
+    if(!hasLivingMonster)residentRooms[room].adminCompletionSuppressed=true;
+    if(world.loadedRoom==room)markTileDirty(monster.x,monster.y);
+    error.clear();return true;
+}
 bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
     const auto id=selectedController();const auto destination=world.currentRoom;
     if (!isValidController(id) || destination>=world.roomCount)return false;
@@ -1466,6 +1771,7 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
     saveNativeRoomView(world);
     auto* previous=actors[id];
     const bool enteredRoom=previous==nullptr || actorRooms[id]!=destination;
+    if (enteredRoom) clearAllElevationTraversal();
     auto& target=residentRooms[destination];
     const bool initializing=!target.ready;
     if (!target.ready) {
@@ -1474,7 +1780,10 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
         world.entities=world.activeDungeonEntities;
         initializeRoomEntities(world,world.rooms[destination],world.roomRuntime[destination]);
         target.count=world.entityCount;
-        for(unsigned i=0;i<target.count;++i)target.entities[i]=world.activeDungeonEntities[i];
+        for(unsigned i=0;i<target.count;++i){
+            target.entities[i]=world.activeDungeonEntities[i];
+            if(target.entities[i].active)ensureNativeMonsterSerial(target.entities[i]);
+        }
         target.ready=true;
         auto& runtime=world.roomRuntime[destination];
         if(world.rooms[destination].puzzleType==PUZZLE_NUMBER_TILES) {
@@ -1487,6 +1796,7 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
     uint8_t x=ROOM_WIDTH/2,y=ROOM_HEIGHT/2;
     getRoomEntryPosition(world.rooms[destination],entry,x,y);
     if (world.rooms[destination].map.tiles[y][x]!=TILE_FLOOR ||
+        isTerrainGap(world.rooms[destination],x,y) ||
         getEntityAt(world.entities,world.entityCount,x,y)!=nullptr) {
         if(!findSafePlayerEntry(world,world.rooms[destination],x,y,x,y)) {
             bindNativeRoom(world,id);return false;
@@ -1500,6 +1810,7 @@ bool travelNativeRoom(Dungeon& world,RoomEntry entry) {
     if(!previous)value.character=player;
     value.type=ENTITY_PLAYER;value.active=true;value.nativeControllerID=id;value.ownerPlayerID=nativePartyPlayerID(id);
     value.sprite=getPlayerSprite(value.character.characterClass);value.x=x;value.y=y;
+    fitFlightToRoom(value, world.rooms[destination].map);
     // Commit the move only after destination/capacity checks have succeeded.
     if(previous)previous->active=false;
     *targetActor=value;actors[id]=targetActor;actorRooms[id]=destination;

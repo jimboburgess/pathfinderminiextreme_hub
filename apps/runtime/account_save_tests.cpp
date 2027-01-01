@@ -97,6 +97,11 @@ int main(int argc,char** argv){fs::path root;try{
  for(unsigned n=0;n<pfme::PARTY_JOIN_CODE_LENGTH;++n){char letter[2]={party.joinCode[n],0};choose(runtime,owner,1,letter);}tap(runtime,owner,1,"b");tap(runtime,owner,1,"b");
  selectController(peerId);townSelection=TOWN_DUNGEON;tap(runtime,peer,2,"a");check(nativeActor(peerId),"peer in production dungeon");
  selectController(id);check(nativeActor(id),"owner in same dungeon");check(loadAccountCharacter(1,loaded)!=nullptr,"cannot replace an exploring actor");
+ const int editedHp=nativeActor(peerId)->character.health.maxHP-1;
+ check(editedHp>0&&adminEditCharacter(peerId,"hp",static_cast<uint32_t>(editedHp)),"admin edit uses existing multiplayer actor");
+ BrowserPresentation adminObserved;check(runtime.presentation(owner,1,0,adminObserved),"party observer refresh after edit");
+ bool peerUpdated=false;for(const auto& member:adminObserved.party)if(member.name=="Other"&&member.hp==editedHp)peerUpdated=true;
+ check(peerUpdated,"admin HP edit synchronizes to another party member");
  // Production Return to Town action leaves the other player exploring.
  tap(runtime,owner,1,"a");choose(runtime,owner,1,"Game");choose(runtime,owner,1,"Return to Town");
  check(gameState==GAME_TOWN&&!nativeActor(id),"own production return to Town");

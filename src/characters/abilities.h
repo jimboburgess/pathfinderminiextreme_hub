@@ -173,6 +173,10 @@ enum AbilityID
 
     ABILITY_THROW_HEALING_POTION,
 
+    // H5 spell appended after every existing serialized AbilityID.
+    ABILITY_FLY,
+    ABILITY_BULL_RUSH,
+
     ABILITY_MAX
 };
 

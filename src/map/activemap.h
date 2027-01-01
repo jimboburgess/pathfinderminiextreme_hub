@@ -24,6 +24,9 @@ bool isBaseTerrainDifficultAt(int x, int y);
 // Optional door blocking is used by effects that cannot pass through exits.
 bool hasLineOfSight(int startX, int startY, int endX, int endY,
     bool blockDoors = false);
+bool hasLineOfSightAtHeights(int startX, int startY, int endX, int endY,
+                             int sourceEyeFeet, int targetEyeFeet,
+                             bool blockDoors = false);
 
 // Checks every occupied square for large creatures, including a proposed
 // attacker position used by monster pathfinding.

@@ -32,7 +32,14 @@ Entity* actors[4];bool forest=false;
 void tile(int x,int y,TileType t){if(forest)setForestTileAuthoritative(x,y,t);else dungeon.rooms[0].map.tiles[y][x]=t;}
 void invariant(){for(unsigned i=0;i<4;++i)for(unsigned j=i+1;j<4;++j)if(actors[i]->x==actors[j]->x&&actors[i]->y==actors[j]->y){std::cerr<<"overlap ids="<<i<<","<<j<<" xy="<<unsigned(actors[i]->x)<<","<<unsigned(actors[i]->y)<<" pointers="<<actors[i]<<","<<actors[j]<<"\n";check(false,"no final overlap");}}
 void reset(bool battle=false){
- selectController(0);combat=Combat{};clearMapEffects();if(!forest)for(auto& trap:dungeon.rooms[0].traps)trap=TrapInstance{};
+ selectController(0);combat=Combat{};clearMapEffects();
+ if(!forest) {
+     auto& room = dungeon.rooms[0];
+     clearRoomElevation(room.map);
+     for(auto& trap : room.traps) trap = TrapInstance{};
+     for(auto& gear : room.terrainGear) gear = TerrainGear{};
+     room.secret = RoomSecret{};
+ }
  for(int y=0;y<getActiveMapHeight();++y)for(int x=0;x<getActiveMapWidth();++x)tile(x,y,forest?TILE_TREE:TILE_WALL);
  for(int x=1;x<12;++x)tile(x,6,TILE_FLOOR);
  uint8_t n;auto* entities=getActiveMapEntities(n);for(unsigned i=0;i<n;++i)if(entities[i].type!=ENTITY_PLAYER)entities[i].active=false;

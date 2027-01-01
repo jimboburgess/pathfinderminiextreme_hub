@@ -9,6 +9,7 @@
 #include "data/game.h"
 #include "dungeon/combat.h"
 #include "dungeon/dungeon.h"
+#include "dungeon/elevation.h"
 #include "dungeon/furniture.h"
 #include "dungeon/loot.h"
 #include "dungeon/mimic.h"
@@ -129,6 +130,9 @@ const char* trapSearchName(TrapID id)
 {
     switch (id) {
         case TRAP_SPIKE_PLATE: case TRAP_COLLAPSING_PIT: return "pressure plate";
+        case TRAP_CONCEALED_PIT: return "concealed pit";
+        case TRAP_SPIKE_PIT: return "spike pit";
+        case TRAP_WEAK_LEDGE: return "crumbling floor";
         case TRAP_ARROW: case TRAP_POISON_DART: return "dart holes";
         case TRAP_GREASE: case TRAP_WEB: case TRAP_SLEEP:
         case TRAP_COLOR_SPRAY: return "magical runes";
@@ -158,6 +162,30 @@ void searchMessage(const SearchOutcome& outcome, const Entity& actor)
     else
         setLocalGameMessage(message);
 }
+
+void inspectElevation(SearchOutcome& outcome, const DungeonRoom& room,
+                      int x, int y)
+{
+    ElevationTile tile;
+    if (!getTileElevation(room.map, x, y, tile)) return;
+    outcome.elevationFeet = static_cast<uint8_t>(tile.level * 5);
+    outcome.elevationTransition = static_cast<uint8_t>(tile.transition);
+    outcome.elevationUphill = static_cast<uint8_t>(tile.uphill);
+    if (tile.transition == ELEVATION_VERTICAL_FACE) {
+        const int dx[] = {0, 1, 0, -1};
+        const int dy[] = {-1, 0, 1, 0};
+        for (int i = 0; i < 4; ++i) {
+            ElevationTile neighbor;
+            if (getTileElevation(room.map, x + dx[i], y + dy[i], neighbor) &&
+                tile.level > neighbor.level) {
+                const uint8_t drop = static_cast<uint8_t>(
+                    (tile.level - neighbor.level) * 5);
+                if (drop > outcome.verticalDropFeet)
+                    outcome.verticalDropFeet = drop;
+            }
+        }
+    }
+}
 }
 
 bool searchPerceptionSucceeds(int total, int dc) { return total >= dc; }
@@ -176,7 +204,8 @@ uint8_t searchLootChance(SearchLootTarget target)
 
 bool searchHasImportantResult(const SearchOutcome& outcome)
 {
-    return outcome.mimicDetected || outcome.discoveredTrap != TRAP_NONE ||
+    return outcome.secret != SECRET_NOTHING ||
+        outcome.mimicDetected || outcome.discoveredTrap != TRAP_NONE ||
         outcome.item != ITEM_NONE || outcome.gold != 0 ||
         outcome.result == SearchResult::INVENTORY_FULL ||
         outcome.result == SearchResult::ALREADY_EMPTIED;
@@ -195,6 +224,11 @@ void formatSearchOutcomeMessage(const SearchOutcome& outcome,
         const size_t used = std::strlen(buffer);
         snprintf(buffer + used, capacity - used, "%sTrap found: %s.",
                  used ? " " : "", trapSearchName(outcome.discoveredTrap));
+    }
+    if (outcome.secret != SECRET_NOTHING) {
+        const size_t used = std::strlen(buffer);
+        snprintf(buffer + used, capacity - used, "%s%s", used ? " " : "",
+                 secretObservationText(outcome.secret));
     }
     if (outcome.item != ITEM_NONE || outcome.gold != 0) {
         const size_t used = std::strlen(buffer);
@@ -216,6 +250,27 @@ void formatSearchOutcomeMessage(const SearchOutcome& outcome,
             outcome.context == SearchContext::BARREL ? "barrel" :
             outcome.context == SearchContext::DRAWERS ? "chest of drawers" :
             "spot");
+    else if (outcome.elevationFeet != 0 || outcome.elevationTransition != 0) {
+        const char* direction = "north";
+        switch (static_cast<Direction>(outcome.elevationUphill)) {
+            case DIR_EAST: direction = "east"; break;
+            case DIR_SOUTH: direction = "south"; break;
+            case DIR_WEST: direction = "west"; break;
+            default: break;
+        }
+        const char* kind = outcome.elevationTransition == ELEVATION_STAIRS ? "Stairs" :
+            outcome.elevationTransition == ELEVATION_GENTLE_SLOPE ? "Gentle slope" :
+            outcome.elevationTransition == ELEVATION_STEEP_SLOPE ? "Steep slope" :
+            outcome.elevationTransition == ELEVATION_VERTICAL_FACE ? "Vertical face" : "Level ground";
+        if (outcome.verticalDropFeet)
+            snprintf(buffer, capacity, "Elevation: %u ft. Vertical drop: %u ft.",
+                     unsigned(outcome.elevationFeet), unsigned(outcome.verticalDropFeet));
+        else if (outcome.elevationTransition == ELEVATION_FLAT)
+            snprintf(buffer, capacity, "Elevation: %u ft.",
+                     unsigned(outcome.elevationFeet));
+        else snprintf(buffer, capacity, "Elevation: %u ft. %s - uphill %s.",
+                      unsigned(outcome.elevationFeet), kind, direction);
+    }
     else if (outcome.result == SearchResult::MISSED ||
              outcome.result == SearchResult::EMPTY)
         snprintf(buffer, capacity, "%s", searchSceneDescription(
@@ -231,6 +286,8 @@ void presentLocalSearchObservationAt(int x, int y)
         dungeon.currentRoom < dungeon.roomCount
         ? dungeonSearchSceneAt(dungeon, dungeon.rooms[dungeon.currentRoom], x, y)
         : forestSearchScene(getActiveMapTile(x, y));
+    if (gameState == GAME_DUNGEON && dungeon.currentRoom < dungeon.roomCount)
+        inspectElevation(observation, dungeon.rooms[dungeon.currentRoom], x, y);
     const Entity* chest = gameState == GAME_DUNGEON ? chestAt(x, y) : nullptr;
     if (chest)
         observation.scene = chest->mimicDetected
@@ -311,6 +368,7 @@ SearchOutcome resolveAuthoritativeSearchTile(
         isDungeonMimicDisguisedAt(dungeon, x, y);
     outcome.scene = room ? dungeonSearchSceneAt(dungeon, *room, x, y)
         : forestSearchScene(getActiveMapTile(x, y));
+    if (room) inspectElevation(outcome, *room, x, y);
     if (room) {
         if (const Entity* chest = chestAt(x, y))
             outcome.scene = chest->mimicDetected
@@ -402,7 +460,9 @@ SearchOutcome resolveAuthoritativeSearchTile(
         }
         outcome.mimicDetected = detectDungeonMimicAt(dungeon, x, y,
             rolls.mimic + getSkillBonus(actor.character, SKILL_PERCEPTION));
-        if (outcome.discoveredTrap != TRAP_NONE || outcome.mimicDetected)
+        outcome.secret = searchRoomSecret(dungeon, actor, x, y, rolls.trap);
+        if (outcome.discoveredTrap != TRAP_NONE || outcome.mimicDetected ||
+            outcome.secret != SECRET_NOTHING)
             outcome.result = SearchResult::DISCOVERY;
     }
 

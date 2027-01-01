@@ -3,6 +3,7 @@
 #include "data/game.h"
 #include "dungeon/dungeon.h"
 #include "dungeon/combat.h"
+#include "dungeon/roomgen.h"
 #include "map/activemap.h"
 #include "graphics/charcreationscreen.h"
 #include "graphics/messagelog.h"
@@ -12,6 +13,7 @@
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <queue>
 
 namespace {
 void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
@@ -45,6 +47,45 @@ bool monsterTurnWasAnnounced() {
         std::strstr(message,getEntityName(&dungeon.entities[i]))!=nullptr)return true;
     return false;
 }
+
+bool approachGeneratedMonster(Entity& actor)
+{
+    const auto& room = dungeon.rooms[dungeon.currentRoom];
+    constexpr Direction directions[] = {DIR_NORTH, DIR_EAST, DIR_SOUTH, DIR_WEST};
+    struct Step { uint8_t x, y; Direction first; };
+    std::queue<Step> pending;
+    bool visited[ROOM_HEIGHT][ROOM_WIDTH]{};
+    pending.push({actor.x, actor.y, DIR_NORTH});
+    visited[actor.y][actor.x] = true;
+    while (!pending.empty()) {
+        const auto at = pending.front();
+        pending.pop();
+        const bool start = at.x == actor.x && at.y == actor.y;
+        for (uint8_t i = 0; !start && i < dungeon.entityCount; ++i) {
+            const auto& monster = dungeon.entities[i];
+            if (monster.active && monster.type == ENTITY_MONSTER &&
+                abs(at.x - monster.x) <= 2 && abs(at.y - monster.y) <= 2 &&
+                hasLineOfSightBetweenFootprintsAt(actor, at.x, at.y, monster)) {
+                face(at.first);
+                tap("encoder");
+                return true;
+            }
+        }
+        for (Direction direction : directions) {
+            const auto offset = directionOffsets[direction];
+            const int x = at.x + offset.dx, y = at.y + offset.dy;
+            if (x <= 0 || y <= 0 || x >= ROOM_WIDTH - 1 || y >= ROOM_HEIGHT - 1 ||
+                visited[y][x] || !isDungeonFloorTerrain(room.map.tiles[y][x]) ||
+                getEntityAt(dungeon.entities, dungeon.entityCount, x, y)) continue;
+            const auto traversal = classifyRoomTraversal(room, at.x, at.y, x, y);
+            if (traversal == RoomTraversal::Blocked || traversal == RoomTraversal::Equipment)
+                continue;
+            visited[y][x] = true;
+            pending.push({uint8_t(x), uint8_t(y), start ? direction : at.first});
+        }
+    }
+    return false;
+}
 }
 int main(int argc,char** argv) {
     try {
@@ -67,7 +108,13 @@ int main(int argc,char** argv) {
         for(int i=0;i<12 && dungeon.currentRoom==0;i++)tap("encoder");
         check(dungeon.currentRoom==1,"Existing door/room transition");
         check(monsterHP()>0,"Actual generated monsters");
-        wait(18000);check(combat.active,"Real monster awareness and initiative");capture("play-combat.rgb565");
+        wait(18000);
+        for (int i = 0; !combat.active && i < 24; ++i) {
+            p = getActiveMapPlayer();
+            if (!p || !approachGeneratedMonster(*p)) break;
+            wait(450);
+        }
+        check(combat.active,"Real monster awareness and initiative");capture("play-combat.rgb565");
         const int initialMonsters=monsterHP();
         bool attacked=false,hpChanged=false,enemyTurnObserved=false;
         auto confirmTarget=[&]() {

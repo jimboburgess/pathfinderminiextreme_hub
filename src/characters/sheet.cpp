@@ -5,6 +5,9 @@
 #include "sheet.h"
 #include "dungeon/corrosion.h"
 #include "characters/conditions.h"
+#include "dungeon/flight.h"
+#include "dungeon/forcedmovement.h"
+#include "data/progression.h"
 #include "graphics/display.h"
 #include "graphics/sprites.h"
 #include "data/game.h"
@@ -485,6 +488,15 @@ void drawCharacterSheet()
         snprintf(stoneStatus, sizeof(stoneStatus), "%s %d",
             fullStone ? "Petrified" : "Partial",
             (fullStone ? fullStone : partialStone)->roundsRemaining);
+    char flightStatus[24] = {};
+    if (const Condition* flight = getCondition(*currentCharacter,
+                                                CONDITION_FLYING)) {
+        const Entity* actor = getActiveMapPlayer();
+        if (actor)
+            snprintf(flightStatus, sizeof(flightStatus), "Fly %dft %dr",
+                getEffectiveElevationFeet(*actor, actor->x, actor->y),
+                flight->roundsRemaining);
+    }
     const char* status =
         stoneStatus[0] ? stoneStatus :
         isCharacterInBeholderAntimagic(*currentCharacter) ? "Antimagic" :
@@ -493,6 +505,7 @@ void drawCharacterSheet()
         hasCondition(*currentCharacter, CONDITION_CONFUSED) ? "Confused" :
         hasCondition(*currentCharacter, CONDITION_MENTAL_IMPAIRMENT) ? "Impaired" :
         hasCondition(*currentCharacter, CONDITION_FRIGHTENED) ? "Frightened" :
+        flightStatus[0] ? flightStatus :
         hasCondition(*currentCharacter, CONDITION_SICKENED) ? "Sickened" :
         hasCondition(*currentCharacter, CONDITION_LIFE_DRAIN) ? "Drained" :
         hasCondition(*currentCharacter, CONDITION_POTION_INVISIBLE) ? "Invisible" :
@@ -542,6 +555,13 @@ void drawCharacterSheet()
     y += 12;
 
     drawLabelValue(LEFT_X, VALUE_X, y, "Armor Class", getArmorClass(*currentCharacter));
+    const int bab = getBaseAttackBonus(currentCharacter->characterClass,
+                                       currentCharacter->level);
+    char maneuver[24];
+    snprintf(maneuver, sizeof(maneuver), "CMB %+d CMD %d",
+             combatManeuverBonus(*currentCharacter, bab),
+             combatManeuverDefense(*currentCharacter, bab));
+    drawText(150, y, maneuver);
     y += 12;
 
     drawLabelValue(LEFT_X, VALUE_X, y, "Level", currentCharacter->level);

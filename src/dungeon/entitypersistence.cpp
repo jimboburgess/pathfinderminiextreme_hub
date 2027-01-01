@@ -302,6 +302,7 @@ bool packPersistentEntity(const Entity& source, PersistentEntity& destination)
             new (&destination.payload.itemDrop) PersistentItemDropState{};
             destination.payload.itemDrop.slot = *slot;
             destination.flags |= PERSISTENT_ITEM_DROP;
+            if (source.adminPlaced) destination.flags |= PERSISTENT_ADMIN_ITEM_DROP;
             packed = true;
             break;
         }
@@ -365,6 +366,7 @@ bool inflatePersistentEntity(const PersistentEntity& source,
                 destination.loot.generated = true;
                 destination.loot.itemCount = 1;
                 destination.loot.slots[0] = source.payload.itemDrop.slot;
+                destination.adminPlaced = (source.flags & PERSISTENT_ADMIN_ITEM_DROP) != 0;
                 inflated = persistentItemDropSlot(destination) != nullptr;
             }
             break;
