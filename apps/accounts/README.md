@@ -1,10 +1,34 @@
 # Pathfinder friend hosting
 
 One authoritative C++ game, a small Django account/Unix adapter, and cloudflared.
-Accounts are administrator-created; no public registration or remote admin API.
-Any of approximately5–10 invited accounts can sign in. The C++ session permits
+Visitors can create their own account at `/accounts/create/`, or sign in at
+`/accounts/login/`. Host-issued invitations remain available for older links.
+The C++ session permits
 four occupied characters. Extra signed-in visitors see Party Full and can retry
 after a character uses Leave. Disconnect preserves ownership and the occupied slot.
+
+## Self-service accounts and host review
+
+The public landing page offers Create an account and Sign in. A successful signup
+creates a Django user, a stable native principal, and a hashed signup-network
+signal. The background `admission-sync` container adds active accounts to the
+root-owned native policy within a few seconds. It has no network interface and
+does not expose the policy to visitors. The native admission ceiling is 32 active
+accounts; when that is full, new accounts wait for approval. The total account
+ceiling is 256. Gameplay still has four occupied character places.
+
+The signup form requires a 12-character password and rejects common and entirely
+numeric passwords. It allows at most two signups from the same network in 24 hours
+and five in 30 days. The network signal is a keyed hash of Cloudflare's edge IP
+(IPv6 grouped to /64); raw visitor addresses are not stored. Shared networks are
+clues, not evidence that two accounts belong to the same person.
+
+An account with an existing native admin grant, such as `jimbo`, can open
+`/accounts/manage/` from the game. The page shows active, pending, and disabled
+accounts, their last login and shared signup network count. The host can pause
+signups, require approval, approve or disable accounts, and block new signups
+from one network for seven days. Disabling revokes that user's sessions. The
+admin grant itself remains in the native policy, and the sync preserves it.
 
 ## Prepare, without public activation
 
@@ -139,8 +163,8 @@ succeeds, share the generated link privately with that friend. Anyone holding an
 unused link can claim it, so do not paste links into logs, Git or public channels.
 New links expire after 30 days, work once, and cannot be recovered from the database;
 only their SHA256 digests are stored. Revoke an unused invitation by its ID.
-If lost/expired, create a replacement. The 32-account ceiling includes reserved
-and revoked invitation accounts; the host can review these if this limit is met.
+If lost/expired, create a replacement. Invitations reserve one of the 32 active
+account places until revoked or disabled.
 
 The browser clears the token fragment from the address bar before submitting it
 with a CSRF-protected form. URL fragments are not sent to the tunnel or ordinary

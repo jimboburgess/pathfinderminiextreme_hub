@@ -18,7 +18,8 @@ class Command(BaseCommand):
         if not name or not re.fullmatch('[a-z][a-z0-9_-]{2,31}',name):raise CommandError('Use a lowercase username, 3–32 letters/digits/underscore/hyphen.')
         if operation=='create':
             if User.objects.filter(username=name).exists():raise CommandError('Username exists.')
-            if User.objects.count()>=32:raise CommandError('Account limit32; gameplay capacity remains4.')
+            if User.objects.filter(is_active=True).count()>=32 or User.objects.count()>=256:
+                raise CommandError('Account capacity reached; gameplay capacity remains 4.')
             user=User(username=name)
         else:
             try:user=User.objects.get(username=name)
@@ -30,7 +31,10 @@ class Command(BaseCommand):
             if password!=getpass.getpass('Repeat password: '):raise CommandError('Passwords differ.')
             validate_password(password,user);user.set_password(password);del password
         if operation=='disable':user.is_active=False
-        if operation=='enable':user.is_active=True
+        if operation=='enable':
+            if not user.is_active and User.objects.filter(is_active=True).count()>=32:
+                raise CommandError('Active account limit 32 reached.')
+            user.is_active=True
         with transaction.atomic():
             user.save();AccountProfile.objects.get_or_create(user=user)
         if operation in ('disable','reset'):

@@ -17,9 +17,10 @@ def issue(label):
     if not re.fullmatch(r'[A-Za-z0-9 ._-]{1,48}',label):raise ValidationError('Use a short label with letters, digits, spaces, dot, underscore or hyphen.')
     token=secrets.token_hex(32)
     with transaction.atomic():
-        if User.objects.count()>=32:raise ValidationError('Account limit reached (32, including reserved invitations).')
+        if User.objects.filter(is_active=True).count()>=32 or User.objects.count()>=256:
+            raise ValidationError('Account capacity reached. Disable an account before issuing another invitation.')
         user=User(username='invite_'+secrets.token_hex(10));user.set_unusable_password();user.save()
-        AccountProfile.objects.create(user=user)
+        AccountProfile.objects.create(user=user, registration_source='invite')
         invitation=Invitation.objects.create(user=user,label=label,token_digest=digest(token),expires_at=timezone.now()+timedelta(days=30))
     return invitation,token
 

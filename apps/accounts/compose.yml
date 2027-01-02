@@ -38,6 +38,16 @@ services:
     environment: {PFME_ORIGIN: "https://game.noburdenmusics.com"}
     volumes: [state:/state, "policy:/policy:ro", front:/front, "back:/back:ro", status:/status]
     depends_on: [game]
+  admission-sync:
+    <<: *bounds
+    restart: unless-stopped
+    image: ${PFME_ACCOUNTS_IMAGE:?Pin the tested account image}
+    user: "0:980"
+    network_mode: none
+    environment: {PFME_ORIGIN: "https://game.noburdenmusics.com"}
+    volumes: ["state:/state:ro", "policy:/policy"]
+    command: ["-m", "pfme_accounts.admission_watcher"]
+    depends_on: [accounts]
   connector:
     <<: *bounds
     image: ${PFME_CONNECTOR_IMAGE:?Pin the tested connector image}
